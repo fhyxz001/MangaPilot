@@ -1,6 +1,6 @@
 services:
   mangapilot:
-    image: registry.cn-hangzhou.aliyuncs.com/docker-hexb/mangapilot:latest
+    image: ghcr.io/fhyxz001/mangapilot:latest
     container_name: mangapilot
     restart: unless-stopped
     ports:
