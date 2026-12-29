@@ -1,0 +1,81 @@
+import type { NavMenu, NavMenuTabItem } from '@/@layouts/types'
+import type { Composer } from 'vue-i18n'
+import { PERMISSION_FEATURE } from '@/utils/permission'
+
+/** MangaPilot 主导航：仅保留 dashboard/resource/downloading/filemanager/site/setting。 */
+export function getNavMenus(t: Composer['t']): NavMenu[] {
+  return [
+    {
+      title: t('navItems.dashboard'),
+      icon: 'mdi-home-outline',
+      iconColor: 'primary',
+      to: '/dashboard',
+      header: t('menu.start'),
+      admin: false,
+      footer: true,
+      permission: 'admin',
+    },
+    {
+      title: t('navItems.searchResult'),
+      icon: 'mdi-magnify',
+      iconColor: 'info',
+      to: '/resource',
+      header: t('menu.start'),
+      admin: false,
+      permission: 'search',
+      feature: PERMISSION_FEATURE.SEARCH_RESOURCE,
+    },
+    {
+      title: t('navItems.downloadManager'),
+      icon: 'mdi-download-outline',
+      iconColor: 'info',
+      to: '/downloading',
+      header: t('menu.organize'),
+      admin: false,
+      permission: 'manage',
+      feature: PERMISSION_FEATURE.MANAGE_DOWNLOADING,
+    },
+    {
+      title: t('navItems.fileManager'),
+      icon: 'mdi-folder-multiple-outline',
+      iconColor: 'success',
+      to: '/filemanager',
+      header: t('menu.organize'),
+      admin: true,
+      permission: 'manage',
+      feature: PERMISSION_FEATURE.MANAGE_FILEMANAGER,
+    },
+    {
+      title: t('navItems.siteManager'),
+      icon: 'mdi-web',
+      iconColor: 'info',
+      to: '/site',
+      header: t('menu.system'),
+      admin: true,
+      permission: 'manage',
+      feature: PERMISSION_FEATURE.MANAGE_SITE,
+    },
+    {
+      title: t('navItems.settings'),
+      icon: 'mdi-cog-outline',
+      iconColor: 'secondary',
+      to: '/setting',
+      header: t('menu.system'),
+      admin: true,
+      permission: 'admin',
+      tabs: getSettingTabs(t),
+    } as NavMenu,
+  ]
+}
+
+/** 系统设置标签（已摘 subscribe）。 */
+export function getSettingTabs(t: Composer['t']): NavMenuTabItem[] {
+  return [
+    { title: t('settingTabs.system.title'), icon: 'mdi-server-network', tab: 'system', description: t('settingTabs.system.description') },
+    { title: t('settingTabs.directory.title'), icon: 'mdi-folder', tab: 'directory', description: t('settingTabs.directory.description') },
+    { title: t('settingTabs.site.title'), icon: 'mdi-web', tab: 'site', description: t('settingTabs.site.description') },
+    { title: t('settingTabs.rule.title'), icon: 'mdi-filter', tab: 'rule', description: t('settingTabs.rule.description') },
+    { title: t('settingTabs.search.title'), icon: 'mdi-magnify', tab: 'search', description: t('settingTabs.search.description') },
+    { title: t('settingTabs.messaging.title'), icon: 'mdi-message-processing-outline', tab: 'messaging', description: t('settingTabs.messaging.description') },
+  ]
+}

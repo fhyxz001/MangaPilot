@@ -1,0 +1,25 @@
+.bg-var-theme-background {
+  background-color: rgba(var(--v-theme-on-surface), var(--v-hover-opacity)) !important;
+}
+
+// 👉 Pagination small-select dropdown for table
+// TODO: remove this class after vuetify datatable implememtation
+
+.per-page-select {
+  margin-block: auto;
+
+  .v-field__input {
+    align-items: center;
+    padding: 0.125rem;
+    font-size: var(--mp-text-body);
+  }
+
+  .v-field__append-inner {
+    align-items: center;
+    padding: 0;
+
+    .v-icon {
+      margin-inline-start: 0 !important;
+    }
+  }
+}

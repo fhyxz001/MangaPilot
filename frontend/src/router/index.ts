@@ -1,0 +1,93 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+import { configureNProgress } from '@/api/nprogress'
+import { setNavigatingState as setRequestNavigatingState } from '@/utils/requestOptimizer'
+import { getInitializationState } from '@/utils/initialization'
+import { PERMISSION_FEATURE } from '@/utils/permission'
+
+configureNProgress()
+
+// MangaPilot 保留路由：dashboard 骨架 / resource / downloading / filemanager / site / setting。
+const router = createRouter({
+  history: createWebHashHistory(import.meta.env.BASE_URL),
+  scrollBehavior(to, from, savedPosition) {
+    const keepAlive =
+      typeof to.meta.keepAlive === 'function' ? Boolean(to.meta.keepAlive(to)) : Boolean(to.meta.keepAlive)
+    if (keepAlive && savedPosition) return savedPosition
+    return { top: 0 }
+  },
+  routes: [
+    { path: '/', redirect: '/dashboard' },
+    {
+      path: '/',
+      component: () => import('../layouts/default.vue'),
+      children: [
+        {
+          path: '/dashboard',
+          component: () => import('../pages/dashboard.vue'),
+          meta: { keepAlive: true, permission: 'admin' },
+        },
+        {
+          path: '/resource',
+          component: () => import('../pages/resource.vue'),
+          meta: { keepAlive: true, permission: 'search', feature: PERMISSION_FEATURE.SEARCH_RESOURCE },
+        },
+        {
+          path: '/downloading',
+          component: () => import('../pages/reorganize/downloading.vue'),
+          meta: { keepAlive: true, permission: 'manage', feature: PERMISSION_FEATURE.MANAGE_DOWNLOADING },
+        },
+        {
+          path: '/site',
+          component: () => import('../pages/site.vue'),
+          meta: { keepAlive: true, permission: 'manage', feature: PERMISSION_FEATURE.MANAGE_SITE },
+        },
+        {
+          path: '/setting',
+          component: () => import('../pages/setting.vue'),
+          meta: { keepAlive: true, permission: 'admin' },
+        },
+        {
+          path: '/filemanager',
+          component: () => import('../pages/reorganize/filemanager.vue'),
+          meta: {
+            keepAlive: true,
+            permission: 'manage',
+            feature: PERMISSION_FEATURE.MANAGE_FILEMANAGER,
+            hideFooter: true,
+          },
+        },
+      ],
+    },
+    {
+      path: '/',
+      component: () => import('../layouts/blank.vue'),
+      children: [
+        { path: 'service-status', component: () => import('../pages/service-status.vue') },
+        { path: '/:pathMatch(.*)*', component: () => import('../pages/[...all].vue') },
+      ],
+    },
+  ],
+})
+
+// 无认证守卫：仅保留后端不可达时转 service-status 的兜底。
+router.beforeEach(async (to, _from, next) => {
+  setRequestNavigatingState(true)
+  if (to.path === '/service-status') {
+    next()
+    return
+  }
+  try {
+    await getInitializationState()
+  } catch {
+    setRequestNavigatingState(false)
+    next('/service-status')
+    return
+  }
+  next()
+})
+
+router.afterEach(() => {
+  setTimeout(() => setRequestNavigatingState(false), 100)
+})
+
+export default router
