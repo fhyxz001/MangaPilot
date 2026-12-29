@@ -856,11 +856,9 @@ async function loadSystemSettings(refresh = false) {
     if (rustAccelRequired.value) SystemSettings.value.Advanced.RUST_ACCEL = true
     else if (!accelAvailable) SystemSettings.value.Advanced.RUST_ACCEL = false
     SystemSettings.value.Basic.LLM_THINKING_LEVEL = resolveThinkingLevelValue(result)
-    await loadLlmProviders()
   } catch (error) {
     console.log(error)
   }
-  await loadAgentMcpServers()
 }
 
 /** 从设置页启动统一的 GitHub Device Flow，并尽量自动打开验证页面。 */

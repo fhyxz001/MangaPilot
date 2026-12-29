@@ -19,7 +19,10 @@ from app.chain.search.title import SearchTitleOwner
 
 
 class SubscriptionSiteBudget:
-    pass
+    """漫画版已移除订阅站点预算，保留空桩。"""
+
+    def has_successful_site(self) -> bool:
+        return False
 
 
 class SubscriptionSiteBudgetDeferral(Exception):
@@ -27,19 +30,159 @@ class SubscriptionSiteBudgetDeferral(Exception):
 
 
 class SearchMediaOwner:
-    pass
+    """漫画版已移除电影/电视剧搜索，保留空桩。"""
+
+    def search_by_id(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_search_by_id(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_search_by_id_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
+
+    def process(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_process(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_process_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
 
 
 class SearchMusicOwner:
-    pass
+    """漫画版已移除音乐搜索，保留空桩。"""
+
+    @classmethod
+    def music_site_keywords(cls, *args: Any, **kwargs: Any) -> list[str]:
+        return []
+
+    @classmethod
+    def matches_music_resource(cls, *args: Any, **kwargs: Any) -> bool:
+        return False
+
+    @staticmethod
+    def _normalize_music_match_text(*args: Any, **kwargs: Any) -> str:
+        return ""
+
+    @staticmethod
+    def _unique_music_texts(*args: Any, **kwargs: Any) -> list[str]:
+        return []
+
+    def _build_music_contexts(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    @staticmethod
+    def _matching_music_torrents(*args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    def _process_music(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def _async_process_music(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def _async_process_music_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
 
 
 class SearchRecommendOwner:
-    pass
+    """漫画版已移除 AI 推荐，保留空桩。"""
+
+    @property
+    def is_ai_recommend_enabled(self) -> bool:
+        return False
+
+    @staticmethod
+    def _calculate_recommend_request_hash(*args: Any, **kwargs: Any) -> str:
+        return ""
+
+    def _build_ai_recommend_status(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"enabled": False, "status": "disabled", "indices": []}
+
+    def get_current_recommend_status_only(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"enabled": False, "status": "disabled", "indices": []}
+
+    def get_recommend_status(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"enabled": False, "status": "disabled", "indices": []}
+
+    def cancel_ai_recommend(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    @staticmethod
+    def _normalize_ai_indices(*args: Any, **kwargs: Any) -> list[int]:
+        return []
+
+    @staticmethod
+    def _extract_recommend_items(*args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    @staticmethod
+    def _restore_original_indices(*args: Any, **kwargs: Any) -> list[int]:
+        return []
+
+    @staticmethod
+    def _invoke_recommend_llm(*args: Any, **kwargs: Any) -> Any:
+        return None
+
+    def start_recommend_task(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
 
 class SearchSubtitleOwner:
-    pass
+    """漫画版已移除字幕搜索，保留空桩。"""
+
+    async def async_search_subtitles_by_title(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_search_subtitles_by_title_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
+
+    async def async_search_subtitles_by_id(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def async_search_subtitles_by_id_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
+
+    @staticmethod
+    def _build_subtitle_season_episodes(*args: Any, **kwargs: Any) -> dict[int, list[int]]:
+        return {}
+
+    @staticmethod
+    def _build_subtitle_torrent(*args: Any, **kwargs: Any) -> Any:
+        return None
+
+    @staticmethod
+    def _build_subtitle_names(*args: Any, **kwargs: Any) -> list[str]:
+        return []
+
+    @staticmethod
+    def _build_subtitle_meta(*args: Any, **kwargs: Any) -> Any:
+        return None
+
+    @staticmethod
+    def _match_subtitle_episode(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    def _parse_subtitle_result(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    @staticmethod
+    def _remove_duplicate_subtitles(*args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def _async_search_subtitles_for_media(self, *args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
+    async def _async_search_subtitles_for_media_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[dict[str, Any]]:
+        if False:  # pragma: no cover
+            yield {}
 from app.domain.context import Context, MediaInfo, MusicInfo, SubtitleInfo
 from app.runtime.events import Event, eventmanager
 from app.schemas.download import NotExistMediaInfo

@@ -35,18 +35,17 @@ class EmptyPluginManager:
     """
     插件管理器空桩：无插件、无命令、无模块。
 
-    dispatcher 以 ``get_plugin_modules`` 查询插件模块，恒返回空列表，
+    dispatcher 以 ``get_plugin_modules`` 查询插件模块映射，恒返回空字典，
     因此 ``execute_plugin_modules`` 恒返回空结果。
     """
 
-    def get_plugin_modules(self, method: str) -> list:
+    def get_plugin_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
         """
         无插件模块。
 
-        :param method: 方法名，忽略
-        :return: 空列表
+        :return: 空字典
         """
-        return []
+        return {}
 
     def get_plugin_commands(self) -> list:
         """

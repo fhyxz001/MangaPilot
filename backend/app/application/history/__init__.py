@@ -508,9 +508,6 @@ class AsyncDownloadHistoryQueryRepository(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-
-
-@dataclass(frozen=True, slots=True)
 class HistoryQueryService:
     """
     提供下载历史列表和详情 DTO，隔离 API 与数据库模型。
@@ -533,7 +530,6 @@ class HistoryQueryService:
         :param transfer_repository: 已去除的整理历史端口，忽略
         """
         object.__setattr__(self, "download_repository", download_repository)
-        self._download_repository = download_repository
 
     async def list_template_records(
         self, *, transfer: bool = False, page: int = 1, count: int = 20,
@@ -551,7 +547,7 @@ class HistoryQueryService:
         :param latest_only: 仅查询最新一条
         :return: 下载记录 DTO 和去重后的总数
         """
-        downloads, total = await self._download_repository.async_template_page(
+        downloads, total = await self.download_repository.async_template_page(
             page=page, count=count, media_type=media_type, keyword=keyword, latest_only=latest_only,
         )
         return [DownloadHistory.model_validate(record) for record in downloads], total
@@ -574,7 +570,7 @@ class HistoryQueryService:
         :return: 下载历史 DTO 列表
         """
         filters = _download_filters(username, owner_identity)
-        records = await self._download_repository.async_list_by_page(page, count, **filters)
+        records = await self.download_repository.async_list_by_page(page, count, **filters)
         return [DownloadHistory.model_validate(record) for record in records]
 
     async def get_download(self, history_id: int) -> Optional[DownloadHistory]:
@@ -584,7 +580,7 @@ class HistoryQueryService:
         :param history_id: 下载历史主键
         :return: 公开历史 DTO；不存在时为空
         """
-        record = await self._download_repository.async_get(history_id)
+        record = await self.download_repository.async_get(history_id)
         return DownloadHistory.model_validate(record) if record else None
 
     async def count_download(self, *, username: str | None = None, owner_identity: str | None = None) -> int:
@@ -595,4 +591,4 @@ class HistoryQueryService:
         :param owner_identity: 归属筛选
         :return: 下载历史总数
         """
-        return await self._download_repository.async_count(**_download_filters(username, owner_identity))
+        return await self.download_repository.async_count(**_download_filters(username, owner_identity))

@@ -10,7 +10,6 @@ from typing import Any, Callable, Dict, Optional, Union
 
 from app.application.messaging.interaction import scoped_interaction
 from app.application.messaging.message import MessageHelper, scoped_message_reply
-from app.application.messaging.skill import SkillInteractionHandler
 from app.application.scheduling import get_scheduler
 from app.chain.base import ChainBase
 from app.chain.download import DownloadChain
@@ -120,12 +119,6 @@ class Command(metaclass=Singleton):
             "/session_status": {
                 "func": MessageChain().remote_session_status,
                 "description": "会话状态",
-                "category": "智能体",
-                "data": {},
-            },
-            "/skills": {
-                "func": SkillInteractionHandler(messenger=CommandChain()).remote_manage,
-                "description": "管理技能",
                 "category": "智能体",
                 "data": {},
             },

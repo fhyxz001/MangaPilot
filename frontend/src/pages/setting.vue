@@ -6,7 +6,6 @@ import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
 const { t } = useI18n()
 const route = useRoute()
 
-const activeTab = ref((route.query.tab as string) || '')
 const settingTabs = computed(() => getSettingTabs(t))
 
 // 设置页的每个大类都很重，按标签页拆包，避免进入设置时一次性下载全部配置面板。
@@ -29,6 +28,15 @@ const settingTabComponents = [
 ]
 const settingTabValues = new Set(settingTabComponents.map(item => item.value))
 
+/** 从路由查询参数提取一个存在于当前设置页的标签值。 */
+function validRouteTab(value: unknown): string | null {
+  const tab = Array.isArray(value) ? value[0] : value
+  if (tab === 'notification' || tab === 'interaction') return 'messaging'
+  return typeof tab === 'string' && settingTabValues.has(tab) ? tab : null
+}
+
+const activeTab = ref(validRouteTab(route.query.tab) || settingTabComponents[0].value)
+
 /** 记录已访问标签，保留重型设置面板的状态并避免首次加载全部面板。 */
 function markTabVisited(tab: string) {
   if (!tab) return
@@ -36,13 +44,6 @@ function markTabVisited(tab: string) {
   const nextTabs = new Set(visitedTabs.value)
   nextTabs.add(tab)
   visitedTabs.value = nextTabs
-}
-
-/** 从路由查询参数提取一个存在于当前设置页的标签值。 */
-function validRouteTab(value: unknown): string | null {
-  const tab = Array.isArray(value) ? value[0] : value
-  if (tab === 'notification' || tab === 'interaction') return 'messaging'
-  return typeof tab === 'string' && settingTabValues.has(tab) ? tab : null
 }
 
 // 使用动态标签页

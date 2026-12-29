@@ -636,6 +636,16 @@ function openActions(item: FileItem) {
   }
 }
 
+/** 过滤当前条目可见的操作菜单项。 */
+function getVisibleFileMenuItems(_item: FileItem): FileDropdownItem[] {
+  return dropdownItems.value.filter(menu => menu.show)
+}
+
+/** 将下拉菜单项标识映射为文件操作动作。 */
+function fileMenuAction(value: number): FileAction {
+  return value === 3 ? 'rename' : 'delete'
+}
+
 /** 单项入口共用原业务方法，移动详情先关闭，确认与失败反馈继续由原流程负责。 */
 function runAction(action: FileAction, item: FileItem) {
   const target = normalizeItem(item)

@@ -38,6 +38,30 @@ function handleUnauthorized(): boolean {
   return false
 }
 
+/** 为 Axios 实例挂载请求取消优化器、语言头、占位认证头与写入缓存失效逻辑。 */
+function initializeClient(instance: AxiosInstance) {
+  initializeRequestOptimizer(instance)
+
+  instance.interceptors.request.use(config => {
+    const authStore = useAuthStore()
+    if (authStore.token) {
+      config.headers = config.headers ?? {}
+      config.headers.Authorization = `Bearer ${authStore.token}`
+    }
+    config.headers = config.headers ?? {}
+    config.headers['Accept-Language'] = getCurrentLocale()
+    return config
+  })
+
+  instance.interceptors.response.use(response => {
+    const method = (response.config.method || '').toLowerCase()
+    if (['post', 'put', 'patch', 'delete'].includes(method)) {
+      invalidateSharedData('configuration')
+    }
+    return response
+  })
+}
+
 const { api } = createApiClients({
   baseURL: import.meta.env.VITE_API_BASE_URL,
   setupInstance: initializeClient,

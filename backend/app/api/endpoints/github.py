@@ -39,3 +39,26 @@ async def get_community_profile(
     """
     profile = await community.profile(refresh=refresh)
     return _SchemaResponse(success=True, data=GithubCommunityProfile.model_validate(asdict(profile)))
+
+
+@router.get(
+    "/auth/status",
+    summary="查询 GitHub Token 状态（MangaPilot 已移除授权流程，返回未配置）",
+    response_model=_SchemaResponse[dict],
+)
+async def get_github_auth_status(
+    _: ApiPrincipal = Depends(get_current_active_superuser_async),
+) -> _SchemaResponse[dict]:
+    """返回未配置的 GitHub Token 脱敏状态，避免设置页长期停留在检测中。"""
+    return _SchemaResponse(
+        success=True,
+        data={
+            "configured": False,
+            "valid": None,
+            "source": None,
+            "login": None,
+            "masked_token": None,
+            "expires_at": None,
+            "needs_reauthorization": False,
+        },
+    )
