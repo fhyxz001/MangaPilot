@@ -76,7 +76,7 @@ def redact_command(command: list[str]) -> list[str]:
     return [redact_url(item) if "://" in item else item for item in command]
 
 
-def build_package_install_env(request: PackageInstallRequest, include_moviepilot_proxy: bool = True) -> dict[str, str]:
+def build_package_install_env(request: PackageInstallRequest, include_mangapilot_proxy: bool = True) -> dict[str, str]:
     """
     构造 uv 安装子进程环境，默认把包下载缓存放到持久化配置目录。
     """
@@ -90,7 +90,7 @@ def build_package_install_env(request: PackageInstallRequest, include_moviepilot
         env.setdefault("PACKAGE_CACHE_ROOT", str(package_cache_root))
     env.setdefault("UV_CACHE_DIR", str(package_cache_root / "uv"))
     proxy = (request.proxy_url or "").strip()
-    if proxy and include_moviepilot_proxy:
+    if proxy and include_mangapilot_proxy:
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
             env[key] = proxy
     return env
@@ -187,7 +187,7 @@ def build_package_install_strategies(
 
     for variant_name, use_index, use_proxy in variants:
         command = _build_uv_command(uv_bin, request, use_index, dry_run=dry_run)
-        env = build_package_install_env(request, include_moviepilot_proxy=use_proxy)
+        env = build_package_install_env(request, include_mangapilot_proxy=use_proxy)
         strategies.append(
             PackageInstallStrategy(
                 strategy_name=f"uv:{variant_name}",
@@ -211,7 +211,7 @@ def build_project_sync_strategies(request: PackageInstallRequest) -> list[Packag
     project_environment = request.python_bin.parent.parent
     for variant_name, use_index, use_proxy in _network_variants(request):
         command = _build_uv_sync_command(uv_bin, request, use_index)
-        env = build_package_install_env(request, include_moviepilot_proxy=use_proxy)
+        env = build_package_install_env(request, include_mangapilot_proxy=use_proxy)
         env["UV_PROJECT_ENVIRONMENT"] = str(project_environment)
         strategies.append(
             PackageInstallStrategy(

@@ -33,7 +33,7 @@ from app.schemas.notification import NotificationTextFormat
 from app.schemas.types import MessageType, NotificationChannel
 
 type _NotificationPart = tuple[str, Callable[[str], DeliveryPartOutcome]]
-_TRACKED_IMAGE_PLACEHOLDER = "img_v3_moviepilot_notification"
+_TRACKED_IMAGE_PLACEHOLDER = "img_v3_mangapilot_notification"
 
 
 class Feishu:
@@ -398,7 +398,7 @@ class Feishu:
             fallback: Optional[str],
     ) -> Optional[str]:
         """
-        根据飞书绑定 ID 映射 MoviePilot 用户名，未绑定时保留渠道名称。
+        根据飞书绑定 ID 映射 MangaPilot 用户名，未绑定时保留渠道名称。
         """
         binding_ids = {}
         if open_id:
@@ -1206,7 +1206,7 @@ class Feishu:
                 "enable_forward": True,
                 "update_multi": True,
                 "summary": {
-                    "content": title or "MoviePilot",
+                    "content": title or "MangaPilot",
                 },
             },
             "body": {
@@ -1252,7 +1252,7 @@ class Feishu:
                 "update_multi": True,
                 "streaming_mode": True,
                 "summary": {
-                    "content": title or "MoviePilot助手",
+                    "content": title or "MangaPilot助手",
                 },
                 "streaming_config": {
                     "print_frequency_ms": {"default": 70},
@@ -2333,7 +2333,7 @@ class Feishu:
             return None
         body_content = NotificationContent(blocks=content.blocks, links=content.links, footer=content.footer)
         body = body_content.render(NotificationTextFormat.CARD_MARKDOWN)
-        heading = message.title or "MoviePilot"
+        heading = message.title or "MangaPilot"
         digits = "9" * max(1, len(str(len(body) + len(rows))))
 
         def fits(tables: List[JsonDict], text: Optional[str]) -> bool:
@@ -2378,7 +2378,7 @@ class Feishu:
         if not body or len(json.dumps(original, ensure_ascii=False).encode("utf-8")) <= self._NOTIFICATION_CARD_BYTES:
             return [original]
 
-        heading = message.title or "MoviePilot"
+        heading = message.title or "MangaPilot"
         digits = "9" * len(str(len(body)))
 
         def fits(text: str) -> bool:

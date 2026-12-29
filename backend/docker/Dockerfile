@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-ARG MOVIEPILOT_PYTHON_VARIANT="standard"
-ARG MOVIEPILOT_PYTHON_VERSION="3.14.7"
+ARG MANGAPILOT_PYTHON_VARIANT="standard"
+ARG MANGAPILOT_PYTHON_VERSION="3.14.7"
 
 FROM ghcr.io/astral-sh/uv:latest AS uv
 
@@ -12,7 +12,7 @@ FROM rclone/rclone:latest AS rclone
 FROM mwader/static-ffmpeg:8.1.1@sha256:735f84b905e00d5c618b667f0b053f83b1096f5fc404c607e6134bf2275a0e0a AS ffmpeg
 
 
-FROM python:${MOVIEPILOT_PYTHON_VERSION}-slim-trixie AS base
+FROM python:${MANGAPILOT_PYTHON_VERSION}-slim-trixie AS base
 
 
 FROM rust:slim-trixie AS rust_toolchain
@@ -42,7 +42,7 @@ FROM base AS prepare_package
 
 ENV LANG="C.UTF-8" \
     TZ="Asia/Shanghai" \
-    HOME="/moviepilot" \
+    HOME="/mangapilot" \
     CONFIG_DIR="/config" \
     TERM="xterm" \
     DISPLAY=:987 \
@@ -206,7 +206,7 @@ RUN mkdir -p /opt/python \
 # 自由线程版 Python 的原生依赖需要 Rust 和 C 构建工具链。
 FROM prepare_venv_common AS prepare_venv_free-threaded
 
-ARG MOVIEPILOT_PYTHON_VERSION
+ARG MANGAPILOT_PYTHON_VERSION
 
 ENV CARGO_HOME="/usr/local/cargo" \
     RUSTUP_HOME="/usr/local/rustup" \
@@ -220,8 +220,8 @@ COPY --from=rust_toolchain /usr/local/rustup /usr/local/rustup
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev \
     && rm -rf /var/lib/apt/lists/* \
-    && uv python install --no-bin "${MOVIEPILOT_PYTHON_VERSION}t" \
-    && python_bin="$(uv python find --managed-python "${MOVIEPILOT_PYTHON_VERSION}t")" \
+    && uv python install --no-bin "${MANGAPILOT_PYTHON_VERSION}t" \
+    && python_bin="$(uv python find --managed-python "${MANGAPILOT_PYTHON_VERSION}t")" \
     && "${python_bin}" -m venv --without-pip ${VENV_PATH} \
     && UV_PROJECT_ENVIRONMENT=${VENV_PATH} uv sync \
         --locked \
@@ -236,22 +236,22 @@ FROM prepare_venv_standard AS verify_venv_standard
 
 COPY docker/split_debug.py /tmp/split_debug.py
 RUN "${VENV_PATH}/bin/python" -B /tmp/split_debug.py
-COPY app/doctor/dependencies.py /tmp/moviepilot-runtime-dependencies.py
-RUN "${VENV_PATH}/bin/python" /tmp/moviepilot-runtime-dependencies.py --full
+COPY app/doctor/dependencies.py /tmp/mangapilot-runtime-dependencies.py
+RUN "${VENV_PATH}/bin/python" /tmp/mangapilot-runtime-dependencies.py --full
 
 
 FROM prepare_venv_free-threaded AS verify_venv_free-threaded
 
 COPY docker/split_debug.py /tmp/split_debug.py
 RUN "${VENV_PATH}/bin/python" -B /tmp/split_debug.py
-COPY app/doctor/dependencies.py /tmp/moviepilot-runtime-dependencies.py
-RUN "${VENV_PATH}/bin/python" /tmp/moviepilot-runtime-dependencies.py --full
+COPY app/doctor/dependencies.py /tmp/mangapilot-runtime-dependencies.py
+RUN "${VENV_PATH}/bin/python" /tmp/mangapilot-runtime-dependencies.py --full
 
 
-ARG MOVIEPILOT_PYTHON_VARIANT
-FROM verify_venv_${MOVIEPILOT_PYTHON_VARIANT} AS prepare_venv
+ARG MANGAPILOT_PYTHON_VARIANT
+FROM verify_venv_${MANGAPILOT_PYTHON_VARIANT} AS prepare_venv
 
-COPY --from=prepare_cjk /native/ ${VENV_PATH}/lib/moviepilot/
+COPY --from=prepare_cjk /native/ ${VENV_PATH}/lib/mangapilot/
 COPY --from=prepare_cjk /build/fts5_cjk/install.py /tmp/verify-cjk.py
 RUN "${VENV_PATH}/bin/python" /tmp/verify-cjk.py --check \
     && rm /tmp/verify-cjk.py
@@ -276,10 +276,10 @@ RUN rm -rf /app/frontend-dist /app/docker/split_debug.py
 # 准备前端制品
 FROM prepare_payload AS prepare_frontend
 
-ARG MOVIEPILOT_FRONTEND_VERSION=""
-ARG MOVIEPILOT_FRONTEND_SHA256=""
+ARG MANGAPILOT_FRONTEND_VERSION=""
+ARG MANGAPILOT_FRONTEND_SHA256=""
 
-COPY version.py /tmp/moviepilot-version.py
+COPY version.py /tmp/mangapilot-version.py
 COPY frontend-dist/ /tmp/frontend-dist/
 
 RUN set -eu; \
@@ -288,11 +288,11 @@ RUN set -eu; \
         rm -f /tmp/frontend-dist/.gitkeep; \
         cp -a /tmp/frontend-dist/. /public/; \
     else \
-        frontend_version="${MOVIEPILOT_FRONTEND_VERSION:-$(sed -n "s/^FRONTEND_VERSION[[:space:]]*=[[:space:]]*'\([^']*\)'/\1/p" /tmp/moviepilot-version.py)}"; \
+        frontend_version="${MANGAPILOT_FRONTEND_VERSION:-$(sed -n "s/^FRONTEND_VERSION[[:space:]]*=[[:space:]]*'\([^']*\)'/\1/p" /tmp/mangapilot-version.py)}"; \
         test -n "${frontend_version}"; \
         curl -fsSL "https://github.com/jxxghp/MoviePilot-Frontend/releases/download/${frontend_version}/dist.zip" -o /tmp/frontend.zip; \
-        if [ -n "${MOVIEPILOT_FRONTEND_SHA256}" ]; then \
-            printf '%s  %s\n' "${MOVIEPILOT_FRONTEND_SHA256}" /tmp/frontend.zip | sha256sum -c -; \
+        if [ -n "${MANGAPILOT_FRONTEND_SHA256}" ]; then \
+            printf '%s  %s\n' "${MANGAPILOT_FRONTEND_SHA256}" /tmp/frontend.zip | sha256sum -c -; \
         fi; \
         busybox unzip -q /tmp/frontend.zip -d /tmp/frontend-release; \
         cp -a /tmp/frontend-release/dist/. /public/; \
@@ -304,11 +304,11 @@ RUN set -eu; \
 FROM prepare_payload AS prepare_plugins
 
 ARG TARGETARCH
-ARG MOVIEPILOT_PLUGINS_REF="main"
+ARG MANGAPILOT_PLUGINS_REF="main"
 
 RUN set -eu; \
-    test -n "${MOVIEPILOT_PLUGINS_REF}"; \
-    curl -fsSL "https://github.com/jxxghp/MoviePilot-Plugins/archive/${MOVIEPILOT_PLUGINS_REF}.zip" -o /tmp/plugins.zip; \
+    test -n "${MANGAPILOT_PLUGINS_REF}"; \
+    curl -fsSL "https://github.com/jxxghp/MoviePilot-Plugins/archive/${MANGAPILOT_PLUGINS_REF}.zip" -o /tmp/plugins.zip; \
     busybox unzip -q /tmp/plugins.zip -d /tmp/plugins-src; \
     plugin_root="$(find /tmp/plugins-src -mindepth 1 -maxdepth 1 -type d -print -quit)"; \
     test -n "${plugin_root}"; \
@@ -333,15 +333,15 @@ RUN set -eu; \
 FROM prepare_payload AS prepare_resources
 
 ARG TARGETARCH
-ARG MOVIEPILOT_RESOURCES_REF="main"
-ARG MOVIEPILOT_PYTHON_VARIANT="standard"
+ARG MANGAPILOT_RESOURCES_REF="main"
+ARG MANGAPILOT_PYTHON_VARIANT="standard"
 
 RUN set -eu; \
-    test -n "${MOVIEPILOT_RESOURCES_REF}"; \
-    case "${MOVIEPILOT_PYTHON_VARIANT}" in \
+    test -n "${MANGAPILOT_RESOURCES_REF}"; \
+    case "${MANGAPILOT_PYTHON_VARIANT}" in \
         standard) python_ver="$(python3 -c 'import sys; print(f"cpython-{sys.version_info.major}{sys.version_info.minor}")')" ;; \
         free-threaded) python_ver="cpython-314t" ;; \
-        *) printf 'Unsupported Python variant: %s\n' "${MOVIEPILOT_PYTHON_VARIANT}" >&2; exit 1 ;; \
+        *) printf 'Unsupported Python variant: %s\n' "${MANGAPILOT_PYTHON_VARIANT}" >&2; exit 1 ;; \
     esac; \
     target_arch="${TARGETARCH:-$(uname -m)}"; \
     case "${target_arch}" in \
@@ -350,8 +350,8 @@ RUN set -eu; \
         *) printf 'Unsupported architecture: %s\n' "${target_arch}" >&2; exit 1 ;; \
     esac; \
     mkdir -p /resources; \
-    curl -fsSL "https://raw.githubusercontent.com/jxxghp/MoviePilot-Resources/${MOVIEPILOT_RESOURCES_REF}/resources.v3/user.sites.v3.bin" -o /resources/user.sites.v3.bin; \
-    curl -fsSL "https://raw.githubusercontent.com/jxxghp/MoviePilot-Resources/${MOVIEPILOT_RESOURCES_REF}/resources.v3/sites.${python_ver}-${suffix}.so" -o "/resources/sites.${python_ver}-${suffix}.so"
+    curl -fsSL "https://raw.githubusercontent.com/jxxghp/MoviePilot-Resources/${MANGAPILOT_RESOURCES_REF}/resources.v3/user.sites.v3.bin" -o /resources/user.sites.v3.bin; \
+    curl -fsSL "https://raw.githubusercontent.com/jxxghp/MoviePilot-Resources/${MANGAPILOT_RESOURCES_REF}/resources.v3/sites.${python_ver}-${suffix}.so" -o "/resources/sites.${python_ver}-${suffix}.so"
 
 
 # 准备容器控制面
@@ -363,19 +363,19 @@ COPY docker/ ./
 RUN mkdir -p \
     /bundle/rootfs/etc/nginx \
     /bundle/rootfs/usr/local/bin \
-    /bundle/rootfs/usr/local/lib/moviepilot/control \
+    /bundle/rootfs/usr/local/lib/mangapilot/control \
     && find . -maxdepth 1 -type f -name '*.sh' ! -name 'launcher.sh' \
-    -exec cp -f -t /bundle/rootfs/usr/local/lib/moviepilot/control {} + \
+    -exec cp -f -t /bundle/rootfs/usr/local/lib/mangapilot/control {} + \
     && cp -f launcher.sh /bundle/rootfs/entrypoint.sh \
     && cp -f nginx.common.conf /bundle/rootfs/etc/nginx/common.conf \
     && cp -f nginx.template.conf /bundle/rootfs/etc/nginx/nginx.template.conf \
     && mkdir -p /bundle/rootfs/etc/supervisor \
     && cp -f supervisord.conf /bundle/rootfs/etc/supervisor/supervisord.conf \
-    && printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd /app' 'exec "${VENV_PATH:-/opt/venv}/bin/python3" -m app.cli "$@"' > /bundle/rootfs/usr/local/bin/moviepilot \
+    && printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cd /app' 'exec "${VENV_PATH:-/opt/venv}/bin/python3" -m app.cli "$@"' > /bundle/rootfs/usr/local/bin/mangapilot \
     && bash -n /bundle/rootfs/entrypoint.sh \
-    && for control_script in /bundle/rootfs/usr/local/lib/moviepilot/control/*.sh; do bash -n "${control_script}" || exit 1; done \
-    && chmod 755 /bundle/rootfs/entrypoint.sh /bundle/rootfs/usr/local/bin/moviepilot \
-    && chmod 500 /bundle/rootfs/usr/local/lib/moviepilot/control/*.sh
+    && for control_script in /bundle/rootfs/usr/local/lib/mangapilot/control/*.sh; do bash -n "${control_script}" || exit 1; done \
+    && chmod 755 /bundle/rootfs/entrypoint.sh /bundle/rootfs/usr/local/bin/mangapilot \
+    && chmod 500 /bundle/rootfs/usr/local/lib/mangapilot/control/*.sh
 
 # final 阶段安装运行时依赖并配置最终镜像
 FROM prepare_browser_deps AS final
@@ -386,7 +386,7 @@ FROM prepare_browser_deps AS final
 # 用户可在 compose 中覆盖 MALLOC_CONF。
 ENV LD_PRELOAD="/usr/local/lib/libjemalloc.so" \
     MALLOC_CONF="narenas:8,dirty_decay_ms:5000,muzzy_decay_ms:0" \
-    MOVIEPILOT_DOCKER_SUPERVISOR="true"
+    MANGAPILOT_DOCKER_SUPERVISOR="true"
 
 # 引入支持 amr 编码的静态 ffmpeg
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
@@ -401,8 +401,8 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY --link --from=prepare_control /bundle/rootfs/ /
 
 RUN mkdir -p ${HOME} \
-    && groupadd -r moviepilot -g 918 \
-    && useradd -r moviepilot -g moviepilot -d ${HOME} -s /bin/bash -u 918 \
+    && groupadd -r mangapilot -g 918 \
+    && useradd -r mangapilot -g mangapilot -d ${HOME} -s /bin/bash -u 918 \
     && site_packages="$(${VENV_PATH}/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
     && echo "/app/" > "${site_packages}/app.pth" \
     && echo 'fs.inotify.max_user_watches=5242880' >> /etc/sysctl.conf \
@@ -414,11 +414,11 @@ RUN mkdir -p ${HOME} \
 # CI 传入 "<ISO 年-周>-<系统基线>" 作为刷新键，每周最多重建一次；docker/system-baseline
 # 变化时 COPY 内容变化，同样立即重建。未传键的本地构建按普通缓存规则复用。
 # 基线文件写入镜像，供应用内更新判断当前镜像是否满足目标版本的 MIN_SYSTEM_BASELINE。
-ARG MOVIEPILOT_SYSTEM_REFRESH_ID=""
-COPY docker/system-baseline /etc/moviepilot/system-baseline
+ARG MANGAPILOT_SYSTEM_REFRESH_ID=""
+COPY docker/system-baseline /etc/mangapilot/system-baseline
 RUN set -eu; \
     printf 'System refresh key: %s, baseline: %s\n' \
-        "${MOVIEPILOT_SYSTEM_REFRESH_ID:-unset}" "$(cat /etc/moviepilot/system-baseline)"; \
+        "${MANGAPILOT_SYSTEM_REFRESH_ID:-unset}" "$(cat /etc/mangapilot/system-baseline)"; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends \
         -o Dpkg::Options::=--force-confdef \

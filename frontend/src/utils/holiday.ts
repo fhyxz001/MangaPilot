@@ -56,7 +56,7 @@ export interface LunarDateParts {
 }
 
 export const HOLIDAY_URL_PARAM = 'holiday'
-export const HOLIDAY_PLAYED_STORAGE_PREFIX = 'moviepilot-holiday-played'
+export const HOLIDAY_PLAYED_STORAGE_PREFIX = 'mangapilot-holiday-played'
 
 const CHINESE_MONTH_MAP: Readonly<Record<string, number>> = {
   正: 1,
@@ -336,14 +336,14 @@ export function markHolidayEffectPlayed(storageKey: string): void {
 
 let consoleBannerPrinted = false
 
-/** 在浏览器控制台输出一次克制的 MoviePilot 彩蛋问候。 */
+/** 在浏览器控制台输出一次克制的 MangaPilot 彩蛋问候。 */
 export function printConsoleEasterEgg(version?: string): void {
   if (consoleBannerPrinted || typeof window === 'undefined' || typeof console === 'undefined') return
   consoleBannerPrinted = true
 
   const badgeText = version ? ` v${version} ` : ''
   console.info(
-    `%c MoviePilot %c${badgeText}%c ↑↑↓↓←→←→BA 试试小彩蛋`,
+    `%c MangaPilot %c${badgeText}%c ↑↑↓↓←→←→BA 试试小彩蛋`,
     'background:#8D51F9;color:#fff;font-weight:600;padding:2px 6px;border-radius:4px 0 0 4px;',
     'background:#2e263d;color:#e7e3fc;padding:2px 4px;border-radius:0 4px 4px 0;',
     'color:#8D51F9;padding-left:6px;font-weight:500;',

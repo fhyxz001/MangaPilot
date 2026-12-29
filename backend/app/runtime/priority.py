@@ -21,7 +21,7 @@ from anyio.to_thread import current_default_thread_limiter
 
 from app.runtime.settings import get_runtime_setting
 
-PRIORITY_HEADER = "X-MoviePilot-Execution"
+PRIORITY_HEADER = "X-MangaPilot-Execution"
 INTERACTIVE_THREAD_WORKERS = 4
 INTERACTIVE_DATABASE_WORKERS = 1
 INTERACTIVE_DATABASE_CAPACITY = 8

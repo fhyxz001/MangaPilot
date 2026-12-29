@@ -22,11 +22,11 @@ from typing import Any, Iterator, Optional
 
 def _find_repo_root() -> Path:
     """
-    从当前工作目录或 Skill 路径定位 MoviePilot 源码根目录。
+    从当前工作目录或 Skill 路径定位 MangaPilot 源码根目录。
     """
     script_path = Path(__file__).resolve()
     candidates = []
-    configured_root = os.environ.get("MOVIEPILOT_ROOT", "").strip()
+    configured_root = os.environ.get("MANGAPILOT_ROOT", "").strip()
     if configured_root:
         candidates.append(Path(configured_root).expanduser())
     candidates.extend([Path.cwd().resolve(), *Path.cwd().resolve().parents])
@@ -35,7 +35,7 @@ def _find_repo_root() -> Path:
         if (candidate / "app" / "runtime" / "config.py").is_file():
             return candidate
     raise RuntimeError(
-        "无法定位 MoviePilot 程序目录；请在程序目录执行，或设置 MOVIEPILOT_ROOT="
+        "无法定位 MangaPilot 程序目录；请在程序目录执行，或设置 MANGAPILOT_ROOT="
         "<程序目录> 后重试。"
     )
 
@@ -499,7 +499,7 @@ def build_branch_name(target_repo: str, base: str) -> str:
     生成含时间与随机摘要的 Agent 工作分支名，降低与已有分支重名的概率。
     """
     seed = f"{target_repo}:{base}:{time.time_ns()}:{secrets.token_hex(8)}".encode()
-    return normalize_branch(f"agent/moviepilot/{hashlib.sha256(seed).hexdigest()[:16]}")
+    return normalize_branch(f"agent/mangapilot/{hashlib.sha256(seed).hexdigest()[:16]}")
 
 
 def load_github_headers(repo: str) -> tuple[dict[str, str], Any]:
@@ -519,7 +519,7 @@ def load_github_headers(repo: str) -> tuple[dict[str, str], Any]:
     has_authorization = any(key.lower() == "authorization" and value for key, value in headers.items())
     if not has_authorization:
         token = (
-            os.environ.get("MOVIEPILOT_GITHUB_TOKEN")
+            os.environ.get("MANGAPILOT_GITHUB_TOKEN")
             or os.environ.get("GITHUB_TOKEN")
             or os.environ.get("GH_TOKEN")
             or ""
@@ -530,7 +530,7 @@ def load_github_headers(repo: str) -> tuple[dict[str, str], Any]:
         proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
         proxy = {"http": proxy_url, "https": proxy_url} if proxy_url else None
     headers.setdefault("Accept", "application/vnd.github+json")
-    headers.setdefault("User-Agent", "MoviePilot-Agent-PR")
+    headers.setdefault("User-Agent", "MangaPilot-Agent-PR")
     headers.setdefault("X-GitHub-Api-Version", GITHUB_API_VERSION)
     return headers, proxy
 
@@ -568,7 +568,7 @@ def git_auth_environment(headers: dict[str, str]) -> Iterator[dict[str, str]]:
             "#!/bin/sh\n"
             'case "${1:-}" in\n'
             "  *[Uu]sername*) printf '%s\\n' 'x-access-token' ;;\n"
-            "  *) printf '%s\\n' \"${MOVIEPILOT_GIT_TOKEN}\" ;;\n"
+            "  *) printf '%s\\n' \"${MANGAPILOT_GIT_TOKEN}\" ;;\n"
             "esac\n",
             encoding="utf-8",
         )
@@ -578,7 +578,7 @@ def git_auth_environment(headers: dict[str, str]) -> Iterator[dict[str, str]]:
             {
                 "GIT_ASKPASS": str(askpass),
                 "GIT_TERMINAL_PROMPT": "0",
-                "MOVIEPILOT_GIT_TOKEN": token,
+                "MANGAPILOT_GIT_TOKEN": token,
             }
         )
         yield environment
@@ -600,7 +600,7 @@ def _quote_path(value: str) -> str:
 
 class GitHubClient:
     """
-    通过 MoviePilot RequestUtils 调用 GitHub REST API。
+    通过 MangaPilot RequestUtils 调用 GitHub REST API。
     """
 
     def __init__(

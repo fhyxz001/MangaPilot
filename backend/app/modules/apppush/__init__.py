@@ -1,5 +1,5 @@
 """
-将现有 MoviePilot 通知经私有 Server 投递到 App 或主屏幕通知网页。
+将现有 MangaPilot 通知经私有 Server 投递到 App 或主屏幕通知网页。
 """
 
 import json
@@ -11,7 +11,7 @@ from functools import partial
 from typing import Any, Optional, Union
 from urllib.parse import urlsplit
 
-from app.adapters.external.server import MoviePilotServerHelper, PushRelayError, RelayFieldRejectedError
+from app.adapters.external.server import MangaPilotServerHelper, PushRelayError, RelayFieldRejectedError
 from app.application.configuration import get_configured_system_config
 from app.application.messaging.delivery import NotificationParts
 from app.modules import _MessageBase, _ModuleBase
@@ -92,14 +92,14 @@ class AppPushModule(_ModuleBase, _MessageBase[object]):
         config = conf.config or {}
         server = self._server_url(conf)
         key = str(config.get("PUSH_RELAY_KEY") or "") or self._automatic_key(server)
-        return MoviePilotServerHelper.relay_push(server, key, method, path, data)
+        return MangaPilotServerHelper.relay_push(server, key, method, path, data)
 
     @staticmethod
     def _server_url(conf: NotificationConf) -> str:
         """
         空地址沿用既有中心服务配置，地址规范化同时决定本机凭据作用域。
         """
-        return MoviePilotServerHelper.normalize_relay_url(str((conf.config or {}).get("PUSH_SERVER_URL")
+        return MangaPilotServerHelper.normalize_relay_url(str((conf.config or {}).get("PUSH_SERVER_URL")
                                                               or get_runtime_setting("MP_SERVER_HOST") or ""))
 
     @staticmethod
@@ -143,10 +143,10 @@ class AppPushModule(_ModuleBase, _MessageBase[object]):
             if not re.fullmatch(r"mpa_[a-zA-Z0-9_-]{43}", registration.get("key", "")):
                 raise ValueError("AppPush 接入凭据损坏，请从备份恢复")
             if not registration.get("instance"):
-                uid = MoviePilotServerHelper.get_user_uid()
+                uid = MangaPilotServerHelper.get_user_uid()
                 if not uid:
-                    raise ValueError("无法取得 MoviePilot 用户唯一 ID")
-                result = MoviePilotServerHelper.relay_push(server, registration["key"], "POST", "instances", {"user_uid": uid})
+                    raise ValueError("无法取得 MangaPilot 用户唯一 ID")
+                result = MangaPilotServerHelper.relay_push(server, registration["key"], "POST", "instances", {"user_uid": uid})
                 instance = result.get("instance")
                 if not isinstance(instance, str) or not re.fullmatch(r"[a-f0-9]{32}", instance):
                     raise ValueError("中心服务接入响应无效")
@@ -157,7 +157,7 @@ class AppPushModule(_ModuleBase, _MessageBase[object]):
                 })
             if registration.get("pending"):
                 pending = registration["pending"]
-                result = MoviePilotServerHelper.relay_push(server, registration["key"], "PUT", "instances/credentials", {"key": pending})
+                result = MangaPilotServerHelper.relay_push(server, registration["key"], "PUT", "instances/credentials", {"key": pending})
                 if result.get("instance") != registration["instance"] or result.get("rotated") is not True:
                     raise ValueError("中心服务轮换响应无效")
 
@@ -209,7 +209,7 @@ class AppPushModule(_ModuleBase, _MessageBase[object]):
             elif action == "unregister":
                 data = self._request(conf, "DELETE", "devices", {"owner": owner, "installation": installation})
             elif action == "test":
-                data = self._request(conf, "POST", "messages", {"owner": owner, "title": "MoviePilot 测试通知", "body": "通知服务已连接"})
+                data = self._request(conf, "POST", "messages", {"owner": owner, "title": "MangaPilot 测试通知", "body": "通知服务已连接"})
             else:
                 data = self._manage_harmony(conf, action, params)
             return {"success": True, "data": data}
@@ -308,7 +308,7 @@ class AppPushModule(_ModuleBase, _MessageBase[object]):
             image = self._notification_image(message)
             icon = self._notification_icon(message)
             payload = {
-                "title": (message.title or "MoviePilot")[:256], "body": message.text or "", "route": route,
+                "title": (message.title or "MangaPilot")[:256], "body": message.text or "", "route": route,
                 **({"image": image} if image else {}),
                 **({"icon": icon} if icon else {}),
             }

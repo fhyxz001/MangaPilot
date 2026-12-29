@@ -46,7 +46,7 @@ CORE_DEPENDENCIES = (
 )
 LOCAL_HOSTS = {"", "0.0.0.0", "::", "::1", "localhost"}
 BACKEND_HEALTH_PATH = "/api/v1/system/global"
-BACKEND_HEALTH_TOKEN = "moviepilot"
+BACKEND_HEALTH_TOKEN = "mangapilot"
 BACKEND_HEALTH_TIMEOUT = 0.5
 LOG_ERROR_PATTERNS = (
     re.compile(r"\btraceback\b", re.IGNORECASE),
@@ -92,23 +92,23 @@ def _runtime_path(key: str) -> Path:
 
 
 def _backend_runtime_file() -> Path:
-    return _runtime_path('TEMP_PATH') / "moviepilot.runtime.json"
+    return _runtime_path('TEMP_PATH') / "mangapilot.runtime.json"
 
 
 def _frontend_runtime_file() -> Path:
-    return _runtime_path('TEMP_PATH') / "moviepilot.frontend.runtime.json"
+    return _runtime_path('TEMP_PATH') / "mangapilot.frontend.runtime.json"
 
 
 def _backend_stdio_log_file() -> Path:
-    return _runtime_path('LOG_PATH') / "moviepilot.stdout.log"
+    return _runtime_path('LOG_PATH') / "mangapilot.stdout.log"
 
 
 def _backend_app_log_file() -> Path:
-    return _runtime_path('LOG_PATH') / "moviepilot.log"
+    return _runtime_path('LOG_PATH') / "mangapilot.log"
 
 
 def _frontend_stdio_log_file() -> Path:
-    return _runtime_path('LOG_PATH') / "moviepilot.frontend.stdout.log"
+    return _runtime_path('LOG_PATH') / "mangapilot.frontend.stdout.log"
 
 
 class DoctorRunnerProtocol:
@@ -196,11 +196,11 @@ def _check_process_topology(runner: DoctorRunnerProtocol) -> None:
     """
     issue = process_topology_issue(
         workers=get_runtime_setting('API_WORKERS'),
-        safe_mode=get_runtime_setting('MOVIEPILOT_SAFE_MODE'),
+        safe_mode=get_runtime_setting('MANGAPILOT_SAFE_MODE'),
     )
     context = {
         "api_workers": get_runtime_setting('API_WORKERS'),
-        "safe_mode": get_runtime_setting('MOVIEPILOT_SAFE_MODE'),
+        "safe_mode": get_runtime_setting('MANGAPILOT_SAFE_MODE'),
     }
     if issue:
         runner.add(
@@ -209,7 +209,7 @@ def _check_process_topology(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Failed,
             title="进程拓扑不受支持",
             detail=issue,
-            recommendation="将 API_WORKERS 设为 1 后重启 MoviePilot。",
+            recommendation="将 API_WORKERS 设为 1 后重启 MangaPilot。",
             context=context,
         )
         return
@@ -365,9 +365,9 @@ def _can_connect(host: str, port: int, timeout: float = 1.0) -> tuple[bool, str]
         return False, str(err)
 
 
-def _is_moviepilot_backend_payload(payload: Any) -> bool:
+def _is_mangapilot_backend_payload(payload: Any) -> bool:
     """
-    判断本地健康接口响应是否来自 MoviePilot 后端。
+    判断本地健康接口响应是否来自 MangaPilot 后端。
     """
     if not isinstance(payload, dict) or payload.get("success") is False:
         return False
@@ -379,7 +379,7 @@ def _is_moviepilot_backend_payload(payload: Any) -> bool:
 
 def _backend_health_payload(port: int, timeout: float = BACKEND_HEALTH_TIMEOUT) -> Optional[dict[str, Any]]:
     """
-    读取本机后端健康接口响应，用于识别非 CLI 管理的 MoviePilot 进程。
+    读取本机后端健康接口响应，用于识别非 CLI 管理的 MangaPilot 进程。
     """
     query = urlencode({"token": BACKEND_HEALTH_TOKEN})
     url = f"http://{_client_host(get_runtime_setting('HOST'))}:{port}{BACKEND_HEALTH_PATH}?{query}"
@@ -398,7 +398,7 @@ def _backend_health_payload(port: int, timeout: float = BACKEND_HEALTH_TIMEOUT) 
         payload = json.loads(raw) if raw else None
     except json.JSONDecodeError:
         return None
-    return payload if _is_moviepilot_backend_payload(payload) else None
+    return payload if _is_mangapilot_backend_payload(payload) else None
 
 
 def _tail_lines(path: Path, max_lines: int = 120, max_bytes: int = 256 * 1024) -> list[str]:
@@ -620,8 +620,8 @@ def _check_config(runner: DoctorRunnerProtocol) -> None:
             title="API_TOKEN 不可用",
             detail=detail,
             recommendation=(
-                "执行 `moviepilot doctor --fix` 自动生成安全 token，或使用 "
-                "`moviepilot config set API_TOKEN <token>` 手动设置。"
+                "执行 `mangapilot doctor --fix` 自动生成安全 token，或使用 "
+                "`mangapilot config set API_TOKEN <token>` 手动设置。"
             ),
             fixable="API_TOKEN" not in os.environ,
             fixed=fixed,
@@ -689,7 +689,7 @@ def _check_runtime_file(
             status=DoctorFindingStatus.Fixed if fixed else DoctorFindingStatus.Degraded,
             title=f"{name} 运行时文件已过期",
             detail=f"{path} 指向的进程不存在或已不是原进程。",
-            recommendation="执行 `moviepilot doctor --fix` 清理过期运行时文件后再重试启动。",
+            recommendation="执行 `mangapilot doctor --fix` 清理过期运行时文件后再重试启动。",
             fixable=True,
             fixed=fixed,
             context={"runtime_file": str(path)},
@@ -739,7 +739,7 @@ def _check_port(
             severity=DoctorSeverity.Info,
             status=DoctorFindingStatus.Ok,
             title=f"{name} 端口监听正常",
-            detail=f"端口 {port} 由 MoviePilot 管理进程监听：{'; '.join(descriptions)}",
+            detail=f"端口 {port} 由 MangaPilot 管理进程监听：{'; '.join(descriptions)}",
             recommendation="无需处理。",
             context={"port": port, "pids": [process.pid for process in occupants]},
         )
@@ -751,7 +751,7 @@ def _check_port(
             finding_id=f"port.{name}_listening_unmanaged",
             severity=DoctorSeverity.Info,
             status=DoctorFindingStatus.Ok,
-            title=f"{name} 端口由 MoviePilot 相关进程监听",
+            title=f"{name} 端口由 MangaPilot 相关进程监听",
             detail=f"端口 {port} 监听进程：{'; '.join(_process_description(process) for process in expected_processes)}",
             recommendation="如果这是 Docker 或非 CLI 管理启动方式，可忽略 runtime 文件缺失。",
             context={"port": port, "pids": [process.pid for process in expected_processes]},
@@ -765,7 +765,7 @@ def _check_port(
                 finding_id=f"port.{name}_listening_unmanaged",
                 severity=DoctorSeverity.Info,
                 status=DoctorFindingStatus.Ok,
-                title=f"{name} 端口由 MoviePilot 后端监听",
+                title=f"{name} 端口由 MangaPilot 后端监听",
                 detail=f"端口 {port} 健康接口响应正常；监听进程：{'; '.join(descriptions)}",
                 recommendation="Docker 或非 CLI 管理启动方式下，后端端口被当前服务监听属于正常状态。",
                 context={
@@ -782,7 +782,7 @@ def _check_port(
         status=DoctorFindingStatus.Failed,
         title=f"{name} 端口被其他进程占用",
         detail=f"端口 {port} 当前监听进程：{'; '.join(descriptions)}",
-        recommendation="停止占用进程，或修改 MoviePilot 的端口配置后重启。",
+        recommendation="停止占用进程，或修改 MangaPilot 的端口配置后重启。",
         context={"port": port, "pids": [process.pid for process in occupants]},
     )
 
@@ -819,7 +819,7 @@ def _check_dependencies(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Failed,
             title="核心 Python 依赖缺失",
             detail=f"无法导入：{', '.join(missing)}。",
-            recommendation="本地环境执行 `moviepilot install deps`；Docker 环境建议重新拉取或重建镜像。",
+            recommendation="本地环境执行 `mangapilot install deps`；Docker 环境建议重新拉取或重建镜像。",
             context={"missing": missing},
         )
         return
@@ -918,7 +918,7 @@ def _check_postgresql_database(runner: DoctorRunnerProtocol) -> None:
             severity=DoctorSeverity.Info,
             status=DoctorFindingStatus.Skipped,
             title="PostgreSQL 配置已具备基本字段",
-            detail="默认离线模式不主动连接 PostgreSQL；可使用 `moviepilot doctor --deep` 做 TCP 连通性探测。",
+            detail="默认离线模式不主动连接 PostgreSQL；可使用 `mangapilot doctor --deep` 做 TCP 连通性探测。",
             recommendation="如启动日志提示数据库连接失败，请检查 PostgreSQL 服务、网络和账号权限。",
         )
         return
@@ -985,7 +985,7 @@ def _check_database_backups(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Skipped,
             title="未找到受管数据库备份",
             detail=f"当前数据库类型为 {db_type}，备份目录中没有正式备份文件。",
-            recommendation="可执行 `moviepilot database backup` 创建一次可校验备份。",
+            recommendation="可执行 `mangapilot database backup` 创建一次可校验备份。",
             affects_report_status=False,
             context={"db_type": db_type, "backups": []},
         )
@@ -998,7 +998,7 @@ def _check_database_backups(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Degraded,
             title="没有匹配当前数据库类型的备份",
             detail=f"当前数据库类型为 {db_type}，仅找到其他类型备份：{', '.join(mismatched)}。",
-            recommendation="确认数据库类型配置，或执行 `moviepilot database backup` 创建当前类型备份。",
+            recommendation="确认数据库类型配置，或执行 `mangapilot database backup` 创建当前类型备份。",
             affects_report_status=False,
             context={"db_type": db_type, "backups": [], "mismatched": mismatched},
         )
@@ -1036,14 +1036,14 @@ def _check_database_backups(runner: DoctorRunnerProtocol) -> None:
     }
     if valid_backups:
         newest = valid_backups[0]
-        command = f"moviepilot database restore {newest['name']} --confirm"
+        command = f"mangapilot database restore {newest['name']} --confirm"
         runner.add(
             finding_id="database.backup_recovery",
             severity=DoctorSeverity.Info,
             status=DoctorFindingStatus.Ok,
             title="存在可还原的数据库备份",
             detail=f"已校验 {len(backups)} 个 {db_type} 备份，其中 {len(valid_backups)} 个可用。",
-            recommendation=f"需要恢复时先停止 MoviePilot，再执行 `{command}`。",
+            recommendation=f"需要恢复时先停止 MangaPilot，再执行 `{command}`。",
             context={**context, "restore_command": command},
         )
         return
@@ -1087,7 +1087,7 @@ def _check_frontend_assets(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Failed,
             title="前端资源缺失",
             detail=f"缺少文件：{', '.join(str(path) for path in missing)}。",
-            recommendation="本地环境执行 `moviepilot install frontend`；Docker 环境建议重新拉取或重建镜像。",
+            recommendation="本地环境执行 `mangapilot install frontend`；Docker 环境建议重新拉取或重建镜像。",
             context={"frontend_dir": str(frontend_dir), "missing": [str(path) for path in missing]},
         )
         return
@@ -1193,7 +1193,7 @@ def _check_logs(runner: DoctorRunnerProtocol) -> None:
             severity=DoctorSeverity.Warn,
             status=DoctorFindingStatus.Degraded,
             title="未找到运行日志",
-            detail=f"{get_runtime_setting('LOG_PATH')} 下没有可读取的 MoviePilot 日志。",
+            detail=f"{get_runtime_setting('LOG_PATH')} 下没有可读取的 MangaPilot 日志。",
             recommendation="如果服务尚未启动过可忽略；否则请确认 CONFIG_DIR 和日志目录权限。",
         )
         return
@@ -1219,7 +1219,7 @@ def _check_logs(runner: DoctorRunnerProtocol) -> None:
             recommendation=(
                 "可使用安全模式启动后检查插件配置。"
                 if component == "plugin"
-                else "结合前后的启动日志定位异常；必要时执行 `moviepilot doctor --json` 交给 Agent 或 Issue 流程。"
+                else "结合前后的启动日志定位异常；必要时执行 `mangapilot doctor --json` 交给 Agent 或 Issue 流程。"
             ),
             affects_report_status=component == "core",
             context={
@@ -1257,7 +1257,7 @@ def _check_docker(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Skipped,
             title="当前不是 Docker 环境",
             detail=f"平台：{platform.system()} {platform.release()}。",
-            recommendation="本地源码模式可直接使用 `moviepilot doctor`。",
+            recommendation="本地源码模式可直接使用 `mangapilot doctor`。",
         )
         return
 
@@ -1267,9 +1267,9 @@ def _check_docker(runner: DoctorRunnerProtocol) -> None:
     venv_path = Path(os.getenv("VENV_PATH", "/opt/venv")) / "bin" / "python3"
     if not venv_path.exists():
         issues.append(f"{venv_path} 不存在")
-    command_path = Path("/usr/local/bin/moviepilot")
+    command_path = Path("/usr/local/bin/mangapilot")
     if not command_path.exists():
-        issues.append("/usr/local/bin/moviepilot 不存在")
+        issues.append("/usr/local/bin/mangapilot 不存在")
 
     if issues:
         runner.add(
@@ -1291,7 +1291,7 @@ def _check_docker(runner: DoctorRunnerProtocol) -> None:
             f"CONFIG_DIR={get_runtime_setting('CONFIG_PATH')}；VENV_PATH={os.getenv('VENV_PATH', '/opt/venv')}；"
             "supervisor 托管 Nginx 和后端进程"
         ),
-        recommendation="后端异常由 supervisor 自动拉起；启动失败时可通过 `docker exec <container> moviepilot doctor` 诊断。",
+        recommendation="后端异常由 supervisor 自动拉起；启动失败时可通过 `docker exec <container> mangapilot doctor` 诊断。",
     )
 
 
@@ -1299,14 +1299,14 @@ def _check_safe_mode(runner: DoctorRunnerProtocol) -> None:
     """
     报告安全模式是否启用及后台能力的限制，不更改当前启动模式。
     """
-    if get_runtime_setting('MOVIEPILOT_SAFE_MODE'):
+    if get_runtime_setting('MANGAPILOT_SAFE_MODE'):
         runner.add(
             finding_id="startup.safe_mode",
             severity=DoctorSeverity.Warn,
             status=DoctorFindingStatus.Degraded,
             title="当前处于安全模式",
             detail="本次启动会跳过插件、调度器、监控、命令和工作流等后台扩展能力。",
-            recommendation="修复异常插件或配置后，移除 MOVIEPILOT_SAFE_MODE 或改用普通 `moviepilot start`。",
+            recommendation="修复异常插件或配置后，移除 MANGAPILOT_SAFE_MODE 或改用普通 `mangapilot start`。",
         )
     else:
         runner.add(
@@ -1315,5 +1315,5 @@ def _check_safe_mode(runner: DoctorRunnerProtocol) -> None:
             status=DoctorFindingStatus.Ok,
             title="安全模式未启用",
             detail="本次运行会按正常流程加载插件和后台任务。",
-            recommendation="若插件或后台任务导致无法启动，可使用 `moviepilot start --safe` 或设置 MOVIEPILOT_SAFE_MODE=true。",
+            recommendation="若插件或后台任务导致无法启动，可使用 `mangapilot start --safe` 或设置 MANGAPILOT_SAFE_MODE=true。",
         )

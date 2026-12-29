@@ -164,7 +164,7 @@ export function isApiBusinessFailure(error: unknown): error is ApiRequestError {
   return error instanceof ApiRequestError && error.businessFailure
 }
 
-/** 判断未知值是否为 MoviePilot 标准响应 envelope。 */
+/** 判断未知值是否为 MangaPilot 标准响应 envelope。 */
 export function isApiResponse<T = unknown>(value: unknown): value is ApiResponse<T> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const record = value as Record<string, unknown>

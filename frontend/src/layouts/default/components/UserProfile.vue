@@ -256,7 +256,7 @@ const community = useCommunityContribution(
   ),
   computed(() => String(userStore.userID)),
 )
-// 佩戴在顶栏的勋章键，空串为不佩戴；按 MoviePilot 用户与 GitHub 账号分开记在当前浏览器。
+// 佩戴在顶栏的勋章键，空串为不佩戴；按 MangaPilot 用户与 GitHub 账号分开记在当前浏览器。
 const wornMedal = useLocalStorage(
   computed(() => 'community-medal-worn:' + userStore.userID + ':' + (community.profile.value?.user_id ?? 'none')),
   '',
@@ -592,41 +592,6 @@ function nativeProfilePanel(): NativePanelSource {
       invoke: showThemeCustomizerDrawer,
     },
   ]
-  const information: NativePanelEntry[] = [
-    {
-      id: 'help',
-      title: t('user.helpDocs'),
-      icon: 'mdi-help-circle-outline',
-      invoke: () => {
-        window.open('https://movie-pilot.org', '_blank')
-      },
-    },
-  ]
-  if (community.eligible.value)
-    information.push({
-      id: 'medals',
-      title: t('community.title'),
-      icon: 'mdi-medal-outline',
-      invoke: () => showCommunityDialog(),
-    })
-  if (canAdmin.value) {
-    information.push({
-      id: 'about',
-      title: t('setting.about.title'),
-      icon: 'mdi-information-outline',
-      invoke: showAboutDialog,
-    })
-    information.push(
-      ...systemUpdateMenuItems.value.map(item => ({
-        id: `update-${item.type}`,
-        title: t(item.state === 'ready' ? 'systemUpdate.menuRestartTo' : 'systemUpdate.menuUpdateTo', {
-          version: systemUpdateMenuVersion(item),
-        }),
-        icon: 'mdi-update',
-        invoke: () => openSystemUpdate(item),
-      })),
-    )
-  }
   return {
     title: t('common.user'),
     onOpen: () => community.refresh(),
@@ -642,35 +607,6 @@ function nativeProfilePanel(): NativePanelSource {
         id: 'preferences',
         items: [
           ...themeItems,
-          {
-            id: 'language',
-            title: t('common.language'),
-            icon: 'mdi-translate',
-            subtitle: locales.value.find(locale => locale.value === currentLocale.value)?.title,
-            children: locales.value.map(locale => ({
-              id: `locale-${locale.value}`,
-              title: `${locale.flag} ${locale.title}`,
-              selected: currentLocale.value === locale.value,
-              invoke: () => changeLocale(locale.value),
-            })),
-          },
-        ],
-      },
-      { id: 'information', items: information },
-      {
-        id: 'session',
-        items: [
-          ...(canAdmin.value
-            ? [
-                {
-                  id: 'restart',
-                  title: t('user.restart'),
-                  icon: 'mdi-restart',
-                  destructive: true,
-                  invoke: showRestartDialog,
-                },
-              ]
-            : []),
         ],
       },
     ],
@@ -875,105 +811,6 @@ onUnmounted(() => {
             </VList>
           </VMenu>
 
-          <!-- 👉 语言设置 - 使用嵌套菜单 -->
-          <VMenu
-            class="user-profile-menu"
-            location="end"
-            offset-x
-            width="15rem"
-            v-model="showLanguageMenu"
-            :close-on-content-click="true"
-          >
-            <template v-slot:activator="{ props: menuProps }">
-              <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
-                <template #prepend>
-                  <span class="me-4">{{ getCurrentIcon }}</span>
-                </template>
-                <VListItemTitle>
-                  {{ locales.find(l => l.value === currentLocale)?.title || t('common.language') }}
-                </VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
-            </template>
-            <VList>
-              <VListItem
-                v-for="locale in locales"
-                :key="locale.value"
-                @click="changeLocale(locale.value)"
-                :active="currentLocale === locale.value"
-                class="mb-1"
-              >
-                <template #prepend>
-                  <span class="text-xl me-2">{{ locale.flag }}</span>
-                </template>
-                <VListItemTitle>{{ locale.title }}</VListItemTitle>
-                <template #append v-if="currentLocale === locale.value">
-                  <VIcon icon="mdi-check" color="primary" size="small" />
-                </template>
-              </VListItem>
-            </VList>
-          </VMenu>
-
-          <!-- 👉 FAQ -->
-          <VListItem href="https://movie-pilot.org" target="_blank" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-help-circle-outline" />
-            </template>
-            <VListItemTitle>{{ t('user.helpDocs') }}</VListItemTitle>
-          </VListItem>
-
-          <VListItem v-if="community.eligible.value" link @click="showCommunityDialog()" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-medal-outline" />
-            </template>
-            <VListItemTitle>{{ t('community.title') }}</VListItemTitle>
-            <template v-if="hasUnseenMedals" #append>
-              <span class="user-profile__unseen" role="status" :aria-label="t('community.unseen')" />
-            </template>
-          </VListItem>
-
-          <!-- 👉 About -->
-          <VListItem v-if="canAdmin" @click="showAboutDialog" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-information-outline" />
-            </template>
-            <VListItemTitle>{{ t('setting.about.title') }}</VListItemTitle>
-          </VListItem>
-
-          <template v-if="canAdmin && systemUpdateMenuItems.length">
-            <VListItem
-              v-for="item in systemUpdateMenuItems"
-              :key="item.type"
-              link
-              class="mb-1 rounded-lg"
-              hover
-              @click="openSystemUpdate(item)"
-            >
-              <template #prepend>
-                <VIcon :icon="item.type === 'resources' ? 'mdi-database-cog-outline' : 'mdi-update'" />
-              </template>
-              <VListItemTitle>
-                {{
-                  t(item.state === 'ready' ? 'systemUpdate.menuRestartTo' : 'systemUpdate.menuUpdateTo', {
-                    version: systemUpdateMenuVersion(item),
-                  })
-                }}
-              </VListItemTitle>
-            </VListItem>
-          </template>
-
-          <!-- Divider -->
-          <VDivider v-if="canAdmin" class="my-3" />
-
-          <!-- 👉 restart -->
-          <VListItem v-if="canAdmin" @click="showRestartDialog" class="mb-1 rounded-lg" hover>
-            <template #prepend>
-              <VIcon icon="mdi-restart" />
-            </template>
-            <VListItemTitle>{{ t('user.restart') }}</VListItemTitle>
-          </VListItem>
         </div>
       </VList>
     </VMenu>

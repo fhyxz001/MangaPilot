@@ -607,7 +607,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         validate_process_topology(
             workers=get_runtime_setting('API_WORKERS'),
-            safe_mode=get_runtime_setting('MOVIEPILOT_SAFE_MODE'),
+            safe_mode=get_runtime_setting('MANGAPILOT_SAFE_MODE'),
         )
         print("Starting up...")
         main_loop_owner = main_loop_registry.register(main_loop)
@@ -615,7 +615,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         enabled_components = tuple(
             component
             for component in components
-            if component.enabled(get_runtime_setting('MOVIEPILOT_SAFE_MODE'))
+            if component.enabled(get_runtime_setting('MANGAPILOT_SAFE_MODE'))
         )
         logger.info(
             "启用生命周期组件：%s",
@@ -633,7 +633,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
             started_component_names.add(component.name)
             active_start_component = None
-        if get_runtime_setting('MOVIEPILOT_SAFE_MODE'):
+        if get_runtime_setting('MANGAPILOT_SAFE_MODE'):
             print("MangaPilot safe mode enabled: skip scheduler and commands.")
         health.mark_ready()
     except BaseException:

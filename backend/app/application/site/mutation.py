@@ -172,23 +172,32 @@ class SiteMutationCommand:
             raw_url = raw_url.strip()
         if not isinstance(raw_url, str) or not raw_url:
             return SiteMutationResult(False, "站点地址不能为空")
-        if self._auth_level_provider() < 2:
-            return SiteMutationResult(False, "用户未通过认证，无法使用站点功能！")
 
-        domain = self._domain_extractor(raw_url)
-        site_info = await self._indexer_loader(domain)
-        if not site_info:
-            return SiteMutationResult(False, "该站点不支持，请检查站点域名是否正确")
+        try:
+            domain = self._domain_extractor(raw_url)
+        except Exception:
+            domain = ""
+        if not domain:
+            # 未装配站点协议或地址写法非常规时，直接按输入推导域名，不拦截录入。
+            from urllib.parse import urlsplit
+
+            candidate = raw_url if "://" in raw_url else f"https://{raw_url}"
+            domain = (urlsplit(candidate).hostname or raw_url).lower()
+        site_info = await self._indexer_loader(domain) or {}
         if await self._repository.async_get_by_domain(domain):
             return SiteMutationResult(False, f"{domain} 站点己存在")
 
+        try:
+            normalized_url = self._url_normalizer(raw_url)
+        except Exception:
+            normalized_url = raw_url
         values.pop("id", None)
         values.update(
             {
                 "domain": domain,
-                "url": self._url_normalizer(raw_url),
-                "name": site_info.get("name"),
-                "public": 1 if site_info.get("public") else 0,
+                "url": normalized_url,
+                "name": site_info.get("name") or values.get("name") or domain,
+                "public": 1 if site_info.get("public") or values.get("public") else 0,
             }
         )
         try:

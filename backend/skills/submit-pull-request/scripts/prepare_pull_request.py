@@ -80,7 +80,7 @@ def _preview_text(
     生成可直接展示给用户的完整 PR 预览。
     """
     lines = [
-        "# MoviePilot Agent PR 预览",
+        "# MangaPilot Agent PR 预览",
         "",
         f"- 上游仓库：`{target_repo}`",
         f"- Fork：`{fork_repo}`（复用已有 Fork；如不存在，clone 阶段已创建）",

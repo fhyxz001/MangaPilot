@@ -14,7 +14,6 @@ import { preloadImage } from './@core/utils/image'
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 import { addBackgroundTimer, removeBackgroundTimer } from '@/utils/backgroundManager'
 import PWAInstallPrompt from '@/components/pwa/PWAInstallPrompt.vue'
-import GithubTokenPrompt from '@/components/github/GithubTokenPrompt.vue'
 import SharedDialogHost from '@/components/dialog/SharedDialogHost.vue'
 import NativeNavigationHost from '@/components/native/NativeNavigationHost.vue'
 import {
@@ -73,7 +72,7 @@ import {
 } from '@/utils/glassWallpaperTone'
 
 const LOGIN_WALLPAPER_ROUTE = '/login'
-const nativeTransportAvailable = typeof window !== 'undefined' && window.MoviePilotNative?.transportVersion === 1
+const nativeTransportAvailable = typeof window !== 'undefined' && window.MangaPilotNative?.transportVersion === 1
 const BACKGROUND_CROSSFADE_DURATION_MS = 1500
 const LAUNCH_MIN_VISIBLE_MS = 320
 const LAUNCH_MAX_WAIT_MS = 1200
@@ -1154,8 +1153,6 @@ onUnmounted(() => {
       <SharedDialogHost />
       <!-- 原生容器已安装为 App，无需再提示安装 PWA；桥接降级时也不展示。 -->
       <PWAInstallPrompt v-if="!nativeTransportAvailable" />
-      <!-- GitHub Token 一次性设置提示 -->
-      <GithubTokenPrompt />
       <!-- 节日彩蛋与 Konami 礼花层，仅在命中节日或主动触发时按需加载；年度报告独立舞台屏蔽叠加 -->
       <HolidayEffectLayer v-if="shouldMountHolidayLayer" :allows-motion="allowsDecorativeMotion" />
     </VApp>

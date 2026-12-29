@@ -18,11 +18,11 @@ from urllib.parse import quote, urlparse
 
 def _find_repo_root() -> Path:
     """
-    从当前工作目录和脚本路径向上查找 MoviePilot 仓库根目录。
+    从当前工作目录和脚本路径向上查找 MangaPilot 仓库根目录。
     """
     script_path = Path(__file__).resolve()
     candidates = []
-    configured_root = os.environ.get("MOVIEPILOT_ROOT", "").strip()
+    configured_root = os.environ.get("MANGAPILOT_ROOT", "").strip()
     if configured_root:
         candidates.append(Path(configured_root).expanduser())
     candidates.extend([Path.cwd().resolve(), *Path.cwd().resolve().parents])
@@ -31,7 +31,7 @@ def _find_repo_root() -> Path:
         if (candidate / "app" / "runtime" / "config.py").is_file():
             return candidate
     raise RuntimeError(
-        "无法定位 MoviePilot 程序目录；请在程序目录执行，或设置 MOVIEPILOT_ROOT="
+        "无法定位 MangaPilot 程序目录；请在程序目录执行，或设置 MANGAPILOT_ROOT="
         "<程序目录> 后重试。"
     )
 
@@ -57,7 +57,7 @@ def github_headers_for_repo(repo: str) -> dict[str, str]:
     )
     if not has_authorization:
         token = (
-            os.environ.get("MOVIEPILOT_GITHUB_TOKEN")
+            os.environ.get("MANGAPILOT_GITHUB_TOKEN")
             or os.environ.get("GITHUB_TOKEN")
             or os.environ.get("GH_TOKEN")
             or ""
@@ -68,7 +68,7 @@ def github_headers_for_repo(repo: str) -> dict[str, str]:
 
 
 FEEDBACK_REPO_OWNER = "jxxghp"
-FEEDBACK_REPO_NAME = "MoviePilot"
+FEEDBACK_REPO_NAME = "MangaPilot"
 FEEDBACK_REPO = f"{FEEDBACK_REPO_OWNER}/{FEEDBACK_REPO_NAME}"
 FEEDBACK_ISSUE_TEMPLATE = "bug_report.yml"
 FEEDBACK_REQUEST_TIMEOUT = 15
@@ -377,7 +377,7 @@ def build_issue_body(
             "### 补充诊断信息\n\n"
             f"```text\n{log_block}\n```\n"
             "\n---\n"
-            "_本 Issue 由 MoviePilot Agent 协助用户提交。_"
+            "_本 Issue 由 MangaPilot Agent 协助用户提交。_"
         )
         return truncate(body, MAX_BODY_CHARS)
 
@@ -387,7 +387,7 @@ def build_issue_body(
         "[version](https://github.com/jxxghp/MoviePilot/releases/latest) 相同。\n"
         f"- [x] 我已经 [issue](https://github.com/{repo}/issues) "
         "中搜索过，确认我的问题没有被提出过。\n"
-        "- [x] 我已经 [Telegram频道](https://t.me/moviepilot_channel) "
+        "- [x] 我已经 [Telegram频道](https://t.me/mangapilot_channel) "
         "中搜索过，确认我的问题没有被提出过。\n"
         "- [x] 我已经修改标题，将标题中的 描述 替换为我遇到的问题。\n\n"
         f"### 当前程序版本\n\n{version}\n\n"
@@ -397,7 +397,7 @@ def build_issue_body(
         "### 发生问题时系统日志和配置文件\n\n"
         f"```bash\n{log_block}\n```\n"
         "\n---\n"
-        "_本 Issue 由 MoviePilot Agent 协助用户提交。_"
+        "_本 Issue 由 MangaPilot Agent 协助用户提交。_"
     )
     return truncate(body, MAX_BODY_CHARS)
 

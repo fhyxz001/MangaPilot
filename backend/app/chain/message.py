@@ -813,7 +813,7 @@ class MessageChain(ChainBase):
                     source=source,
                     userid=userid,
                     username=username,
-                    title="MoviePilot智能助手未启用，请在系统设置中启用",
+                    title="MangaPilot智能助手未启用，请在系统设置中启用",
                     save_history=False, original_chat_id=original_chat_id,
                 )
             )
@@ -1179,7 +1179,7 @@ class MessageChain(ChainBase):
             return True
         if value in {"绑定账号", "authorization:bind"}:
             self.post_message(Message(channel=channel, source=source, userid=userid,
-                                      title="请登录 MoviePilot，打开个人信息 → 账号绑定 → 生成关联码，在此私聊发送“绑定账号 关联码”。", save_history=False, private_delivery=True))
+                                      title="请登录 MangaPilot，打开个人信息 → 账号绑定 → 生成关联码，在此私聊发送“绑定账号 关联码”。", save_history=False, private_delivery=True))
             return True
         return False
 
@@ -2314,7 +2314,7 @@ class MessageChain(ChainBase):
                         source=source,
                         userid=userid,
                         username=username,
-                        title="MoviePilot智能助手服务尚未就绪，请稍后重试",
+                        title="MangaPilot智能助手服务尚未就绪，请稍后重试",
                         save_history=False, original_chat_id=original_chat_id,
                     )
                 )
@@ -2447,7 +2447,7 @@ class MessageChain(ChainBase):
 
         except Exception as e:
             logger.error(f"处理AI智能体消息失败: {e}", exc_info=True)
-            self.messagehelper.put("智能助手执行失败，请稍后重试", role="system", title="MoviePilot助手", level="error")
+            self.messagehelper.put("智能助手执行失败，请稍后重试", role="system", title="MangaPilot助手", level="error")
             return False
 
     def _report_agent_submission_failure(

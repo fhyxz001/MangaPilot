@@ -130,7 +130,7 @@ def stable_session_slug(raw: str | None, *, max_length: int = 32) -> str | None:
     把任意名称或标签转换为确定性、ASCII 安全且无碰撞风险的会话片段。
 
     纯 ASCII 合法标识直接保留可读形式；含中文或特殊字符时附加短 SHA-256 摘要，
-    既保证可放入 ``X-MoviePilot-Agent-Session`` HTTP 头，又避免不同标签折叠冲突。
+    既保证可放入 ``X-MangaPilot-Agent-Session`` HTTP 头，又避免不同标签折叠冲突。
 
     :param raw: 客户端名称或全局令牌标签
     :param max_length: 输出片段最大长度
@@ -429,7 +429,7 @@ class McpAuditEntry:
     :param user_agent: 清洗后的客户端 ``User-Agent``
     :param transport: 入口传输形态（``jsonrpc`` 或 ``rest``）
     :param tool_name: 被调用的 MCP 工具名称
-    :param operation_id: ``moviepilot_api`` 的业务操作标识；其他工具为 None
+    :param operation_id: ``mangapilot_api`` 的业务操作标识；其他工具为 None
     :param effect: 策略解析出的操作副作用类别
     :param is_write: 是否属于写操作或非只读副作用调用
     :param read_only: 本次主体是否处于只读约束模式

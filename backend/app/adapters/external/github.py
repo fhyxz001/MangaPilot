@@ -46,7 +46,7 @@ class _RuntimeGithubSettings:
 
 class GithubAuthClient(GithubAuthPort):
     """
-    通过 MoviePilot 统一异步 HTTP 适配器访问 GitHub OAuth API。
+    通过 MangaPilot 统一异步 HTTP 适配器访问 GitHub OAuth API。
     """
 
     _DEVICE_CODE_URL = "https://github.com/login/device/code"
@@ -288,7 +288,7 @@ class GithubAuthClient(GithubAuthPort):
         request_headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": str(self._settings.get("USER_AGENT") or "MoviePilot"),
+            "User-Agent": str(self._settings.get("USER_AGENT") or "MangaPilot"),
         }
         request_headers.update(headers or {})
         return AsyncRequestUtils(

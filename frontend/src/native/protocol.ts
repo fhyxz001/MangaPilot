@@ -195,7 +195,7 @@ export interface NativePlaybackOpenRequest {
 
 /** v1 消息外壳；会话仅用于隔离不同文档，不作为认证凭据。 */
 export interface NativeEnvelope {
-  protocol: 'moviepilot.chrome'
+  protocol: 'mangapilot.chrome'
   major: 1
   type: string
   requestId: string
@@ -243,7 +243,7 @@ export interface NativeTransport {
 declare global {
   interface Window {
     /** 普通浏览器和 PWA 中不存在；存在也不代表已完成接管。 */
-    MoviePilotNative?: NativeTransport
+    MangaPilotNative?: NativeTransport
   }
 }
 

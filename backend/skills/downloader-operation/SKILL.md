@@ -12,45 +12,45 @@ allowed-tools: execute_command
 
 # Downloader Operation
 
-Use `scripts/mp-downloader.py`. The helper reads MoviePilot's local downloader
+Use `scripts/mp-downloader.py`. The helper reads MangaPilot's local downloader
 configuration and credentials itself. Never request, print, or pass a host,
 username, password, API key, Cookie, or arbitrary URL.
 
-Run the bundled copy from the MoviePilot program directory with its project
+Run the bundled copy from the MangaPilot program directory with its project
 runtime, for example:
 
 ```bash
-cd <MOVIEPILOT_ROOT>
+cd <MANGAPILOT_ROOT>
 python skills/downloader-operation/scripts/mp-downloader.py instances
 ```
 
-The Agent command environment routes `python` to the project-specific `moviepilot-python`
+The Agent command environment routes `python` to the project-specific `mangapilot-python`
 entry when available and falls back to the project or Docker `VENV_PATH` Python otherwise.
 Downloader connections may depend on macOS local-network permissions, so use the provided
 `python` command for every operation.
 
-The runtime sets `MOVIEPILOT_ROOT` for copied skills. If you run a copied
+The runtime sets `MANGAPILOT_ROOT` for copied skills. If you run a copied
 script directly from `<CONFIG_PATH>/agent/skills/`, set that variable to the
 program directory first; otherwise the helper returns a clear relocation
-error. Do not use a system `python3` when it does not meet MoviePilot's
+error. Do not use a system `python3` when it does not meet MangaPilot's
 required Python version.
 
 ## Boundary
 
-- Prefer `moviepilot-api` for ordinary MoviePilot acquisition workflows,
+- Prefer `mangapilot-api` for ordinary MangaPilot acquisition workflows,
   especially site search, `download.add`, subscriptions, transfer, history, and
   canonical library checks.
 - Use this Skill for downloader-native inspection, diagnosis, advanced task
   properties, and an explicit request to operate the provider directly.
-- `tasks.add.direct` bypasses MoviePilot download history, site Cookie handling,
+- `tasks.add.direct` bypasses MangaPilot download history, site Cookie handling,
   path selection, duplicate checks, and transfer orchestration. Use it only when
   the user explicitly wants direct provider submission.
 - Paths passed to `tasks.location.set` and `tasks.add.direct` are downloader-side
-  paths, not MoviePilot storage paths.
+  paths, not MangaPilot storage paths.
 - `tasks.location.set` is a raw provider operation and does not evaluate
-  MoviePilot media categories. For an existing MoviePilot task, use the Web UI
+  MangaPilot media categories. For an existing MangaPilot task, use the Web UI
   resource-category preview and confirmation flow when the target should come
-  from MoviePilot's download history and resource-directory rules.
+  from MangaPilot's download history and resource-directory rules.
 
 ## Instance And Provider Discovery
 
@@ -119,7 +119,7 @@ The `--arguments` value must be one JSON object. Large reads are paged with
 ## External MCP Contract
 
 External MCP clients do not receive this `SKILL.md` and cannot use the hidden
-`execute_command` tool. MoviePilot therefore exposes a separate admin-only MCP
+`execute_command` tool. MangaPilot therefore exposes a separate admin-only MCP
 tool named `downloader_operation`. Its `tools/list` `inputSchema` contains one
 `oneOf` branch for every action below, including the function description,
 supported providers, effect, field types, required/default values, enums, and

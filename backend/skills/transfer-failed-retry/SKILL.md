@@ -2,10 +2,10 @@
 name: transfer-failed-retry
 version: 7
 description: >-
-  Analyze failed MoviePilot transfers, verify media identity and season/episode,
+  Analyze failed MangaPilot transfers, verify media identity and season/episode,
   and safely replan durable recognition rejections while preserving task identity,
   execution evidence, and retry budgets.
-allowed-tools: moviepilot_api
+allowed-tools: mangapilot_api
 allowed-api-operations: >-
   transfer.history transfer.history.replan transfer.history.delete media.recognize
   media.search media.detail media.seasons storage.list transfer.file
@@ -13,7 +13,7 @@ allowed-api-operations: >-
 
 # Transfer Failed Retry
 
-Use structured `moviepilot_api` operations only; discover their current schemas.
+Use structured `mangapilot_api` operations only; discover their current schemas.
 
 ## Required Flow
 

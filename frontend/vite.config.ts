@@ -69,9 +69,9 @@ export default defineConfig(({ command, mode, isPreview }) => ({
           type: 'module',
         },
         manifest: {
-          'name': 'MoviePilot',
-          'short_name': 'MoviePilot',
-          'description': 'MoviePilot - 智能影视媒体库管理工具',
+          'name': 'MangaPilot',
+          'short_name': 'MangaPilot',
+          'description': 'MangaPilot - 智能影视媒体库管理工具',
           'start_url': './',
           'scope': './',
           'display': 'standalone',
@@ -126,7 +126,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
             'client_mode': 'navigate-existing',
           },
           'handle_links': 'preferred',
-          'id': 'moviepilot-app',
+          'id': 'mangapilot-app',
           'shortcuts': [
             {
               'name': '仪表盘',
@@ -174,19 +174,19 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'sizes': '512x512',
               'type': 'image/png',
               'form_factor': 'wide',
-              'label': 'MoviePilot 主界面',
+              'label': 'MangaPilot 主界面',
             },
             {
               'src': './android-chrome-192x192.png',
               'sizes': '192x192',
               'type': 'image/png',
               'form_factor': 'narrow',
-              'label': 'MoviePilot 移动端',
+              'label': 'MangaPilot 移动端',
             },
           ],
           'protocol_handlers': [
             {
-              'protocol': 'web+moviepilot',
+              'protocol': 'web+mangapilot',
               'url': './?handler=%s',
             },
           ],
@@ -244,7 +244,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
   server: {
     proxy: {
       '/api/v1': {
-        target: process.env.MOVIEPILOT_DEV_PROXY_TARGET || 'http://localhost:3001',
+        target: process.env.MANGAPILOT_DEV_PROXY_TARGET || 'http://localhost:3001',
         // 与正式 API 代理一致，保留后端生成同源媒体地址所需的原始 Host。
         changeOrigin: false,
         secure: false,

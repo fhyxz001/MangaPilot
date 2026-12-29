@@ -38,8 +38,8 @@ class MangaSettings(BaseModel):
         description="扫描时是否自动抽取封面缩略图",
     )
     preferred_sources: list[str] = Field(
-        default_factory=lambda: ["bangumi", "mangadex", "anilist"],
-        description="元数据刮削优先级顺序",
+        default_factory=lambda: ["bangumi"],
+        description="元数据刮削数据源（当前仅支持 Bangumi）",
     )
     bangumi_token: str = Field(
         default="",

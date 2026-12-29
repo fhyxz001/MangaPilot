@@ -71,14 +71,14 @@ function chown_path_excluding_browser_cache() {
 
     [ -e "${target}" ] || return 0
     if [ -n "${cache_dir}" ] && [ "${cache_dir}" = "${target}" ]; then
-        chown -h moviepilot:moviepilot "${target}"
+        chown -h mangapilot:mangapilot "${target}"
         return 0
     fi
     if [ -n "${cache_dir}" ] && [[ "${cache_dir}" == "${target}"/* ]]; then
-        find "${target}" -path "${cache_dir}" -prune -o -exec chown -h moviepilot:moviepilot {} +
+        find "${target}" -path "${cache_dir}" -prune -o -exec chown -h mangapilot:mangapilot {} +
         return 0
     fi
-    chown -R moviepilot:moviepilot "${target}"
+    chown -R mangapilot:mangapilot "${target}"
 }
 
 function prepare_browser_cache_dir() {
@@ -88,15 +88,15 @@ function prepare_browser_cache_dir() {
     fi
 
     if [ "${CLOAKBROWSER_CACHE_DIR}" = "${CONFIG_DIR}/.browser/cloakbrowser" ]; then
-        chown -h moviepilot:moviepilot "${CONFIG_DIR}/.browser"
+        chown -h mangapilot:mangapilot "${CONFIG_DIR}/.browser"
     fi
-    chown -h moviepilot:moviepilot "${CLOAKBROWSER_CACHE_DIR}"
-    find "${CLOAKBROWSER_CACHE_DIR}" -mindepth 1 -maxdepth 1 -exec chown -h moviepilot:moviepilot {} +
-    if is_truthy_value "${MOVIEPILOT_FORCE_CHOWN:-false}"; then
-        chown -R moviepilot:moviepilot "${CLOAKBROWSER_CACHE_DIR}"
+    chown -h mangapilot:mangapilot "${CLOAKBROWSER_CACHE_DIR}"
+    find "${CLOAKBROWSER_CACHE_DIR}" -mindepth 1 -maxdepth 1 -exec chown -h mangapilot:mangapilot {} +
+    if is_truthy_value "${MANGAPILOT_FORCE_CHOWN:-false}"; then
+        chown -R mangapilot:mangapilot "${CLOAKBROWSER_CACHE_DIR}"
     fi
 
-    if ! gosu moviepilot:moviepilot sh -c '[ -r "$1" ] && [ -w "$1" ] && [ -x "$1" ]' sh "${CLOAKBROWSER_CACHE_DIR}"; then
+    if ! gosu mangapilot:mangapilot sh -c '[ -r "$1" ] && [ -w "$1" ] && [ -x "$1" ]' sh "${CLOAKBROWSER_CACHE_DIR}"; then
         ERROR "→ CloakBrowser 缓存目录不可读写：${CLOAKBROWSER_CACHE_DIR}"
         return 1
     fi
@@ -113,9 +113,9 @@ function install_browser_kernel() {
 
     INFO "确保 CloakBrowser 浏览器内核可用"
     if [[ "$proxy" =~ ^https?:// ]]; then
-        HTTPS_PROXY="$proxy" gosu moviepilot:moviepilot "${VENV_PATH}/bin/python3" -m cloakbrowser install
+        HTTPS_PROXY="$proxy" gosu mangapilot:mangapilot "${VENV_PATH}/bin/python3" -m cloakbrowser install
     else
-        gosu moviepilot:moviepilot "${VENV_PATH}/bin/python3" -m cloakbrowser install
+        gosu mangapilot:mangapilot "${VENV_PATH}/bin/python3" -m cloakbrowser install
     fi
 }
 

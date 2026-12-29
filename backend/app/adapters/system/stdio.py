@@ -30,7 +30,7 @@ class RotatingLineStream(io.TextIOBase):
         self._buffer = ""
         self._lock = threading.Lock()
 
-        logger_name = f"moviepilot-stdio::{log_file}"
+        logger_name = f"mangapilot-stdio::{log_file}"
         self._logger = logging.getLogger(logger_name)
         self._logger.setLevel(logging.INFO)
         self._logger.propagate = False

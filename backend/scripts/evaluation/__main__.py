@@ -67,15 +67,15 @@ def main(argv: list[str] | None = None) -> int:
     """
     显式区分回放与真实调用，并以非零退出码表达验收未通过。
     """
-    parser = argparse.ArgumentParser(description="MoviePilot Agent 隔离任务评测；--live/--native 才会调用真实模型")
+    parser = argparse.ArgumentParser(description="MangaPilot Agent 隔离任务评测；--live/--native 才会调用真实模型")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--list", action="store_true", help="列出公开场景，不输出初态或答案")
     mode.add_argument("--replay", type=Path, help="包含 calls 与 final 的 JSON 轨迹")
     mode.add_argument("--live", action="store_true", help="显式调用真实模型，业务只进入隔离假世界")
     mode.add_argument("--native", action="store_true", help="用原生 Codex CLI 操作同一假世界并调用真实模型")
     mode.add_argument("--native-probe", action="store_true", help="核对原生 Codex 配置和工具目录，不调用真实模型")
-    mode.add_argument("--compare", nargs=2, type=Path, metavar=("MOVIEPILOT_REPORT", "CODEX_REPORT"),
-                      help="严格比较同场景的 MoviePilot live 与 Codex native 报告")
+    mode.add_argument("--compare", nargs=2, type=Path, metavar=("MANGAPILOT_REPORT", "CODEX_REPORT"),
+                      help="严格比较同场景的 MangaPilot live 与 Codex native 报告")
     parser.add_argument("--codex-executable", default="codex", help="原生模式使用的 Codex CLI 可执行文件")
     parser.add_argument("--scenario", choices=[item.scenario_id for item in list_scenarios()])
     parser.add_argument("--output", type=Path, help="可选 JSON 报告路径")
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", help="真实评测的模型名称，默认沿用显式 Codex provider 配置")
     parser.add_argument("--reasoning-effort", help="真实评测推理预算，默认沿用配置")
     parser.add_argument("--use-codex-auth", action="store_true",
-                        help="显式使用本机 Codex OAuth 作为 MoviePilot/native 配对评测凭据")
+                        help="显式使用本机 Codex OAuth 作为 MangaPilot/native 配对评测凭据")
     parser.add_argument("--max-model-calls", type=int, default=12)
     parser.add_argument("--max-output-tokens", type=int, default=8192)
     parser.add_argument("--timeout-seconds", type=int, default=180)

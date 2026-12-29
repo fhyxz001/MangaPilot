@@ -1,6 +1,6 @@
 # 智能助手执行优先策略
 
-交互轮次从宿主 `MoviePilotAgent.process` 进入，到本轮推理及工具调用收口后结束。
+交互轮次从宿主 `MangaPilotAgent.process` 进入，到本轮推理及工具调用收口后结束。
 网页、消息渠道、CLI 和兼容 API 的前台请求使用交互容量；自主定时任务与心跳保持后台归属，
 即使配置了结果回传渠道也不会升级为交互轮次。
 
@@ -22,7 +22,7 @@
 以免并发覆盖历史。`DatabaseWorker.snapshot()` 返回普通组，`interactive_snapshot()` 返回保留组；
 数据库队列和执行指标包含两组的增减量。
 
-执行归属通过上下文复制传入线程。`moviepilot_api` 的本机 HTTP 调用携带本进程随机登记的
+执行归属通过上下文复制传入线程。`mangapilot_api` 的本机 HTTP 调用携带本进程随机登记的
 临时执行凭据，由 ASGI 中间件恢复；普通自填请求头或已经结束的轮次无法取得优先级。
 用户令牌与权限检查照常执行。子进程、外部 MCP 服务和插件自建线程池不受本策略控制。
 框架同步鉴权与同步端点保留 anyio 默认 limiter，宿主后台线程调用不再消耗该组令牌；
@@ -66,7 +66,7 @@ APScheduler 3 的标准线程池没有任意数值 `priority` 的调度能力。
 
 ## 插件 Agent 工具的渠道能力声明
 
-插件通过 `MoviePilotTool` 的类属性 `required_channel_scopes` 声明宿主认可的渠道能力，
+插件通过 `MangaPilotTool` 的类属性 `required_channel_scopes` 声明宿主认可的渠道能力，
 插件可以从 `app.sdk.plugin` 导入 `PluginAgentChannelScope` 做静态标注。例如
 `required_channel_scopes: ClassVar[tuple[PluginAgentChannelScope, ...]] = ("library",)`
 表示工具需要媒体库只读能力。当前允许的声明值由宿主固定为

@@ -32,23 +32,23 @@ class SystemHelper(ConfigReloadMixin):
         "LOG_CONSOLE_FORMAT",
     }
 
-    __system_flag_file = "/var/log/nginx/__moviepilot__"
+    __system_flag_file = "/var/log/nginx/__mangapilot__"
     __local_backend_runtime_file = (
-        get_runtime_setting('TEMP_PATH') / "moviepilot.runtime.json"
+        get_runtime_setting('TEMP_PATH') / "mangapilot.runtime.json"
     )
     __local_restart_log_file = (
-        get_runtime_setting('LOG_PATH') / "moviepilot.restart.stdout.log"
+        get_runtime_setting('LOG_PATH') / "mangapilot.restart.stdout.log"
     )
     __one_shot_dev_update_flag_file: Path = (
-        get_runtime_setting('TEMP_PATH') / "moviepilot.pending_dev_update"
+        get_runtime_setting('TEMP_PATH') / "mangapilot.pending_dev_update"
     )
     __prepared_update_manifest = (
-        get_runtime_setting('TEMP_PATH') / "moviepilot-update/install.json"
+        get_runtime_setting('TEMP_PATH') / "mangapilot-update/install.json"
     )
     __supervisor_config = Path("/etc/supervisor/supervisord.conf")
     __supervisorctl = Path("/usr/bin/supervisorctl")
-    __supervisor_socket = Path("/run/moviepilot/supervisor.sock")
-    __supervisor_update_worker = "moviepilot-update-worker"
+    __supervisor_socket = Path("/run/mangapilot/supervisor.sock")
+    __supervisor_update_worker = "mangapilot-update-worker"
 
     def on_config_changed(self) -> None:
         """
@@ -182,11 +182,11 @@ class SystemHelper(ConfigReloadMixin):
             "time.sleep(1.0);"
             "cmd=[sys.executable, '-m', 'app.cli', 'restart', '--force', '--stop-timeout', '30', '--start-timeout', '60'];"
             f"cmd.extend({['--apply-update'] if apply_update else []!r});"
-            "subprocess.run(cmd, cwd=os.environ.get('MOVIEPILOT_ROOT'), env=os.environ.copy(), check=False)"
+            "subprocess.run(cmd, cwd=os.environ.get('MANGAPILOT_ROOT'), env=os.environ.copy(), check=False)"
         )
         env = os.environ.copy()
         root_path = get_runtime_setting('ROOT_PATH')
-        env["MOVIEPILOT_ROOT"] = str(root_path)
+        env["MANGAPILOT_ROOT"] = str(root_path)
         env["PYTHONUNBUFFERED"] = "1"
 
         SystemHelper.__local_restart_log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -212,7 +212,7 @@ class SystemHelper(ConfigReloadMixin):
         延迟只重启 Nginx 和后端，避免按需更新 worker 被普通重启拉起。
         """
         SystemHelper._schedule_supervisor_command(
-            "restart", ("moviepilot-nginx", "moviepilot-backend")
+            "restart", ("mangapilot-nginx", "mangapilot-backend")
         )
 
     @staticmethod
@@ -275,7 +275,7 @@ class SystemHelper(ConfigReloadMixin):
             except Exception as error:
                 return False, f"cmd命令{command}执行失败.原因:{str(error)}"
 
-        mp_exe = str(Path(__file__).parents[3].parent / "MoviePilot-V3.exe")
+        mp_exe = str(Path(__file__).parents[3].parent / "MangaPilot-V3.exe")
         if not Path(mp_exe).exists():
             return False, f"{mp_exe} 文件不存在, 无法执行重启"
         success, message = cmd(["start", "", mp_exe, "-c", "restart"])
@@ -293,7 +293,7 @@ class SystemHelper(ConfigReloadMixin):
             return success, message
         if not is_docker():
             if not SystemHelper._is_local_cli_managed():
-                return False, "当前实例不是由 moviepilot CLI 启动，无法执行内建重启！"
+                return False, "当前实例不是由 mangapilot CLI 启动，无法执行内建重启！"
             try:
                 SystemHelper._spawn_local_restart_helper()
                 # 复用与 Docker 相同的优雅退出路径，确保当前后端进程真正结束。

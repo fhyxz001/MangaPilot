@@ -75,7 +75,7 @@ class _BrowserLaunchOwner:
         self._reason = ""
         self._tree: Optional[OwnedProcessTree] = None
         self._connections: set[Any] = set()
-        self._marker = f"--moviepilot-browser-owner={uuid.uuid4().hex}"
+        self._marker = f"--mangapilot-browser-owner={uuid.uuid4().hex}"
         self._operation_timeout = float(get_runtime_setting("CLOAKBROWSER_OPERATION_TIMEOUT", 120))
         self._close_timeout = float(get_runtime_setting("CLOAKBROWSER_CLOSE_TIMEOUT", 5))
         self._startup_deadline = time.monotonic() + self._operation_timeout
@@ -448,7 +448,7 @@ class _BrowserLaunchOwner:
         :return: 原浏览器对象
         """
         self._resources.append(resource)
-        setattr(resource, "_moviepilot_browser_owner", self)
+        setattr(resource, "_mangapilot_browser_owner", self)
         original_close = resource.close
         if asynchronous:
             @wraps(original_close)
@@ -579,7 +579,7 @@ def _guard_native_launch(original: Callable[..., Any], asynchronous: bool) -> Ca
         return await original(browser_type, *args, **kwargs)
 
     wrapped = launch_async if asynchronous else launch
-    setattr(wrapped, "_moviepilot_guarded", True)
+    setattr(wrapped, "_mangapilot_guarded", True)
     return wrapped
 
 
@@ -605,7 +605,7 @@ def _guard_native_calls(original: Callable[..., Any]) -> Callable[..., Any]:
         finally:
             owner.end_operation(ticket)
 
-    setattr(call, "_moviepilot_guarded", True)
+    setattr(call, "_mangapilot_guarded", True)
     return call
 
 
@@ -616,7 +616,7 @@ def _guard_native_calls_sync(original: Callable[..., Any]) -> Callable[..., Any]
     @wraps(original)
     def call(connection: Any, *args: Any, **kwargs: Any) -> Any:
         """
-        按连接身份登记同步 API 期限，保留未被 MoviePilot 接管的连接原行为。
+        按连接身份登记同步 API 期限，保留未被 MangaPilot 接管的连接原行为。
         """
         with _browser_owners_lock:
             owner = _connection_owners.get(connection)
@@ -631,7 +631,7 @@ def _guard_native_calls_sync(original: Callable[..., Any]) -> Callable[..., Any]
         finally:
             owner.end_operation(ticket)
 
-    setattr(call, "_moviepilot_guarded", True)
+    setattr(call, "_mangapilot_guarded", True)
     return call
 
 
@@ -646,13 +646,13 @@ def _configure_native_browser_guard() -> None:
     for browser_type, asynchronous in ((SyncBrowserType, False), (AsyncBrowserType, True)):
         for name in ("launch", "launch_persistent_context"):
             original = getattr(browser_type, name)
-            if getattr(original, "_moviepilot_guarded", False) is not True:
+            if getattr(original, "_mangapilot_guarded", False) is not True:
                 setattr(browser_type, name, _guard_native_launch(original, asynchronous))
     original_call = Connection.wrap_api_call
-    if getattr(original_call, "_moviepilot_guarded", False) is not True:
+    if getattr(original_call, "_mangapilot_guarded", False) is not True:
         Connection.wrap_api_call = _guard_native_calls(original_call)
     original_sync_call = Connection.wrap_api_call_sync
-    if getattr(original_sync_call, "_moviepilot_guarded", False) is not True:
+    if getattr(original_sync_call, "_mangapilot_guarded", False) is not True:
         Connection.wrap_api_call_sync = _guard_native_calls_sync(original_sync_call)
 
 
@@ -691,7 +691,7 @@ def _context_browser_owner(context: Any) -> Optional[_BrowserLaunchOwner]:
     """
     只识别本适配器绑定的真实 owner，避免旧插件替身动态属性造成误判。
     """
-    owner = getattr(context, "_moviepilot_browser_owner", None)
+    owner = getattr(context, "_mangapilot_browser_owner", None)
     return owner if isinstance(owner, _BrowserLaunchOwner) else None
 
 
@@ -794,13 +794,13 @@ def configure_browser_queue() -> None:
                 continue
             for name in _CLOAKBROWSER_ENTRYPOINTS:
                 original = getattr(module, name, None)
-                if original is None or getattr(original, "_moviepilot_queued", False) is True:
+                if original is None or getattr(original, "_mangapilot_queued", False) is True:
                     continue
                 wrapped = wrappers.get(id(original))
                 if wrapped is None:
                     factory = _queued_browser_launch_async if name.endswith("_async") else _queued_browser_launch
                     wrapped = factory(original)
-                    setattr(wrapped, "_moviepilot_queued", True)
+                    setattr(wrapped, "_mangapilot_queued", True)
                     wrappers[id(original)] = wrapped
                 setattr(module, name, wrapped)
 
@@ -1182,7 +1182,7 @@ class BrowserSessionHelper:
     DEFAULT_VIEWPORT = {"width": 1280, "height": 720}
     PRIVATE_HOST_SUFFIXES = (".localhost", ".local", ".lan", ".home", ".internal")
     PRIVATE_HOSTNAMES = {"localhost", "ip6-localhost", "ip6-loopback"}
-    REF_ATTRIBUTE = "data-moviepilot-agent-ref"
+    REF_ATTRIBUTE = "data-mangapilot-agent-ref"
     SESSION_WORKER_NAME_PREFIX = "browser-session"
 
     _sessions: dict[str, _BrowserSessionState] = {}

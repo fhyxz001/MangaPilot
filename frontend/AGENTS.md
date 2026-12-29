@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-MoviePilot v3 前端仓库（Vue 3 + Vuetify 3 + TypeScript + Vite），默认开发分支为 `v3`，最低支持 Node.js `20.19`，推荐使用 Node.js `24`，依赖管理固定使用 Yarn 1 与 `yarn.lock`。
+MangaPilot v3 前端仓库（Vue 3 + Vuetify 3 + TypeScript + Vite），默认开发分支为 `v3`，最低支持 Node.js `20.19`，推荐使用 Node.js `24`，依赖管理固定使用 Yarn 1 与 `yarn.lock`。
 
 ## 文档导航
 

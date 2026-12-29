@@ -148,7 +148,7 @@ class SystemUpdateInteractionHandler:
             status = self._actions.check_update()
         # 交互入口必须回显稳定错误
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"检查 MoviePilot 更新失败：{error}")
+            logger.warning(f"检查 MangaPilot 更新失败：{error}")
             self._renderer.render_check_failure(
                 request=request,
                 channel=channel,
@@ -249,7 +249,7 @@ class SystemUpdateInteractionHandler:
                 source=source,
                 userid=userid,
                 username=username,
-                title="MoviePilot 更新",
+                title="MangaPilot 更新",
                 text="本次升级交互已结束，已开始的后台下载不会被取消。",
                 original_message_id=original_message_id,
                 original_chat_id=original_chat_id,
@@ -392,7 +392,7 @@ class SystemUpdateInteractionHandler:
             status = self._actions.check_update()
         # 交互入口必须回显稳定错误
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"检查 MoviePilot 更新失败：{error}")
+            logger.warning(f"检查 MangaPilot 更新失败：{error}")
             self._renderer.render_check_failure(
                 request=request,
                 channel=channel,
@@ -434,7 +434,7 @@ class SystemUpdateInteractionHandler:
             status = result.data if isinstance(result.data, SystemUpdateStatus) else self._actions.update_status()
         # 交互入口必须回显稳定错误
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"启动 MoviePilot 更新下载失败：{error}")
+            logger.warning(f"启动 MangaPilot 更新下载失败：{error}")
             self._renderer.render_operation_failure(
                 request=request,
                 channel=channel,
@@ -533,7 +533,7 @@ class SystemUpdateInteractionHandler:
         # 重启失败必须恢复交互
         except Exception as error:  # noqa: BLE001
             self._clear_restart_marker()
-            logger.warning(f"安装 MoviePilot 更新失败：{error}")
+            logger.warning(f"安装 MangaPilot 更新失败：{error}")
             self._renderer.render_operation_failure(
                 request=request,
                 channel=channel,
@@ -626,7 +626,7 @@ class _SystemUpdateProgressMonitor:
             monitor.close()
             with _monitor_lock:
                 _monitored_requests.discard(request.request_id)
-            logger.warning(f"登记 MoviePilot 更新进度监视失败：{error}")
+            logger.warning(f"登记 MangaPilot 更新进度监视失败：{error}")
             self._renderer.post_view(
                 view=SystemUpdateInteractionView(
                     title="更新包已开始下载",
@@ -714,7 +714,7 @@ class _SystemUpdateProgressMonitor:
                     return
         # 监视错误不能影响实际下载
         except Exception as error:  # noqa: BLE001
-            logger.warning(f"监视 MoviePilot 更新下载进度失败：{error}")
+            logger.warning(f"监视 MangaPilot 更新下载进度失败：{error}")
             request = update_interaction_manager.get_by_id(
                 request_id, userid, channel, source, original_chat_id, thread_id=thread_id,
             )
@@ -839,7 +839,7 @@ class _SystemUpdateRenderer:
             source=source,
             userid=userid,
             username=username,
-            title="检查 MoviePilot 更新失败",
+            title="检查 MangaPilot 更新失败",
             text=text.strip(),
             buttons=buttons,
             original_message_id=original_message_id,
@@ -897,7 +897,7 @@ class _SystemUpdateRenderer:
         """
         actions: tuple[tuple[str, str], ...]
         if item.state == "available":
-            title = "发现 MoviePilot 主程序更新"
+            title = "发现 MangaPilot 主程序更新"
             lines = [f"当前版本：{item.current_version or '未知'}", f"目标版本：{item.version or '未知'}"]
             if item.frontend_version:
                 lines.append(f"配套前端：{item.frontend_version}")
@@ -911,7 +911,7 @@ class _SystemUpdateRenderer:
             actions = (("确认升级", "download"), ("稍后", "close"))
             fallback = "回复“确认升级”开始下载，回复“稍后”关闭本次交互。"
         elif item.state == "downloading":
-            title = "正在下载 MoviePilot 更新"
+            title = "正在下载 MangaPilot 更新"
             lines = [
                 f"目标版本：{item.version or '未知'}",
                 self._progress_line(item),
@@ -920,7 +920,7 @@ class _SystemUpdateRenderer:
             actions = ()
             fallback = ""
         elif item.state == "ready":
-            title = "MoviePilot 更新包已准备完成"
+            title = "MangaPilot 更新包已准备完成"
             lines = [
                 f"目标版本：{item.version or '未知'}",
                 "更新包已下载并校验完成。确认后系统将重启并安装更新。",
@@ -930,28 +930,28 @@ class _SystemUpdateRenderer:
             actions = (("确认重启", "install"), ("稍后重启", "close"))
             fallback = "回复“确认重启”开始安装，回复“稍后”关闭本次交互。"
         elif item.state == "installing":
-            title = "正在重启并安装 MoviePilot 更新"
+            title = "正在重启并安装 MangaPilot 更新"
             lines = ["重启请求已提交，请等待服务恢复。"]
             actions = ()
             fallback = ""
         elif item.state == "failed":
-            title = "MoviePilot 更新下载失败"
+            title = "MangaPilot 更新下载失败"
             lines = [item.error or "更新包下载失败，请重试。"]
             actions = (("重试", "download"), ("关闭", "close"))
             fallback = "回复“重试”重新下载，回复“关闭”结束。"
         elif item.error:
-            title = "检查 MoviePilot 更新失败"
+            title = "检查 MangaPilot 更新失败"
             lines = [item.error]
             actions = (("重新检查", "refresh"), ("关闭", "close"))
             fallback = "回复“刷新”重试，回复“关闭”结束。"
         else:
-            title = "MoviePilot 已是最新版本"
+            title = "MangaPilot 已是最新版本"
             lines = [f"当前版本：{item.current_version or '未知'}"]
             actions = ()
             fallback = ""
 
         if operation_error:
-            title = "MoviePilot 升级操作失败"
+            title = "MangaPilot 升级操作失败"
             lines = [operation_error, "", *lines]
         buttons = self._buttons(request=request, channel=channel, actions=actions)
         if fallback and not buttons:

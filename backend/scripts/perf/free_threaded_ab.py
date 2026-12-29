@@ -1,5 +1,5 @@
 """
-对同一版本的标准与自由线程 MoviePilot 镜像执行本地 A/B 验收。
+对同一版本的标准与自由线程 MangaPilot 镜像执行本地 A/B 验收。
 """
 
 from __future__ import annotations
@@ -89,8 +89,8 @@ LAB_ENVIRONMENT = {
     "AI_AGENT_ENABLE": "false",
     "DEV": "false",
     "DEBUG": "false",
-    "MOVIEPILOT_SAFE_MODE": "false",
-    "MOVIEPILOT_AUTO_UPDATE": "false",
+    "MANGAPILOT_SAFE_MODE": "false",
+    "MANGAPILOT_AUTO_UPDATE": "false",
     "AUTO_UPDATE_RESOURCE": "false",
     "PLUGIN_MARKET": "",
     "PLUGIN_AUTO_RELOAD": "false",
@@ -106,11 +106,11 @@ LAB_ENVIRONMENT = {
     "AUTH_SITE": "",
     "SKILL_MARKET": "",
     "FANART_ENABLE": "false",
-    "API_TOKEN": "moviepilot-ft-perf-token-00000001",
+    "API_TOKEN": "mangapilot-ft-perf-token-00000001",
     "SUPERUSER": "admin",
-    "SUPERUSER_PASSWORD": "MoviePilot-FT-Perf-Only-00000001!",
-    "SECRET_KEY": "moviepilot-ft-perf-secret-key-00000001",
-    "RESOURCE_SECRET_KEY": "moviepilot-ft-perf-resource-key-00000001",
+    "SUPERUSER_PASSWORD": "MangaPilot-FT-Perf-Only-00000001!",
+    "SECRET_KEY": "mangapilot-ft-perf-secret-key-00000001",
+    "RESOURCE_SECRET_KEY": "mangapilot-ft-perf-resource-key-00000001",
     "LOG_LEVEL": "INFO",
 }
 
@@ -237,7 +237,7 @@ def require_docker_client():
     连接本机 Docker Engine。
     """
     if docker is None:
-        raise HarnessInvalid("缺少 docker Python SDK，请使用 MoviePilot 工作区环境执行")
+        raise HarnessInvalid("缺少 docker Python SDK，请使用 MangaPilot 工作区环境执行")
     try:
         client = docker.from_env()
         client.ping()
@@ -289,7 +289,7 @@ def image_identity(client, reference: str, pull: bool) -> dict[str, Any]:
         runtime_reference = image.id
     attrs = image.attrs or {}
     labels = (attrs.get("Config") or {}).get("Labels") or {}
-    source_revision = labels.get("org.moviepilot.source-revision") or labels.get(
+    source_revision = labels.get("org.mangapilot.source-revision") or labels.get(
         "org.opencontainers.image.revision"
     )
     version = labels.get("org.opencontainers.image.version")
@@ -550,7 +550,7 @@ if variant == "v3":
 for mode in mode_order:
     application[mode] = run_application(rust_accel if mode == "rust_on" else None)
 
-sample_words = moviepilot_rust.jieba_cut("MoviePilot中文分词性能验证", hmm=False, cut_all=False)
+sample_words = moviepilot_rust.jieba_cut("MangaPilot中文分词性能验证", hmm=False, cut_all=False)
 assert sample_words
 
 def parse(index):
@@ -634,7 +634,7 @@ import time
 import aiosqlite
 
 iterations = int(os.environ["MP_FT_ITERATIONS"])
-handle, path = tempfile.mkstemp(prefix="moviepilot-ft-sqlite-", suffix=".db")
+handle, path = tempfile.mkstemp(prefix="mangapilot-ft-sqlite-", suffix=".db")
 os.close(handle)
 
 connection = sqlite3.connect(path)
@@ -1002,7 +1002,7 @@ def startup_sample(client, args: argparse.Namespace, image: str, variant: str, i
     """
     name = f"mpftab-{args.campaign}-{variant}-{index}"
     volume_name = f"{name}-config"
-    labels = {"org.moviepilot.perf.campaign": args.campaign, "org.moviepilot.perf.role": "ft-ab"}
+    labels = {"org.mangapilot.perf.campaign": args.campaign, "org.mangapilot.perf.role": "ft-ab"}
     volume = None
     container = None
     try:
@@ -1089,7 +1089,7 @@ def execute_sample(client, args: argparse.Namespace, variant: str, index: int, i
         "MP_FT_WORKERS": ",".join(str(worker) for worker in args.workers),
         "MP_FT_VARIANT": variant,
         "MP_FT_SAMPLE_INDEX": str(index),
-        "CONFIG_DIR": "/tmp/moviepilot-ft-ab",
+        "CONFIG_DIR": "/tmp/mangapilot-ft-ab",
     }
     result = {
         "variant": variant,
@@ -1112,7 +1112,7 @@ def execute_sample(client, args: argparse.Namespace, variant: str, index: int, i
                 client,
                 image,
                 POSTGRESQL_SCRIPT,
-                environment={"CONFIG_DIR": "/tmp/moviepilot-ft-ab"},
+                environment={"CONFIG_DIR": "/tmp/mangapilot-ft-ab"},
             ),
         },
     }
@@ -1387,7 +1387,7 @@ def build_markdown(result: dict[str, Any]) -> str:
     生成不包含本机路径、凭据或用户数据的审核报告。
     """
     lines = [
-        "# MoviePilot free-threaded A/B",
+        "# MangaPilot free-threaded A/B",
         "",
         f"- Verdict: **{result['verdict']}**",
         f"- Schema: `{result['schema_version']}`",
@@ -1544,8 +1544,8 @@ def execute_campaign(args: argparse.Namespace) -> dict[str, Any]:
         "verdict": "invalid",
     }
     try:
-        assert_expected_repository(args.standard_image, "moviepilot-v3")
-        assert_expected_repository(args.free_threaded_image, "moviepilot-v3t")
+        assert_expected_repository(args.standard_image, "mangapilot-v3")
+        assert_expected_repository(args.free_threaded_image, "mangapilot-v3t")
         client = require_docker_client()
         for variant, reference in (
             ("v3", args.standard_image),
@@ -1605,7 +1605,7 @@ def build_parser() -> argparse.ArgumentParser:
     构建本地 A/B 命令行。
     """
     parser = argparse.ArgumentParser(
-        description="MoviePilot moviepilot-v3 vs moviepilot-v3t local A/B harness"
+        description="MangaPilot mangapilot-v3 vs mangapilot-v3t local A/B harness"
     )
     parser.add_argument("--standard-image", type=immutable_image, required=True)
     parser.add_argument("--free-threaded-image", type=immutable_image, required=True)
@@ -1613,7 +1613,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path(tempfile.gettempdir()) / "moviepilot-free-threaded-ab",
+        default=Path(tempfile.gettempdir()) / "mangapilot-free-threaded-ab",
     )
     parser.add_argument("--pull", action="store_true", help="按 digest 拉取两个镜像")
     parser.add_argument("--iterations", type=int, default=1024)

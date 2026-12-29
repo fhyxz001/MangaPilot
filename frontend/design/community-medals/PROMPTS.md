@@ -83,7 +83,7 @@ line of tiny pavé diamonds on one ring.
 
 ## 背面
 
-所有勋章背面为整块抛光金属背板，中央一块平整的圆角矩形刻字板，名称、等级、授予对象、时间与 MoviePilot 落款由页面刻上。
+所有勋章背面为整块抛光金属背板，中央一块平整的圆角矩形刻字板，名称、等级、授予对象、时间与 MangaPilot 落款由页面刻上。
 
 ```text
 BACK: the same medal seen from behind, silhouette mirrored left-right, entirely a polished solid

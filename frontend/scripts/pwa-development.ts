@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite'
 
 const PWA_DEVELOPMENT_SCRIPT = 'dev:pwa'
-export const DEV_SW_CLEANUP_PATH = '/__moviepilot_dev_sw_cleanup__'
+export const DEV_SW_CLEANUP_PATH = '/__mangapilot_dev_sw_cleanup__'
 
 const devEntryScriptTag = '<script type="module" src="/src/main.ts"></script>'
 const devEntryScriptUrl = '/src/main.ts'
@@ -44,15 +44,15 @@ export function isManagedServiceWorkerRegistration(
   )
 }
 
-/** 复用现有轻量消息协议确认 Worker 确由 MoviePilot 提供。 */
-export function isMoviePilotServiceWorkerIdentityResponse(value: unknown): boolean {
+/** 复用现有轻量消息协议确认 Worker 确由 MangaPilot 提供。 */
+export function isMangaPilotServiceWorkerIdentityResponse(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false
 
   return typeof (value as { count?: unknown }).count === 'number'
 }
 
 /** 身份探测允许有限次重试；持续失败时保持现有注册，避免误清理未知 Worker。 */
-export async function retryMoviePilotIdentityVerification(
+export async function retryMangaPilotIdentityVerification(
   verifyOnce: () => Promise<boolean>,
   attempts: number,
 ): Promise<boolean> {
@@ -62,7 +62,7 @@ export async function retryMoviePilotIdentityVerification(
   return false
 }
 
-/** 删除当前 origin 的全部 Cache Storage；调用方必须先确认该 dev origin 由 MoviePilot Worker 管理。 */
+/** 删除当前 origin 的全部 Cache Storage；调用方必须先确认该 dev origin 由 MangaPilot Worker 管理。 */
 export async function deleteCurrentOriginCaches(cacheStorage: Pick<CacheStorage, 'delete' | 'keys'>): Promise<void> {
   const cacheNames = await cacheStorage.keys()
   await Promise.all(cacheNames.map(cacheName => cacheStorage.delete(cacheName)))
@@ -83,11 +83,11 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
   const identityMessage = JSON.stringify(moviePilotIdentityMessage)
   const identityTimeoutMs = JSON.stringify(moviePilotIdentityTimeoutMs)
   const identityAttempts = JSON.stringify(moviePilotIdentityAttempts)
-  const retryIdentityVerification = retryMoviePilotIdentityVerification.toString()
+  const retryIdentityVerification = retryMangaPilotIdentityVerification.toString()
   const deleteOriginCaches = deleteCurrentOriginCaches.toString()
   const entryScriptUrl = JSON.stringify(devEntryScriptUrl)
   const cleanupPath = JSON.stringify(DEV_SW_CLEANUP_PATH)
-  const cleanupAttemptKeyPrefix = JSON.stringify('moviepilot:dev-sw-cleanup')
+  const cleanupAttemptKeyPrefix = JSON.stringify('mangapilot:dev-sw-cleanup')
 
   const redirectScript = `
 (() => {
@@ -124,7 +124,7 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
       return workerScripts.some(workerScript => scriptUrl === new URL(workerScript, appScope).href)
     }) || null
   }
-  const verifyMoviePilotWorkerOnce = worker => new Promise(resolve => {
+  const verifyMangaPilotWorkerOnce = worker => new Promise(resolve => {
     const channel = new MessageChannel()
     const finish = result => {
       window.clearTimeout(timeout)
@@ -139,13 +139,13 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
       finish(false)
     }
   })
-  const verifyMoviePilotWorker = worker =>
-    retryIdentityVerification(() => verifyMoviePilotWorkerOnce(worker), identityAttempts)
+  const verifyMangaPilotWorker = worker =>
+    retryIdentityVerification(() => verifyMangaPilotWorkerOnce(worker), identityAttempts)
   const hasVerifiedRegistration = async () => {
     const registrations = await navigator.serviceWorker.getRegistrations()
     for (const registration of registrations) {
       const worker = getCandidateWorker(registration)
-      if (worker && await verifyMoviePilotWorker(worker)) return true
+      if (worker && await verifyMangaPilotWorker(worker)) return true
     }
     return false
   }
@@ -186,7 +186,7 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
 
   const cleanupDocument = `<!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8"><title>MoviePilot Dev Cleanup</title></head>
+  <head><meta charset="UTF-8"><title>MangaPilot Dev Cleanup</title></head>
   <body>
     <script>
       (() => {
@@ -213,7 +213,7 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
             return workerScripts.some(workerScript => scriptUrl === new URL(workerScript, appScope).href)
           }) || null
         }
-        const verifyMoviePilotWorkerOnce = worker => new Promise(resolve => {
+        const verifyMangaPilotWorkerOnce = worker => new Promise(resolve => {
           const channel = new MessageChannel()
           const finish = result => {
             window.clearTimeout(timeout)
@@ -228,8 +228,8 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
             finish(false)
           }
         })
-        const verifyMoviePilotWorker = worker =>
-          retryIdentityVerification(() => verifyMoviePilotWorkerOnce(worker), identityAttempts)
+        const verifyMangaPilotWorker = worker =>
+          retryIdentityVerification(() => verifyMangaPilotWorkerOnce(worker), identityAttempts)
         const cleanup = async () => {
           if (sessionStorage.getItem(cleanupAttemptKey) !== 'pending') {
             throw new Error('Missing Service Worker cleanup context for current application scope')
@@ -238,12 +238,12 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
           const managedRegistrations = []
           for (const registration of registrations) {
             const worker = getCandidateWorker(registration)
-            if (worker && await verifyMoviePilotWorker(worker)) managedRegistrations.push(registration)
+            if (worker && await verifyMangaPilotWorker(worker)) managedRegistrations.push(registration)
           }
-          if (!managedRegistrations.length) throw new Error('MoviePilot Service Worker identity verification failed')
+          if (!managedRegistrations.length) throw new Error('MangaPilot Service Worker identity verification failed')
           await Promise.allSettled(managedRegistrations.map(registration => registration.unregister()))
 
-          // Vite dev server 使用独立 origin；仅在确认 MoviePilot Worker 后清除其遗留模块响应。
+          // Vite dev server 使用独立 origin；仅在确认 MangaPilot Worker 后清除其遗留模块响应。
           if ('caches' in window) await deleteCurrentOriginCaches(caches)
 
           // 回跳入口后由 head-prepend 脚本完成第二次导航，避免同一 client 继续复用旧模块响应。
@@ -261,7 +261,7 @@ export function createDevServiceWorkerCleanupPlugin(): Plugin {
 </html>`
 
   return {
-    name: 'moviepilot:dev-service-worker-cleanup',
+    name: 'mangapilot:dev-service-worker-cleanup',
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {

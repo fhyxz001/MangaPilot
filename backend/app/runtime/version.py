@@ -1,5 +1,5 @@
 """
-当前 MoviePilot 部署的产品版本读取入口。
+当前 MangaPilot 部署的产品版本读取入口。
 """
 
 from pathlib import Path

@@ -9,11 +9,11 @@ LAUNCHER_ENTRYPOINT_PATH="${LAUNCHER_INHERITED_PATH:+${LAUNCHER_INHERITED_PATH}:
 PATH="/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 
-SOURCE_CONTROL_DIR="${MOVIEPILOT_SOURCE_CONTROL_DIR:-/app/docker}"
-IMAGE_CONTROL_DIR="${MOVIEPILOT_IMAGE_CONTROL_DIR:-/usr/local/lib/moviepilot/control}"
-RUNTIME_ROOT="${MOVIEPILOT_RUNTIME_CONTROL_ROOT:-/run/moviepilot/control}"
+SOURCE_CONTROL_DIR="${MANGAPILOT_SOURCE_CONTROL_DIR:-/app/docker}"
+IMAGE_CONTROL_DIR="${MANGAPILOT_IMAGE_CONTROL_DIR:-/usr/local/lib/mangapilot/control}"
+RUNTIME_ROOT="${MANGAPILOT_RUNTIME_CONTROL_ROOT:-/run/mangapilot/control}"
 # 与 update.sh 共用容器可写层中的 Dev 事务标记；容器重建时不保留旧半成品状态。
-UPDATE_PENDING_FILE="${MOVIEPILOT_UPDATE_PENDING_FILE:-/var/lib/moviepilot/update/__update_pending__}"
+UPDATE_PENDING_FILE="${MANGAPILOT_UPDATE_PENDING_FILE:-/var/lib/mangapilot/update/__update_pending__}"
 UPDATE_PREVIOUS_APP="/app.__update_previous__"
 CONTROL_FILES=()
 CONTROL_REQUIRED_FILES=(entrypoint.sh update.sh browser.sh cert.sh)
@@ -114,7 +114,7 @@ function pending_recovery_control_dir() {
             printf '%s\n' "${previous_control_dir}"
         else
             # pending 恢复只能使用旧代或镜像控制脚本，不能执行尚未提交的新源码控制脚本。
-            printf '%s\n' "MoviePilot 旧代控制脚本不完整或不可信，回退到镜像内置版本。" >&2
+            printf '%s\n' "MangaPilot 旧代控制脚本不完整或不可信，回退到镜像内置版本。" >&2
             printf '%s\n' "${IMAGE_CONTROL_DIR}"
         fi
         return 0
@@ -139,9 +139,9 @@ function select_control_dir() {
         return 0
     fi
 
-    printf '%s\n' "MoviePilot 源码控制脚本不完整或不可信，回退到镜像内置版本。" >&2
+    printf '%s\n' "MangaPilot 源码控制脚本不完整或不可信，回退到镜像内置版本。" >&2
     control_bundle_generation "${IMAGE_CONTROL_DIR}" >/dev/null || {
-        printf '%s\n' "MoviePilot 镜像内置控制脚本无效，无法启动。" >&2
+        printf '%s\n' "MangaPilot 镜像内置控制脚本无效，无法启动。" >&2
         return 1
     }
     printf '%s\n' "${IMAGE_CONTROL_DIR}"
@@ -192,7 +192,7 @@ function launcher_main() {
     generation="$(control_bundle_generation "${selected_dir}")" || return 1
     if ! runtime_dir="$(materialize_control_bundle "${selected_dir}" "${generation}")"; then
         [ "${selected_dir}" != "${IMAGE_CONTROL_DIR}" ] || return 1
-        printf '%s\n' "MoviePilot 源码控制脚本快照失败，回退到镜像内置版本。" >&2
+        printf '%s\n' "MangaPilot 源码控制脚本快照失败，回退到镜像内置版本。" >&2
         generation="$(control_bundle_generation "${IMAGE_CONTROL_DIR}")" || return 1
         runtime_dir="$(materialize_control_bundle "${IMAGE_CONTROL_DIR}" "${generation}")" || return 1
     fi
@@ -207,18 +207,18 @@ function launch_image_control_fallback() {
 
     # 运行时快照不可用时仍允许镜像自带版本启动，避免临时目录故障阻断容器恢复。
     control_bundle_generation "${IMAGE_CONTROL_DIR}" >/dev/null || return 1
-    printf '%s\n' "MoviePilot 控制脚本快照不可用，直接使用镜像内置版本启动。" >&2
+    printf '%s\n' "MangaPilot 控制脚本快照不可用，直接使用镜像内置版本启动。" >&2
     unset MP_CONTROL_DIR MP_CONTROL_GENERATION
     PATH="${LAUNCHER_ENTRYPOINT_PATH}" exec /bin/bash "${image_entrypoint}" "$@"
 }
 
 function launch_with_fallback() {
     if [ "${1:-}" = "--post-update-reexec" ]; then
-        export MOVIEPILOT_BOOTSTRAP_UPDATE_DONE=1
-        export MOVIEPILOT_BOOTSTRAP_REEXECUTED=1
+        export MANGAPILOT_BOOTSTRAP_UPDATE_DONE=1
+        export MANGAPILOT_BOOTSTRAP_REEXECUTED=1
         shift
     else
-        unset MOVIEPILOT_BOOTSTRAP_UPDATE_DONE MOVIEPILOT_BOOTSTRAP_REEXECUTED
+        unset MANGAPILOT_BOOTSTRAP_UPDATE_DONE MANGAPILOT_BOOTSTRAP_REEXECUTED
     fi
 
     launcher_main "$@" || launch_image_control_fallback "$@"

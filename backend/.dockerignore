@@ -49,7 +49,7 @@ venv.bak/
 .cache/
 node_modules/
 public/
-.moviepilot.env
+.mangapilot.env
 .env
 .env.*
 config/*

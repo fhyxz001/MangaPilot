@@ -19,10 +19,10 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Checkout MoviePilot
+      - name: Checkout MangaPilot
         uses: actions/checkout@v7
         with:
-          path: MoviePilot
+          path: MangaPilot
 
       - name: Checkout MoviePilot-Plugins
         uses: actions/checkout@v7
@@ -37,17 +37,17 @@ jobs:
           python-version: '3.14'
           enable-cache: true
           cache-dependency-glob: |
-            MoviePilot/pyproject.toml
-            MoviePilot/uv.lock
+            MangaPilot/pyproject.toml
+            MangaPilot/uv.lock
 
       - name: Install dependencies
-        working-directory: MoviePilot
+        working-directory: MangaPilot
         run: uv sync --locked
 
       - name: Compare plugin contracts without updating fixtures
         id: compare
         continue-on-error: true
-        working-directory: MoviePilot
+        working-directory: MangaPilot
         run: |
           uv run --locked --no-sync python scripts/architecture/baseline.py \
             --check-plugins \
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: official-plugin-architecture-report
-          path: MoviePilot/official-plugin-architecture-report.json
+          path: MangaPilot/official-plugin-architecture-report.json
           if-no-files-found: warn
           retention-days: 3
 

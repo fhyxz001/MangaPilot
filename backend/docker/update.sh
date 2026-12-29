@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 # curl 选项与请求头保存在空格分隔的参数串中，调用时需要展开为多个参数。
 # shellcheck disable=SC2086
-# 归档按单个 MoviePilot-* 根目录处理；多个匹配项不在该条件表达式的支持范围。
+# 归档按单个 MangaPilot-* 根目录处理；多个匹配项不在该条件表达式的支持范围。
 # shellcheck disable=SC2144
 
 Green="\033[32m"
@@ -32,11 +32,11 @@ APP_DIR=/app
 PUBLIC_DIR=/public
 # Dev 更新只需要跨同一容器重启恢复；标记必须和 /app、/public 位于同一容器可写层，
 # 避免容器重建后 /config 遗留旧标记阻断新镜像启动。
-UPDATE_PENDING_FILE="${MOVIEPILOT_UPDATE_PENDING_FILE:-/var/lib/moviepilot/update/__update_pending__}"
+UPDATE_PENDING_FILE="${MANGAPILOT_UPDATE_PENDING_FILE:-/var/lib/mangapilot/update/__update_pending__}"
 UPDATE_PREVIOUS_APP="${APP_DIR}.__update_previous__"
 UPDATE_PREVIOUS_PUBLIC="${PUBLIC_DIR}.__update_previous__"
 # 镜像构建时写入的系统基线；旧镜像缺少该文件时按机制引入前的下限比较。
-SYSTEM_BASELINE_FILE="${MOVIEPILOT_SYSTEM_BASELINE_FILE:-/etc/moviepilot/system-baseline}"
+SYSTEM_BASELINE_FILE="${MANGAPILOT_SYSTEM_BASELINE_FILE:-/etc/mangapilot/system-baseline}"
 LEGACY_SYSTEM_BASELINE="2026-01-01"
 
 function apply_package_cache_env() {
@@ -50,7 +50,7 @@ apply_package_cache_env
 
 PACKAGE_ENV=()
 UV_OPTIONS=()
-MOVIEPILOT_UPDATE_RESULT="noop"
+MANGAPILOT_UPDATE_RESULT="noop"
 UPDATE_RECOVERY_REQUIRED="false"
 UPDATE_RECOVERY_COMPLETED="false"
 UPDATE_RECOVERY_BLOCKED="false"
@@ -92,8 +92,8 @@ function download_and_unzip() {
     INFO "→ 正在下载 ${url}..."
     while [ $retries -lt $max_retries ]; do
         if curl ${CURL_OPTIONS} "${url}" ${CURL_HEADERS} | busybox unzip -d ${TMP_PATH} - > /dev/null; then
-            if [ -e ${TMP_PATH}/MoviePilot-* ]; then
-                mv ${TMP_PATH}/MoviePilot-* ${TMP_PATH}/"${target_dir}"
+            if [ -e ${TMP_PATH}/MangaPilot-* ]; then
+                mv ${TMP_PATH}/MangaPilot-* ${TMP_PATH}/"${target_dir}"
             fi
             break
         else
@@ -567,7 +567,7 @@ function install_backend_and_download_resources() {
         WARN "更新完成，但旧程序备份清理失败，保留事务标记以便下次启动重试"
     fi
     rm -rf "${TMP_PATH}"
-    MOVIEPILOT_UPDATE_RESULT="updated"
+    MANGAPILOT_UPDATE_RESULT="updated"
     INFO "程序更新成功，前端版本：${frontend_version}，后端版本：${1}"
     return 0
 }
@@ -688,11 +688,11 @@ function configure_package_route() {
     done
 }
 
-function run_moviepilot_update() {
+function run_mangapilot_update() {
     # 新 Dev 开关独立于自动检查；仅在未配置新开关时兼容首次启动的旧 dev 值。
-    MOVIEPILOT_UPDATE_RESULT="noop"
-    local dev_update="${MOVIEPILOT_UPDATE_DEV:-}"
-    if [ -z "${dev_update}" ] && [[ "${MOVIEPILOT_AUTO_UPDATE:-}" == [Dd][Ee][Vv] ]]; then
+    MANGAPILOT_UPDATE_RESULT="noop"
+    local dev_update="${MANGAPILOT_UPDATE_DEV:-}"
+    if [ -z "${dev_update}" ] && [[ "${MANGAPILOT_AUTO_UPDATE:-}" == [Dd][Ee][Vv] ]]; then
         dev_update="true"
     fi
     if [[ "${dev_update}" == [Tt][Rr][Uu][Ee] ]]; then
@@ -717,7 +717,7 @@ function run_moviepilot_update() {
         fi
         INFO "Dev 更新模式"
         if ! install_backend_and_download_resources "heads/v3.zip"; then
-            MOVIEPILOT_UPDATE_RESULT="failed"
+            MANGAPILOT_UPDATE_RESULT="failed"
         fi
         rm -rf "${TMP_PATH}"
     else

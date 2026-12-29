@@ -1,4 +1,4 @@
-import type { AgentHostEvent, AgentHostOpenOptions, AgentHostState, MoviePilotAgentHost } from '@/types/agentHost'
+import type { AgentHostEvent, AgentHostOpenOptions, AgentHostState, MangaPilotAgentHost } from '@/types/agentHost'
 
 /** 宿主事件的保留前缀，插件自定义事件不得使用。 */
 export const AGENT_HOST_EVENT_PREFIX = 'agent.'
@@ -13,7 +13,7 @@ export interface AgentHostController {
 }
 
 /** 按插件实例绑定的宿主视图，额外提供清理该实例全部订阅的能力。 */
-export interface ScopedAgentHost extends MoviePilotAgentHost {
+export interface ScopedAgentHost extends MangaPilotAgentHost {
   /** 取消该视图注册的全部状态订阅和事件监听。 */
   dispose(): void
 }

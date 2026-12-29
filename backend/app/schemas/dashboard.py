@@ -67,10 +67,10 @@ class DashboardMemoryInfo(BaseModel):
     """
 
     total: int = Field(default=0, description="总内存字节数")
-    used: int = Field(default=0, description="当前 MoviePilot 进程使用内存字节数")
+    used: int = Field(default=0, description="当前 MangaPilot 进程使用内存字节数")
     cached: int = Field(default=0, description="缓存与缓冲区占用字节数")
     available: int = Field(default=0, description="可用内存字节数")
-    usage: float = Field(default=0.0, description="当前 MoviePilot 进程使用内存占总内存百分比")
+    usage: float = Field(default=0.0, description="当前 MangaPilot 进程使用内存占总内存百分比")
 
 
 class ScheduleProgress(BaseModel):
@@ -158,5 +158,5 @@ class DashboardSystemInfo(BaseModel):
 
     hostname: str = Field(description="主机名称")
     operating_system: str = Field(description="操作系统名称")
-    runtime: int = Field(description="MoviePilot 运行时间，单位秒")
-    version: str = Field(description="MoviePilot 后端版本")
+    runtime: int = Field(description="MangaPilot 运行时间，单位秒")
+    version: str = Field(description="MangaPilot 后端版本")

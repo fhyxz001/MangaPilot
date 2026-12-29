@@ -17,7 +17,7 @@ ESLint 采用显式维护的 flat config，组合 JavaScript、TypeScript、Vue 
 ## Node 与依赖边界
 
 - 最低支持 Node.js `20.19`，推荐本地开发与 CI 主环境使用 Node.js `24`。
-- Yarn 1 与 `yarn.lock` 是唯一依赖事实源，CI 使用 `yarn --frozen-lockfile` 安装。Node 仅用于开发、测试与构建，MoviePilot 正式镜像直接托管预构建静态产物。
+- Yarn 1 与 `yarn.lock` 是唯一依赖事实源，CI 使用 `yarn --frozen-lockfile` 安装。Node 仅用于开发、测试与构建，MangaPilot 正式镜像直接托管预构建静态产物。
 - 调整最低 Node 版本属于兼容性变更，须同步更新 `package.json`、`README.md` 与 GitHub Actions workflow 并完成验证。
 
 ## 标准命令与 CI 分工

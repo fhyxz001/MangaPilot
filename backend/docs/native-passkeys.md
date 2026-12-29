@@ -6,7 +6,7 @@
 
 新安装无需手工填写域名环境变量：管理员先用密码/OTP 登录 App，打开“设置 → 通行密钥 → 启用当前地址”，核对弹窗中的完整入口后确认，再添加第一把 App 密钥。确认记录保存在当前实例系统配置中，三端共用。普通用户不能声明入口；匿名请求、Host 头和登录探测都不会自动添加信任地址。已有原生凭据后才显示登录页通行密钥按钮。
 
-- `APP_DOMAIN`：完整实例入口，例如 `https://nas.example/moviepilot`（未写协议时按 `https://` 规范化）。自动加入原生认证允许列表。
+- `APP_DOMAIN`：完整实例入口，例如 `https://nas.example/mangapilot`（未写协议时按 `https://` 规范化）。自动加入原生认证允许列表。
 - `PASSKEY_NATIVE_INSTANCE_URLS`：逗号分隔的额外入口，例如内网地址、备用域名或反代子路径。只有管理员可以声明；不能使用通配符。也可通过 App 的“启用当前地址”添加允许入口，最多 32 个；未声明的入口无法注册或登录。
 - `PASSKEY_NATIVE_IOS_ORIGIN`：默认 `https://movie-pilot.org`，仍必须在最终安装包和官方域名完成 Associated Domains 关联。
 - `PASSKEY_NATIVE_ANDROID_ORIGIN`：默认内置官方正式 APK 签名证书来源 `android:apk-key-hash:EMhXiAVptikj1He-2TWXkQOJ0ODMwVzfYSDteTSTSgw`（对应 `https://movie-pilot.org/.well-known/assetlinks.json` 中的证书 SHA-256 无填充 Base64URL）。不能填写调试证书或仅凭包名信任安装包。轮换期间可逗号分隔受信任证书来源。

@@ -71,7 +71,7 @@ def _connect():
     """
     复用或建立与宿主 RPC 服务的连接。
 
-    MOVIEPILOT_RPC_SOCKET 在 POSIX 上通常是 Unix 套接字路径；
+    MANGAPILOT_RPC_SOCKET 在 POSIX 上通常是 Unix 套接字路径；
     Windows 使用 tcp://127.0.0.1:<port> 形式的回环地址。
 
     :return: 缓存的套接字，新连接设置 300 秒读写超时
@@ -79,7 +79,7 @@ def _connect():
     """
     global _sock
     if _sock is None:
-        endpoint = os.environ["MOVIEPILOT_RPC_SOCKET"]
+        endpoint = os.environ["MANGAPILOT_RPC_SOCKET"]
         if endpoint.startswith("tcp://"):
             # 宿主服务仅绑定回环地址，TCP 地址格式为 tcp://host:port。
             _host_port = endpoint[len("tcp://"):]
@@ -105,11 +105,11 @@ def _call(tool_name, args):
     request = json.dumps({
         "tool": tool_name,
         "args": args,
-        "token": os.environ.get("MOVIEPILOT_RPC_TOKEN", ""),
+        "token": os.environ.get("MANGAPILOT_RPC_TOKEN", ""),
     }) + "\n"
     # 持久会话可能超过 RPC 服务的 300 秒空闲窗口。服务允许重新接受连接时，
     # 下个代码单元遇到连接失效会创建新套接字并重试一次。
-    _attempts = 2 if os.environ.get("MOVIEPILOT_RPC_PERSISTENT") == "1" else 1
+    _attempts = 2 if os.environ.get("MANGAPILOT_RPC_PERSISTENT") == "1" else 1
     with _call_lock:
         for _attempt in range(_attempts):
             try:

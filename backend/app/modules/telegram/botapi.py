@@ -1,7 +1,7 @@
 """
 Telegram Bot API 精简客户端。
 
-只实现 MoviePilot 用到的 Bot API 方法和 getUpdates 长轮询，请求统一经 RequestUtils 发出。
+只实现 MangaPilot 用到的 Bot API 方法和 getUpdates 长轮询，请求统一经 RequestUtils 发出。
 方法名与参数沿用 pyTelegramBotAPI 的命名，入参中的键盘、回复参数等结构直接使用 Bot API
 的 JSON 字典；返回值是 Bot API 响应里的 ``result`` 原始结构（Message 为 dict）。
 """

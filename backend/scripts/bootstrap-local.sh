@@ -5,7 +5,7 @@ set -euo pipefail
 REPO_URL="https://github.com/jxxghp/MoviePilot.git"
 REPO_REF="v3"
 WORKDIR="$PWD"
-APP_DIR_NAME="MoviePilot"
+APP_DIR_NAME="MangaPilot"
 LINK_CLI="true"
 LINK_PATH=""
 CONFIG_DIR=""
@@ -32,14 +32,14 @@ Usage: $(basename "$0") [OPTIONS]
 
 Options:
   --workdir PATH           克隆与安装的目标目录，默认当前目录
-  --app-dir NAME           MoviePilot 目录名，默认 ${APP_DIR_NAME}
+  --app-dir NAME           MangaPilot 目录名，默认 ${APP_DIR_NAME}
   --repo-url URL           主项目仓库地址
   --config-dir PATH        配置目录，默认使用程序目录外的系统配置目录
   --superuser NAME         预设超级管理员用户名
   --superuser-password PWD 预设超级管理员密码
-  --link-path PATH         全局 moviepilot 软链接位置
-  --no-link-cli            安装完成后不创建全局 moviepilot 命令
-  --no-wizard              跳过 moviepilot setup 的交互式初始化向导
+  --link-path PATH         全局 mangapilot 软链接位置
+  --no-link-cli            安装完成后不创建全局 mangapilot 命令
+  --no-wizard              跳过 mangapilot setup 的交互式初始化向导
   --no-start               安装完成后不自动启动服务
   --non-interactive        非交互模式，直接使用传入参数
   -h, --help               显示帮助
@@ -47,7 +47,7 @@ Options:
 Examples:
   $(basename "$0")
   $(basename "$0") --workdir ~/Projects
-  $(basename "$0") --config-dir ~/.config/moviepilot-local
+  $(basename "$0") --config-dir ~/.config/mangapilot-local
   $(basename "$0") --superuser admin --superuser-password 'ChangeMe123!'
   $(basename "$0") --non-interactive --workdir ~/Projects --no-start
 EOF
@@ -62,12 +62,12 @@ repo_dirty() {
 
 sync_repo() {
   if [[ ! -d "$APP_DIR/.git" ]]; then
-    echo "==> 克隆 MoviePilot 到 $APP_DIR"
+    echo "==> 克隆 MangaPilot 到 $APP_DIR"
     git clone --branch "$REPO_REF" "$REPO_URL" "$APP_DIR"
     return
   fi
 
-  echo "==> 复用已有 MoviePilot 仓库: $APP_DIR"
+  echo "==> 复用已有 MangaPilot 仓库: $APP_DIR"
   if repo_dirty "$APP_DIR"; then
     echo "检测到现有仓库包含未提交的源码改动。"
     if [[ "$NON_INTERACTIVE" != "true" && "$HAS_TTY" == "true" ]] && \
@@ -100,10 +100,10 @@ sync_repo() {
 default_config_dir() {
   case "$OS_NAME" in
     macOS)
-      printf '%s\n' "$HOME/Library/Application Support/MoviePilot"
+      printf '%s\n' "$HOME/Library/Application Support/MangaPilot"
       ;;
     *)
-      printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/moviepilot"
+      printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/mangapilot"
       ;;
   esac
 }
@@ -131,9 +131,9 @@ detect_os() {
       if [[ -n "$LINK_PATH" ]]; then
         :
       elif command -v brew >/dev/null 2>&1; then
-        LINK_PATH="$(brew --prefix)/bin/moviepilot"
+        LINK_PATH="$(brew --prefix)/bin/mangapilot"
       else
-        LINK_PATH="/usr/local/bin/moviepilot"
+        LINK_PATH="/usr/local/bin/mangapilot"
       fi
       ;;
     Linux)
@@ -142,14 +142,14 @@ detect_os() {
       else
         OS_NAME="Linux"
       fi
-      LINK_PATH="${LINK_PATH:-/usr/local/bin/moviepilot}"
+      LINK_PATH="${LINK_PATH:-/usr/local/bin/mangapilot}"
       ;;
     MINGW*|MSYS*|CYGWIN*)
       OS_NAME="Windows"
       ;;
     *)
       OS_NAME="$uname_s"
-      LINK_PATH="${LINK_PATH:-/usr/local/bin/moviepilot}"
+      LINK_PATH="${LINK_PATH:-/usr/local/bin/mangapilot}"
       ;;
   esac
 
@@ -470,7 +470,7 @@ ensure_cjk_compiler() {
     pacman) install_system_packages base-devel ;;
     apk) install_system_packages build-base ;;
     brew)
-      echo "中文索引扩展需要 Xcode Command Line Tools，请执行 xcode-select --install 后重试 moviepilot install cjk。" >&2
+      echo "中文索引扩展需要 Xcode Command Line Tools，请执行 xcode-select --install 后重试 mangapilot install cjk。" >&2
       return 1
       ;;
     *) return 1 ;;
@@ -488,7 +488,7 @@ ensure_prereqs() {
     exit 1
   fi
   if ! ensure_cjk_compiler; then
-    echo "C 编译器尚未就绪，Agent 中文检索将暂用回退路径；安装后可用 moviepilot install cjk 补装。" >&2
+    echo "C 编译器尚未就绪，Agent 中文检索将暂用回退路径；安装后可用 mangapilot install cjk 补装。" >&2
   fi
 }
 
@@ -537,13 +537,13 @@ prompt_yes_no() {
 
 run_interactive_guide() {
   printf '==> 当前系统: %s\n' "$OS_NAME" >"$PROMPT_OUTPUT"
-  printf '==> 将自动拉取 MoviePilot，并下载前端 release、资源文件与本地 Node 运行时\n' >"$PROMPT_OUTPUT"
+  printf '==> 将自动拉取 MangaPilot，并下载前端 release、资源文件与本地 Node 运行时\n' >"$PROMPT_OUTPUT"
 
   WORKDIR="$(prompt_text "安装目录" "$WORKDIR")"
   APP_DIR_NAME="$(prompt_text "主项目目录名" "$APP_DIR_NAME")"
   CONFIG_DIR="$(prompt_text "配置目录" "$CONFIG_DIR")"
 
-  if prompt_yes_no "安装过程中进入 MoviePilot 初始化向导" "y"; then
+  if prompt_yes_no "安装过程中进入 MangaPilot 初始化向导" "y"; then
     RUN_WIZARD="true"
   else
     RUN_WIZARD="false"
@@ -562,7 +562,7 @@ ensure_link_path() {
   fi
 
   if [[ -z "$LINK_PATH" ]]; then
-    LINK_PATH="/usr/local/bin/moviepilot"
+    LINK_PATH="/usr/local/bin/mangapilot"
   fi
 
   local link_dir
@@ -571,7 +571,7 @@ ensure_link_path() {
     return
   fi
 
-  LINK_PATH="$HOME/.local/bin/moviepilot"
+  LINK_PATH="$HOME/.local/bin/mangapilot"
   mkdir -p "$(dirname "$LINK_PATH")"
 }
 
@@ -611,7 +611,7 @@ ensure_path_configured() {
 
   if ! grep -Fqs "$export_line" "$PATH_RC_FILE"; then
     {
-      printf '\n# MoviePilot CLI\n'
+      printf '\n# MangaPilot CLI\n'
       printf '%s\n' "$export_line"
     } >>"$PATH_RC_FILE"
     PATH_UPDATED="true"
@@ -688,7 +688,7 @@ if [[ "$NON_INTERACTIVE" != "true" && "$HAS_TTY" == "true" ]]; then
 elif [[ "$NON_INTERACTIVE" == "true" ]]; then
   RUN_WIZARD="false"
 elif [[ "$RUN_WIZARD" == "true" && "$HAS_TTY" != "true" ]]; then
-  echo "==> 未检测到可用终端输入，已跳过初始化向导。安装完成后可手动执行：moviepilot setup --wizard"
+  echo "==> 未检测到可用终端输入，已跳过初始化向导。安装完成后可手动执行：mangapilot setup --wizard"
   RUN_WIZARD="false"
 fi
 
@@ -716,14 +716,14 @@ else
 fi
 
 if [[ "$LINK_CLI" == "true" ]]; then
-  echo "==> 创建全局 moviepilot 命令到 $LINK_PATH"
-  ln -sf "$APP_DIR/moviepilot" "$LINK_PATH"
+  echo "==> 创建全局 mangapilot 命令到 $LINK_PATH"
+  ln -sf "$APP_DIR/mangapilot" "$LINK_PATH"
   ensure_path_configured
 fi
 
 if [[ "$START_AFTER_INSTALL" == "true" ]]; then
-  echo "==> 启动 MoviePilot 前后端服务"
-  ./moviepilot start
+  echo "==> 启动 MangaPilot 前后端服务"
+  ./mangapilot start
 fi
 
 cat <<EOF
@@ -737,10 +737,10 @@ CLI 命令: ${LINK_CLI:-false}
 CLI 路径: ${LINK_PATH:-未创建}
 
 使用方式:
-  moviepilot status
-  moviepilot logs --frontend
-  moviepilot logs --stdio
-  moviepilot config path
+  mangapilot status
+  mangapilot logs --frontend
+  mangapilot logs --stdio
+  mangapilot config path
 
 完整 CLI 文档:
   $APP_DIR/docs/cli.md
@@ -752,6 +752,6 @@ if [[ "$LINK_CLI" == "true" && "$(dirname "$LINK_PATH")" == "$HOME/.local/bin" ]
   if [[ "$PATH_UPDATED" == "true" ]]; then
     echo "  已将 ~/.local/bin 写入 $PATH_RC_FILE"
   fi
-  echo "  如果当前终端仍提示找不到 moviepilot，请重新打开终端，或执行："
+  echo "  如果当前终端仍提示找不到 mangapilot，请重新打开终端，或执行："
   echo "  source ${PATH_RC_FILE:-$HOME/.profile}"
 fi

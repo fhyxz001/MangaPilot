@@ -311,7 +311,7 @@ async function requestHistory(
   onHeaders?: (headers: Headers) => void,
 ): Promise<unknown> {
   const headers = transport.headers(init.headers)
-  if (versioned) headers.set('X-MoviePilot-Agent-History', '2')
+  if (versioned) headers.set('X-MangaPilot-Agent-History', '2')
 
   transport.signal.throwIfAborted()
   const readController = init.method ? undefined : new AbortController()
@@ -328,7 +328,7 @@ async function requestHistory(
       ...(readController && { cache: 'no-store' }),
       signal: readController?.signal ?? transport.signal,
     })
-    if (versioned && response.headers?.get('X-MoviePilot-Agent-History') !== '2')
+    if (versioned && response.headers?.get('X-MangaPilot-Agent-History') !== '2')
       throw new AgentHistoryError('Missing agent history acknowledgement', response.status)
     if (path === 'history-capabilities' && response.status === 404)
       throw new AgentHistoryError('Legacy agent service', 404)
@@ -485,7 +485,7 @@ export async function readAgentHistory(
       {},
       versioned,
       headers => {
-        canContinueChannel = versioned && headers.get('X-MoviePilot-Agent-Continue') === '1'
+        canContinueChannel = versioned && headers.get('X-MangaPilot-Agent-Continue') === '1'
       },
     ),
     versioned,

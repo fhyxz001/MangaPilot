@@ -37,18 +37,25 @@ const scrapingAll = ref(false)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const isScanning = computed(() => Boolean(stats.value?.scan?.running))
+const isScraping = computed(() => Boolean(stats.value?.scrape?.running))
+const isBusy = computed(() => isScanning.value || isScraping.value)
 const scanProgressPercent = computed(() => {
   const s = stats.value?.scan
   if (!s || !s.total_discovered) return 0
   return Math.min(100, Math.round(((s.scanned + s.skipped) / s.total_discovered) * 100))
 })
+const scrapeProgressPercent = computed(() => {
+  const s = stats.value?.scrape
+  if (!s || !s.total) return 0
+  return Math.min(100, Math.round((s.processed / s.total) * 100))
+})
 
 async function loadStats() {
   try {
     stats.value = await mangaApi.getStats()
-    if (stats.value?.scan?.running && !pollTimer) {
+    if (isBusy.value && !pollTimer) {
       startPolling()
-    } else if (!stats.value?.scan?.running && pollTimer) {
+    } else if (!isBusy.value && pollTimer) {
       stopPolling()
       await loadActiveTab()
     }
@@ -124,11 +131,12 @@ async function purgeMissing() {
 }
 
 async function scrapeAllUnmatched() {
+  if (scrapingAll.value || isScraping.value) return
   scrapingAll.value = true
   try {
     await mangaApi.scrapeAll(20)
     await loadStats()
-    await loadSeries()
+    if (isScraping.value) startPolling()
   } finally {
     scrapingAll.value = false
   }
@@ -252,6 +260,26 @@ onBeforeUnmount(() => {
       <div v-else>最近扫描错误：{{ stats?.scan?.error }}</div>
     </VAlert>
 
+    <!-- 刮削进度条 -->
+    <VAlert
+      v-if="isScraping || stats?.scrape?.error"
+      :type="stats?.scrape?.error ? 'error' : 'info'"
+      variant="tonal"
+      class="mb-3"
+    >
+      <div v-if="isScraping">
+        <div class="d-flex justify-space-between mb-1 text-body-2">
+          <span>正在从 Bangumi 刮削：{{ stats?.scrape?.current_title || '准备中...' }}</span>
+          <span>
+            {{ stats?.scrape?.processed ?? 0 }} / {{ stats?.scrape?.total ?? 0 }}
+            （匹配 {{ stats?.scrape?.matched ?? 0 }} / 未命中 {{ stats?.scrape?.missed ?? 0 }}）
+          </span>
+        </div>
+        <VProgressLinear :model-value="scrapeProgressPercent" color="secondary" rounded height="6" />
+      </div>
+      <div v-else>最近刮削错误：{{ stats?.scrape?.error }}</div>
+    </VAlert>
+
     <!-- 操作栏 -->
     <VCard class="mb-4 pa-3">
       <div class="d-flex flex-wrap align-center gap-2">
@@ -303,10 +331,11 @@ onBeforeUnmount(() => {
           variant="tonal"
           color="secondary"
           prepend-icon="mdi-auto-fix"
-          :loading="scrapingAll"
+          :loading="scrapingAll || isScraping"
+          :disabled="isScraping"
           @click="scrapeAllUnmatched"
         >
-          刮削未匹配
+          刮削未匹配（Bangumi）
         </VBtn>
         <VBtn variant="tonal" color="info" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest">
           下载入库

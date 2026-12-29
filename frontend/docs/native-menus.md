@@ -38,7 +38,7 @@ App 的主题和语言设置统一放在“连接与显示”，主题仍调用�
 
 ## 卡片接管与兼容
 
-宿主在 `MoviePilotNative` 中提供 `cardMenusVersion: 1`，双方在 `web.ready` / `host.configure` 中确认 `card-menus.v1`，且原生布局接管完成后，`NativeCardMenuAdapter` 才开始工作。仅当前完整、可见的来源添加 `data-native-card-menu-ready`，隐藏被标记的真实菜单触发器。原生布局接管后，所有卡片正文均禁用文字选择及 WebKit 图片预览，包括没有操作菜单的卡片；输入框、文本域和可编辑内容保留文本选择，原按钮仍可点击。普通 Web/PWA 不应用这项规则。
+宿主在 `MangaPilotNative` 中提供 `cardMenusVersion: 1`，双方在 `web.ready` / `host.configure` 中确认 `card-menus.v1`，且原生布局接管完成后，`NativeCardMenuAdapter` 才开始工作。仅当前完整、可见的来源添加 `data-native-card-menu-ready`，隐藏被标记的真实菜单触发器。原生布局接管后，所有卡片正文均禁用文字选择及 WebKit 图片预览，包括没有操作菜单的卡片；输入框、文本域和可编辑内容保留文本选择，原按钮仍可点击。普通 Web/PWA 不应用这项规则。
 
 触摸开始时关闭 HTML 菜单，等待 Vue 更新及绘制，再发送 `cardMenu.prepare`，携带完整菜单、当前卡片矩形、触点与 viewport。原生使用 `UIContextMenuInteraction` 和该卡片的真实预览；滚动、短按、位置变化或两秒内未展示均撤销准备票据。`cardMenu.opened` 确认系统已经展示，`cardMenu.dismissed` 仅取消，`cardMenu.select` 只带展示与项目标识，等系统收起后由网页重新校验并执行一次原回调。`keepOpen` 动作成功后通过 `cardMenu.refresh` 更换单次票据。
 

@@ -24,7 +24,7 @@ from app.runtime.version import get_app_version
 
 class DoctorRunner:
     """
-    MoviePilot 离线诊断运行器，负责组合检查项并生成报告。
+    MangaPilot 离线诊断运行器，负责组合检查项并生成报告。
     """
 
     def __init__(self, *, fix: bool = False, deep: bool = False):
@@ -121,14 +121,14 @@ class DoctorRunner:
             "log_path": str(get_runtime_setting('LOG_PATH')),
             "temp_path": str(get_runtime_setting('TEMP_PATH')),
             "is_docker": SystemUtils.is_docker(),
-            "safe_mode": get_runtime_setting('MOVIEPILOT_SAFE_MODE'),
+            "safe_mode": get_runtime_setting('MANGAPILOT_SAFE_MODE'),
             "pid": os.getpid(),
         }
 
 
 def run_doctor(*, fix: bool = False, deep: bool = False) -> DoctorReport:
     """
-    创建运行器并执行一次 MoviePilot 离线诊断。
+    创建运行器并执行一次 MangaPilot 离线诊断。
 
     :param fix: 是否执行检查项允许的安全修复，默认只读检查
     :param deep: 是否执行可能较慢或需要连接配置服务的深度检查

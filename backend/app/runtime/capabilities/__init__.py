@@ -1,5 +1,5 @@
 """
-MoviePilot 内部能力运行时的惰性公共导出。
+MangaPilot 内部能力运行时的惰性公共导出。
 """
 
 from __future__ import annotations

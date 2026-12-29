@@ -31,7 +31,7 @@
 
 「搜索后自动下载」按连接选择关闭、规则、全部。规则使用独立条件；全部适用于此连接中仍有下载权限的搜索用户。命中搜索结果后自动择优下载，准备完成及等待任务锁后、实际提交下载器前再次核验权限。升级会将原 `AUTO_DOWNLOAD_USER` 设置转换为各连接的自动下载偏好。
 
-企业微信群组规则填写原始群 ID，不加 `group:`；Discord、Slack 使用频道 ID；VoceChat 用户使用 `UID#数字`，群组使用数字 ID。VoceChat 的指定规则需要专用回调令牌，可通过 `channel_token` 或 `X-MoviePilot-Channel-Token` 提交。通用 API_TOKEN 不授予规则中的可信事件权限。
+企业微信群组规则填写原始群 ID，不加 `group:`；Discord、Slack 使用频道 ID；VoceChat 用户使用 `UID#数字`，群组使用数字 ID。VoceChat 的指定规则需要专用回调令牌，可通过 `channel_token` 或 `X-MangaPilot-Channel-Token` 提交。通用 API_TOKEN 不授予规则中的可信事件权限。
 
 ## 通知与投递规则
 

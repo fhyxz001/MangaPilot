@@ -37,8 +37,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # 生产数据库（site 表中的站点 Cookie）与站点索引配置源文件目录
-DB_PATH = Path.home() / "Documents" / "moviepilot" / "user.db"
-INDEXER_DIR = Path.home() / "MPProjects" / "MoviePilot-Build" / "sites" / "private"
+DB_PATH = Path.home() / "Documents" / "mangapilot" / "user.db"
+INDEXER_DIR = Path.home() / "MPProjects" / "MangaPilot-Build" / "sites" / "private"
 
 TITLES_FILE = ROOT / "config" / "temp" / "music_batch_titles.txt"
 REPORT_FILE = ROOT / "config" / "temp" / "music_batch_report.csv"
@@ -108,9 +108,9 @@ def load_postgresql_credentials(domains: list[str], config: dict) -> dict[str, d
     con = psycopg2.connect(
         host=config.get("DB_POSTGRESQL_HOST") or "localhost",
         port=config.get("DB_POSTGRESQL_PORT") or "5432",
-        dbname=config.get("DB_POSTGRESQL_DATABASE") or "moviepilot",
-        user=config.get("DB_POSTGRESQL_USERNAME") or "moviepilot",
-        password=config.get("DB_POSTGRESQL_PASSWORD") or "moviepilot",
+        dbname=config.get("DB_POSTGRESQL_DATABASE") or "mangapilot",
+        user=config.get("DB_POSTGRESQL_USERNAME") or "mangapilot",
+        password=config.get("DB_POSTGRESQL_PASSWORD") or "mangapilot",
         connect_timeout=5, options="-c default_transaction_read_only=on",
     )
     try:

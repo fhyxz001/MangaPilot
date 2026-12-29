@@ -51,7 +51,7 @@ function allLoggingUrl() {
 
 /** 拼接主程序日志下载 URL。 */
 function allLoggingDownloadUrl() {
-  return `${import.meta.env.VITE_API_BASE_URL}system/logging/download/moviepilot`
+  return `${import.meta.env.VITE_API_BASE_URL}system/logging/download/mangapilot`
 }
 
 /** 复用现有日志地址，网页按钮和原生 Sheet 菜单均触发同一打开行为。 */
@@ -62,7 +62,7 @@ function openLogging(download: boolean) {
 /** 呼叫智能助手按提示词约束分析主程序日志；关闭日志弹窗，避免遮挡助手面板。 */
 function diagnoseLogging() {
   if (!canDiagnose.value) return
-  requestAgentAssistantDiagnostic(t('agentAssistant.diagnosticPrompt', { logfile: 'moviepilot.log' }))
+  requestAgentAssistantDiagnostic(t('agentAssistant.diagnosticPrompt', { logfile: 'mangapilot.log' }))
   visible.value = false
 }
 </script>
@@ -86,7 +86,7 @@ function diagnoseLogging() {
       />
       <VDivider />
       <VCardText class="logging-dialog-content pa-0">
-        <LoggingView logfile="moviepilot.log" />
+        <LoggingView logfile="mangapilot.log" />
       </VCardText>
     </VCard>
   </VDialog>

@@ -18,7 +18,7 @@ import {
   type DataApiClient,
 } from './client'
 
-/** 带连接探测和反馈策略的 MoviePilot 请求配置。 */
+/** 带连接探测和反馈策略的 MangaPilot 请求配置。 */
 export interface ConnectionAwareRequestConfig extends AxiosRequestConfig {
   feedback?: ApiFeedbackMode
   skipConnectionTracking?: boolean

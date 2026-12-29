@@ -896,10 +896,10 @@ SYMBOL_ALIASES: Dict[str, Dict[str, SymbolAlias]] = {
             target_name="HEARTBEAT_SESSION_PREFIX",
             replacement="app.agent.orchestrator.HEARTBEAT_SESSION_PREFIX",
         ),
-        "MoviePilotAgent": SymbolAlias(
+        "MangaPilotAgent": SymbolAlias(
             target_module="app.agent.orchestrator",
-            target_name="MoviePilotAgent",
-            replacement="app.agent.orchestrator.MoviePilotAgent",
+            target_name="MangaPilotAgent",
+            replacement="app.agent.orchestrator.MangaPilotAgent",
         ),
         "ReplyMode": SymbolAlias(
             target_module="app.agent.contracts",

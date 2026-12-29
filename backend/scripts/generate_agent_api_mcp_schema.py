@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-从 FastAPI OpenAPI 生成 moviepilot_api 的外部 MCP 输入合同。
+从 FastAPI OpenAPI 生成 mangapilot_api 的外部 MCP 输入合同。
 """
 
 from __future__ import annotations

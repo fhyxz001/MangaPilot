@@ -17,7 +17,7 @@ import aiofiles
 from anyio import Path as AsyncPath
 
 from app.adapters.external.github import GithubAuthClient
-from app.adapters.external.server import MoviePilotServerHelper
+from app.adapters.external.server import MangaPilotServerHelper
 from app.adapters.network.http import AsyncRequestUtils
 from app.adapters.system import rust as rust_accel
 from app.adapters.system.update import system_update_manager
@@ -182,8 +182,8 @@ class _FileLogAdapter(SystemLogPort):
         if not normalized or not (subscription or _LOG_DOWNLOAD_NAME_PATTERN.fullmatch(normalized)):
             raise LogNotFoundError(name)
         root = Path(self._settings.get("LOG_PATH"))
-        directory = root / "subscriptions" if subscription else root if normalized == "moviepilot" else root / "plugins"
-        prefix = f"{subscription[1]}.log" if subscription else "moviepilot.log" if normalized == "moviepilot" else f"{normalized}.log"
+        directory = root / "subscriptions" if subscription else root if normalized == "mangapilot" else root / "plugins"
+        prefix = f"{subscription[1]}.log" if subscription else "mangapilot.log" if normalized == "mangapilot" else f"{normalized}.log"
         if not directory.is_dir() or (subscription and directory.is_symlink()):
             raise LogNotFoundError(name)
         current = directory / prefix
@@ -247,7 +247,7 @@ class _ConfigurationEventAdapter(ConfigurationEventPort):
 
 class _ServerInfoAdapter(ServerInfoPort):
     """
-    适配 MoviePilot Server 的用户权限与统计接口。
+    适配 MangaPilot Server 的用户权限与统计接口。
     """
 
     def __init__(self, settings: RuntimeSettingsService) -> None:
@@ -263,7 +263,7 @@ class _ServerInfoAdapter(ServerInfoPort):
         合并用户 UUID 与社区勋章有效开关。
         """
         return {
-            "USER_UNIQUE_ID": MoviePilotServerHelper.get_user_uuid(),
+            "USER_UNIQUE_ID": MangaPilotServerHelper.get_user_uuid(),
             "COMMUNITY_MEDALS_ENABLED": self.community.enabled if self.community else False,
             "COMMUNITY_MEDALS_REFRESHING": self.community.refreshing if self.community else False,
         }
@@ -280,17 +280,17 @@ class _ServerInfoAdapter(ServerInfoPort):
         """
         if not self._settings.get("COMMUNITY_MEDALS_ENABLE"):
             return False
-        features = await MoviePilotServerHelper.async_get_features()
+        features = await MangaPilotServerHelper.async_get_features()
         if features.get("community_medals") is True:
             return True
-        permissions = await MoviePilotServerHelper.async_get_user_permissions()
+        permissions = await MangaPilotServerHelper.async_get_user_permissions()
         return permissions.get("community_medals_preview") is True
 
     async def usage(self) -> dict[str, Any]:
         """
         读取安装版本统计。
         """
-        return await MoviePilotServerHelper.async_get_usage_statistic()
+        return await MangaPilotServerHelper.async_get_usage_statistic()
 
 
 class _ReleaseCatalogAdapter(ReleaseCatalogPort):

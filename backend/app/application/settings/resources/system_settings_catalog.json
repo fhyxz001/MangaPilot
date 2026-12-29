@@ -47,7 +47,7 @@
       "source_file": "app/runtime/config.py"
     },
     "AI_AGENT_KNOWLEDGE_ENABLE": {
-      "description": "是否允许 Agent 使用 MoviePilot Server 的中心知识工具",
+      "description": "是否允许 Agent 使用 MangaPilot Server 的中心知识工具",
       "group": "ai_agent",
       "source_file": "app/runtime/config.py"
     },
@@ -231,6 +231,11 @@
       "group": "authentication",
       "source_file": "app/runtime/config.py"
     },
+    "BANGUMI_API_KEY": {
+      "description": "Bangumi 开发者 API Key（Access Token），用于调用 Bangumi API，留空则匿名访问",
+      "group": "bangumi",
+      "source_file": "app/runtime/config.py"
+    },
     "BANGUMI_API_DOMAIN": {
       "description": "Bangumi API代理地址，留空使用官方地址",
       "group": "bangumi",
@@ -322,7 +327,7 @@
       "source_file": "app/runtime/config.py"
     },
     "COMMUNITY_MEDALS_ENABLE": {
-      "description": "社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MoviePilot 服务端开放该功能",
+      "description": "社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MangaPilot 服务端开放该功能",
       "group": "dependencies",
       "source_file": "app/runtime/config.py"
     },
@@ -946,17 +951,17 @@
       "group": "directory_monitor",
       "source_file": "app/runtime/config.py"
     },
-    "MOVIEPILOT_AUTO_UPDATE": {
+    "MANGAPILOT_AUTO_UPDATE": {
       "description": "自动检查稳定版本并提示升级，不自动下载或安装。",
       "group": "system_update",
       "source_file": "app/runtime/config.py"
     },
-    "MOVIEPILOT_SAFE_MODE": {
+    "MANGAPILOT_SAFE_MODE": {
       "description": "安全模式，仅保留核心 API，跳过插件、调度器、监控、命令和工作流等扩展启动项",
       "group": "application",
       "source_file": "app/runtime/config.py"
     },
-    "MOVIEPILOT_UPDATE_DEV": {
+    "MANGAPILOT_UPDATE_DEV": {
       "description": "Docker 启动时跟踪开发分支；本地 CLI 仅在手动 update 时默认使用 DEV 模式。",
       "group": "system_update",
       "source_file": "app/runtime/config.py"

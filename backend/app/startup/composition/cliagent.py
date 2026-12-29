@@ -126,7 +126,7 @@ async def run_cli_agent_request(*, message: str, session_id: str, user_id: str, 
     from app.startup.initializers.site import init_site_access_ports, reset_site_access_ports
 
     if not settings.AI_AGENT_ENABLE:
-        raise RuntimeError("MoviePilot 智能体未启用，请先在配置中打开 AI_AGENT_ENABLE")
+        raise RuntimeError("MangaPilot 智能体未启用，请先在配置中打开 AI_AGENT_ENABLE")
     if database_runtime_active():
         raise RuntimeError("CLI Agent 需要独占进程，不能复用已运行的数据库 runtime")
 
@@ -170,7 +170,7 @@ async def run_cli_agent_request(*, message: str, session_id: str, user_id: str, 
         agent_owned = True
         manager = await activate_agent_service()
         if manager is None:
-            raise RuntimeError("MoviePilot 智能体启动失败")
+            raise RuntimeError("MangaPilot 智能体启动失败")
         output: list[str] = []
         result = await manager.process_message(
             session_id=session_id,

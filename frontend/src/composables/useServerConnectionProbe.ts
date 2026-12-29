@@ -3,13 +3,13 @@ import type { ConnectionFailureReason, useGlobalOfflineStatus } from '@/composab
 import { toValue, type MaybeRefOrGetter } from 'vue'
 
 interface ServerConnectionProbeOptions {
-  /** 当前会话是否已具备访问 MoviePilot API 的登录态。 */
+  /** 当前会话是否已具备访问 MangaPilot API 的登录态。 */
   isLoggedIn: MaybeRefOrGetter<unknown>
   /** 系统是否处于主动重启流程。 */
   isRestarting: MaybeRefOrGetter<boolean>
   /** 全局连接状态及其唯一写入操作。 */
   offlineStatus: ReturnType<typeof useGlobalOfflineStatus>
-  /** 使用静默连接选项请求 MoviePilot API。 */
+  /** 使用静默连接选项请求 MangaPilot API。 */
   request: (path: string, config: ConnectionAwareRequestConfig) => Promise<unknown>
 }
 
@@ -18,7 +18,7 @@ const SERVER_PROBE_FAILURE_THRESHOLD = 2
 const SERVER_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 30_000] as const
 const SERVER_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000
 
-/** 编排 MoviePilot 服务探测、退避重试和在线心跳。 */
+/** 编排 MangaPilot 服务探测、退避重试和在线心跳。 */
 export function useServerConnectionProbe(options: ServerConnectionProbeOptions) {
   let heartbeatInterval: number | null = null
   let connectionRetryTimer: number | null = null
@@ -43,7 +43,7 @@ export function useServerConnectionProbe(options: ServerConnectionProbeOptions) 
     return 'server-unreachable'
   }
 
-  /** 按退避间隔安排下一次 MoviePilot 服务探测。 */
+  /** 按退避间隔安排下一次 MangaPilot 服务探测。 */
   function scheduleConnectionRetry() {
     clearConnectionRetryTimer()
 

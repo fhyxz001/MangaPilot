@@ -1,13 +1,13 @@
-# MoviePilot V2 到 V3 版本变化总览
+# MangaPilot V2 到 V3 版本变化总览
 
-> 面向 MoviePilot 使用用户、部署维护者和插件使用者。
+> 面向 MangaPilot 使用用户、部署维护者和插件使用者。
 >
 > 本文以 **V2.15.6** 与 **V3.0.0** 为主要对比基准，内容同步至 **2026-09-03**。
 > V3 仍会持续迭代，具体安装参数、镜像标签和操作命令请以官方 Wiki 的最新说明为准。
 
 ## 1. 先说结论：V3 不只是一次界面升级
 
-MoviePilot V3 保留了 V2 已经成熟的影视自动化主流程，包括搜索、订阅、下载、整理、刮削、媒体库刷新和通知。在此基础上，V3 主要完成了四件事：
+MangaPilot V3 保留了 V2 已经成熟的影视自动化主流程，包括搜索、订阅、下载、整理、刮削、媒体库刷新和通知。在此基础上，V3 主要完成了四件事：
 
 1. **把音乐纳入完整自动化流程**：支持歌曲、专辑和艺术家的搜索、订阅、下载、整理、标签刮削、封面与歌词处理。
 2. **统一媒体与扩展体系**：电影、电视剧、动漫、音乐以及插件提供的数据源，开始使用统一的媒体身份和扩展接口。
@@ -38,7 +38,7 @@ MoviePilot V3 保留了 V2 已经成熟的影视自动化主流程，包括搜�
 
 ### 3.1 音乐自动化成为正式能力
 
-音乐是 V3 最明显的大功能。它不是单独挂在旁边的小工具，而是接入了 MoviePilot 原有的自动化主流程：
+音乐是 V3 最明显的大功能。它不是单独挂在旁边的小工具，而是接入了 MangaPilot 原有的自动化主流程：
 
 ```text
 搜索歌曲、专辑或艺术家
@@ -71,7 +71,7 @@ MoviePilot V3 保留了 V2 已经成熟的影视自动化主流程，包括搜�
 - 为音乐设置独立的质量规则、优先级规则和封面代理。
 - 在首页统计、搜索、探索、订阅、历史和缓存管理中展示音乐数据。
 
-需要特别说明：MoviePilot V3 **不是音乐播放器或音乐媒体库**。它负责找到、下载、识别和整理音乐；播放、歌单、艺术家库和本地收听历史仍由专业媒体服务器负责。
+需要特别说明：MangaPilot V3 **不是音乐播放器或音乐媒体库**。它负责找到、下载、识别和整理音乐；播放、歌单、艺术家库和本地收听历史仍由专业媒体服务器负责。
 
 ### 3.2 媒体来源不再被 TMDB 等固定字段限制
 
@@ -320,7 +320,7 @@ Rust 加速不再由主仓临时编译，而是作为独立的 `moviepilot-rust`
 - 资源过滤和表达式处理。
 - 中文转换等高频文本操作。
 
-标准 `moviepilot-v3` 使用 CPython 3.14，是默认稳定镜像。V3 还提供可选的 `moviepilot-v3t` 自由线程运行时，用于提升适合多线程并行的工作负载；V3t 要求 Rust 加速和原生依赖完整兼容，不建议普通用户仅为追求版本号而切换。
+标准 `mangapilot-v3` 使用 CPython 3.14，是默认稳定镜像。V3 还提供可选的 `mangapilot-v3t` 自由线程运行时，用于提升适合多线程并行的工作负载；V3t 要求 Rust 加速和原生依赖完整兼容，不建议普通用户仅为追求版本号而切换。
 
 ## 6. 插件体系变化与兼容性
 
@@ -331,7 +331,7 @@ V3 保留了精确的旧导入兼容层。未使用 V3 已变更合同的 V2 插
 以下类型的插件更可能需要 V3 专用版本：
 
 - 直接读写 `tmdbid`、`doubanid` 等旧媒体身份字段。
-- 直接访问 MoviePilot 数据模型或自行管理数据库会话。
+- 直接访问 MangaPilot 数据模型或自行管理数据库会话。
 - 调用已经调整职责的识别、搜索、音乐或刮削 Chain。
 - 通过 HTTP 调用宿主 API，并从旧的顶层字段读取业务数据。
 - 需要使用音乐、多数据源、虚拟分身或其它 V3 新能力。
@@ -358,7 +358,7 @@ V3 为插件整理了网络、缓存、日志、媒体、配置、事件、服�
 
 ### 6.4 插件依赖保护更严格
 
-插件和主程序仍运行在同一个 Python 环境中。V3 会检查插件声明的依赖，拒绝会降级或覆盖 MoviePilot 核心依赖的安装要求。
+插件和主程序仍运行在同一个 Python 环境中。V3 会检查插件声明的依赖，拒绝会降级或覆盖 MangaPilot 核心依赖的安装要求。
 
 这会让部分依赖声明不规范的旧插件更早暴露问题，但可以避免“安装一个插件后整个主程序无法启动”的更大故障。
 
@@ -382,13 +382,13 @@ MoviePilot-Resources/resources.v3/
 ### 7.2 站点资源从源文件到用户设备的发布链路
 
 ```text
-MoviePilot-Build
+MangaPilot-Build
   站点 YAML、认证配置、解析源码、资源版本
         ↓ 自动构建与测试
 MoviePilot-Resources/resources.v3
   V3 索引包、各平台认证扩展、package.v3.json
         ↓ Docker 构建或运行时资源更新
-MoviePilot/app/application/site
+MangaPilot/app/application/site
   当前实例实际加载的站点资源
 ```
 
@@ -415,7 +415,7 @@ MoviePilot/app/application/site
 4. 检查 Cookie、User-Agent、代理和站点限流设置。
 5. 如果只有某个站点异常，优先判断该站点页面或 API 是否改版。
 
-站点 Cookie、代理和限流仍由 MoviePilot 配置；资源包只负责公开的解析与分类规则。
+站点 Cookie、代理和限流仍由 MangaPilot 配置；资源包只负责公开的解析与分类规则。
 
 ## 8. 数据库、备份与升级边界
 
@@ -435,7 +435,7 @@ V3 可以继续使用 V2 的：
 
 V3 可以在数据库迁移前创建备份，并在 Web 页面中管理备份记录。备份能力包括版本信息、完整性校验、下载和离线恢复支持。
 
-这不能替代 NAS、虚拟机或数据库服务器自身的定期备份，但可以为应用升级增加一层更接近 MoviePilot 数据结构的保护。
+这不能替代 NAS、虚拟机或数据库服务器自身的定期备份，但可以为应用升级增加一层更接近 MangaPilot 数据结构的保护。
 
 ### 8.3 向前兼容不等于可以直接换回 V2
 
@@ -473,11 +473,11 @@ jxxghp/moviepilot-v3:latest
 典型流程是：
 
 ```bash
-docker compose pull moviepilot
-docker compose up --force-recreate -d moviepilot
+docker compose pull mangapilot
+docker compose up --force-recreate -d mangapilot
 ```
 
-执行前请确认 Compose 文件中的 `moviepilot` 服务已经指向 V3 镜像。
+执行前请确认 Compose 文件中的 `mangapilot` 服务已经指向 V3 镜像。
 
 ### 9.2 本地源码与 CLI
 
@@ -557,12 +557,12 @@ V3 本地运行要求 Python 3.14+，优先使用项目 `.venv` 和锁定依赖�
 
 | 仓库 | V3 职责 |
 | --- | --- |
-| MoviePilot | 后端、数据库、插件宿主、Agent、工作流、API 和运行时 |
+| MangaPilot | 后端、数据库、插件宿主、Agent、工作流、API 和运行时 |
 | MoviePilot-Frontend | Web 界面、音乐页面、插件 UI、仪表盘和模块联邦组件加载 |
 | MoviePilot-Plugins | 官方插件源码、V1/V2/V3 市场索引、图标、测试和发布 |
-| MoviePilot-Build | 站点 YAML、认证配置、资源版本和构建流程 |
+| MangaPilot-Build | 站点 YAML、认证配置、资源版本和构建流程 |
 | MoviePilot-Resources | `resources.v3` 站点索引、认证扩展和资源清单 |
-| MoviePilot-Rust | 标题、索引、RSS、过滤和文本处理的 Rust 加速包 |
+| MangaPilot-Rust | 标题、索引、RSS、过滤和文本处理的 Rust 加速包 |
 | MoviePilot-Wiki | 面向用户的安装、升级、配置和故障处理说明 |
 
 ## 14. 延伸阅读
@@ -572,7 +572,7 @@ V3 本地运行要求 Python 3.14+，优先使用项目 `.venv` 和锁定依赖�
 - [Doctor 诊断说明](doctor.md)
 - [PostgreSQL 部署说明](postgresql-setup.md)
 - [MCP API 说明](mcp-api.md)
-- [MoviePilot 官方 Wiki](https://wiki.movie-pilot.org)
+- [MangaPilot 官方 Wiki](https://wiki.movie-pilot.org)
 - [V3 插件开发与迁移文档](https://github.com/jxxghp/MoviePilot-Plugins/tree/main/docs)
 
 ---

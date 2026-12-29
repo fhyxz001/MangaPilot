@@ -54,7 +54,7 @@ class Slack:
     _oauth_token = ""
     # Slack 应用命令清单的最大命令数。
     _MAX_SLASH_COMMANDS = 50
-    _SLASH_COMMAND_USAGE_HINT = "MoviePilot 可选参数"
+    _SLASH_COMMAND_USAGE_HINT = "MangaPilot 可选参数"
     # Slack 单个正文块的字符上限，超过时回退为普通通知。
     _SECTION_TEXT_LIMIT = 3000
     # 从单消息 50 块上限中预留标题等结构所需空间。
@@ -354,8 +354,8 @@ class Slack:
         """
         整理 Slack Slash Command 描述。
         """
-        normalized = str(description or fallback or "MoviePilot").strip()
-        return normalized[:2000] or "MoviePilot"
+        normalized = str(description or fallback or "MangaPilot").strip()
+        return normalized[:2000] or "MangaPilot"
 
     def download_file(self, file_url: str) -> Optional[Tuple[bytes, str]]:
         """
@@ -701,7 +701,7 @@ class Slack:
         blocks = cls._formatted_blocks(formatted_text) if formatted_text else []
         if blocks:
             blocks.insert(0, {"type": "header", "text": {
-                "type": "plain_text", "text": (title or "MoviePilot")[:150]
+                "type": "plain_text", "text": (title or "MangaPilot")[:150]
             }})
         elif image:
             blocks.append({"type": "section", "text": {

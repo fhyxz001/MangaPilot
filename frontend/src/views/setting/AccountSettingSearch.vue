@@ -30,7 +30,6 @@ const selectedSites = ref<number[]>([])
 interface SearchSystemSettings {
   Basic: {
     SEARCH_MULTIPLE_NAME: boolean
-    DOWNLOAD_SUBTITLE: boolean
     TORRENT_TAG: string
   }
 }
@@ -38,8 +37,7 @@ interface SearchSystemSettings {
 const SystemSettings = ref<SearchSystemSettings>({
   Basic: {
     SEARCH_MULTIPLE_NAME: false,
-    DOWNLOAD_SUBTITLE: false,
-    TORRENT_TAG: 'MOVIEPILOT',
+    TORRENT_TAG: 'MANGAPILOT',
   },
 })
 
@@ -204,7 +202,7 @@ useSilentSettingRefresh(() => loadPageData(true), {
               <VTextField
                 v-model="SystemSettings.Basic.TORRENT_TAG"
                 :label="t('setting.search.downloadLabel')"
-                placeholder="MOVIEPILOT"
+                placeholder="MANGAPILOT"
                 :hint="t('setting.search.downloadLabelHint')"
                 persistent-hint
                 prepend-inner-icon="mdi-tag"
@@ -215,14 +213,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 v-model="SystemSettings.Basic.SEARCH_MULTIPLE_NAME"
                 :label="t('setting.search.multipleNameSearch')"
                 :hint="t('setting.search.multipleNameSearchHint')"
-                persistent-hint
-              />
-            </VCol>
-            <VCol cols="12" md="6">
-              <VSwitch
-                v-model="SystemSettings.Basic.DOWNLOAD_SUBTITLE"
-                :label="t('setting.search.downloadSubtitle')"
-                :hint="t('setting.search.downloadSubtitleHint')"
                 persistent-hint
               />
             </VCol>

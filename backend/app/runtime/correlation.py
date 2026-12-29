@@ -14,7 +14,7 @@ CORRELATION_ID_HEADER = "X-Request-ID"
 MAX_CORRELATION_ID_LENGTH = 64
 _VALID_CORRELATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 _CURRENT_CORRELATION_ID: ContextVar[str | None] = ContextVar(
-    "moviepilot_correlation_id",
+    "mangapilot_correlation_id",
     default=None,
 )
 

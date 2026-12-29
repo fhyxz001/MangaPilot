@@ -1,5 +1,5 @@
 /**
- * 勋章分享图：竖版深色底，勋章正面居中，下面是勋章名与一行说明（等级、授予对象、时间），底部署 MoviePilot。
+ * 勋章分享图：竖版深色底，勋章正面居中，下面是勋章名与一行说明（等级、授予对象、时间），底部署 MangaPilot。
  * 背景固定深色而不随界面主题，图片离开页面后仍是同一张。
  */
 export async function composeShareImage(options: {
@@ -40,7 +40,7 @@ export async function composeShareImage(options: {
   ctx.fillStyle = '#5f646b'
   ctx.font = `500 28px ${options.font}`
   ctx.letterSpacing = '4px'
-  ctx.fillText('MoviePilot', width / 2 + 2, 1280)
+  ctx.fillText('MangaPilot', width / 2 + 2, 1280)
   return new Promise((resolve, reject) =>
     canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('toBlob'))), 'image/png'),
   )

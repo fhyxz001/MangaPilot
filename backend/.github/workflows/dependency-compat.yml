@@ -118,9 +118,9 @@ jobs:
           EXPECTED_SYSTEM: ${{ matrix.expected-system }}
           EXPECTED_MACHINE: ${{ matrix.expected-machine }}
           EXPECTED_PROFILE: ${{ matrix.expected-profile }}
-          CONFIG_DIR: ${{ runner.temp }}/moviepilot-runtime-smoke
-          MOVIEPILOT_SAFE_MODE: 'true'
-          SUPERUSER_PASSWORD: moviepilot-ci-only
+          CONFIG_DIR: ${{ runner.temp }}/mangapilot-runtime-smoke
+          MANGAPILOT_SAFE_MODE: 'true'
+          SUPERUSER_PASSWORD: mangapilot-ci-only
         run: >-
           uv run --locked --no-sync python -m scripts.verify_runtime_profile
           --expected-profile ${{ matrix.expected-profile }}
@@ -145,25 +145,25 @@ jobs:
             platform: linux/amd64
             python-variant: standard
             cache-scope: linux-amd64-standard
-            image-tag: moviepilot-dependency-gate:linux-amd64-standard
+            image-tag: mangapilot-dependency-gate:linux-amd64-standard
             expected-machine: x86_64
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             python-variant: standard
             cache-scope: linux-arm64-standard
-            image-tag: moviepilot-dependency-gate:linux-arm64-standard
+            image-tag: mangapilot-dependency-gate:linux-arm64-standard
             expected-machine: aarch64
           - runner: ubuntu-24.04
             platform: linux/amd64
             python-variant: free-threaded
             cache-scope: linux-amd64-free-threaded
-            image-tag: moviepilot-dependency-gate:linux-amd64-free-threaded
+            image-tag: mangapilot-dependency-gate:linux-amd64-free-threaded
             expected-machine: x86_64
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             python-variant: free-threaded
             cache-scope: linux-arm64-free-threaded
-            image-tag: moviepilot-dependency-gate:linux-arm64-free-threaded
+            image-tag: mangapilot-dependency-gate:linux-arm64-free-threaded
             expected-machine: aarch64
 
     steps:
@@ -181,7 +181,7 @@ jobs:
           target: prepare_venv
           platforms: ${{ matrix.platform }}
           build-args: |
-            MOVIEPILOT_PYTHON_VARIANT=${{ matrix.python-variant }}
+            MANGAPILOT_PYTHON_VARIANT=${{ matrix.python-variant }}
           load: true
           push: false
           tags: ${{ matrix.image-tag }}

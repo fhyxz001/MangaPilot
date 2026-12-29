@@ -2,8 +2,8 @@
  * Agent 助手形象扩展契约 v1。
  *
  * 插件可以通过联邦暴露 `AgentPet` 组件接管助手的外观与动作，宿主保留 Agent 面板、会话、
- * 模型、工具调用、权限、挂载生命周期和回退。所有联邦宿主都会以 `moviepilot:agent` 注入
- * 按插件实例绑定的 {@link MoviePilotAgentHost}，形象组件额外以 `agent` prop 收到同一对象。
+ * 模型、工具调用、权限、挂载生命周期和回退。所有联邦宿主都会以 `mangapilot:agent` 注入
+ * 按插件实例绑定的 {@link MangaPilotAgentHost}，形象组件额外以 `agent` prop 收到同一对象。
  */
 
 /** 视口中的矩形，坐标相对视口左上角，单位为 CSS 像素。 */
@@ -82,7 +82,7 @@ export interface AgentHostOpenOptions {
 }
 
 /** 联邦组件可用的 Agent 宿主能力，已按插件实例绑定来源。 */
-export interface MoviePilotAgentHost {
+export interface MangaPilotAgentHost {
   /** 契约版本。 */
   version: 1
   /** 读取当前状态快照。 */

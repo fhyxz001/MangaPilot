@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-为 database-operation 技能提供受控的 MoviePilot 数据库检查和显式写入入口。
+为 database-operation 技能提供受控的 MangaPilot 数据库检查和显式写入入口。
 """
 
 import argparse
@@ -24,10 +24,10 @@ SCRIPT_PATH = Path(__file__).resolve()
 
 def _find_project_root() -> Optional[Path]:
     """
-    从运行环境或目录标记定位 MoviePilot 程序目录。
+    从运行环境或目录标记定位 MangaPilot 程序目录。
     """
     candidates = []
-    configured_root = os.environ.get("MOVIEPILOT_ROOT", "").strip()
+    configured_root = os.environ.get("MANGAPILOT_ROOT", "").strip()
     if configured_root:
         candidates.append(Path(configured_root).expanduser())
     for base in (Path.cwd().resolve(), SCRIPT_PATH.parent):
@@ -130,7 +130,7 @@ class ActionSpec:
 
 ACTIONS: dict[str, ActionSpec] = {
     "tables": ActionSpec(
-        "列出已配置 MoviePilot 数据库中的所有可见表。",
+        "列出已配置 MangaPilot 数据库中的所有可见表。",
         "safe_read",
     ),
     "schema": ActionSpec(
@@ -206,11 +206,11 @@ ACTIONS: dict[str, ActionSpec] = {
 
 def _ensure_project_import() -> None:
     """
-    确保脚本可以从任意工作目录导入 MoviePilot 项目模块。
+    确保脚本可以从任意工作目录导入 MangaPilot 项目模块。
     """
     if PROJECT_ROOT is None:
         raise RuntimeError(
-            "无法定位 MoviePilot 程序目录；请在程序目录执行，或设置 MOVIEPILOT_ROOT="
+            "无法定位 MangaPilot 程序目录；请在程序目录执行，或设置 MANGAPILOT_ROOT="
             "<程序目录> 后重试。"
         )
     project_path = str(PROJECT_ROOT)
@@ -220,7 +220,7 @@ def _ensure_project_import() -> None:
 
 def _load_settings() -> Any:
     """
-    读取 MoviePilot 运行配置。
+    读取 MangaPilot 运行配置。
     """
     _ensure_project_import()
     # 先定位项目并补充导入路径，再读取配置，保证脚本可从任意工作目录启动。
@@ -249,7 +249,7 @@ def _sync_postgres_url(url: str) -> str:
 
 def _build_engine() -> Engine:
     """
-    根据 MoviePilot 配置创建同步数据库引擎。
+    根据 MangaPilot 配置创建同步数据库引擎。
     """
     settings = _load_settings()
     if str(settings.DB_TYPE).lower() == "postgresql":
@@ -579,7 +579,7 @@ def _build_parser() -> argparse.ArgumentParser:
     """
     构建命令行参数解析器。
     """
-    parser = argparse.ArgumentParser(description="MoviePilot 数据库操作工具")
+    parser = argparse.ArgumentParser(description="MangaPilot 数据库操作工具")
     subparsers = parser.add_subparsers(dest="command")
 
     query_parser = subparsers.add_parser("query", help="执行一条 SQL 语句")

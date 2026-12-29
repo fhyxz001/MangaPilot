@@ -21,8 +21,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-PROBE_DISTRIBUTION = "moviepilot-native-update-probe"
-PROBE_MODULE = "_moviepilot_native_update_probe"
+PROBE_DISTRIBUTION = "mangapilot-native-update-probe"
+PROBE_MODULE = "_mangapilot_native_update_probe"
 INITIAL_VERSION = "1.0.0"
 TARGET_VERSION = "2.0.0"
 INITIAL_BUILD = 100
@@ -191,7 +191,7 @@ def _write_manifest(
         manifest.write_text(
             f"""
 [project]
-name = "moviepilot-native-update-consumer"
+name = "mangapilot-native-update-consumer"
 version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = ["{requirement}"]
@@ -622,7 +622,7 @@ def _orchestrate(
         "results": [],
     }
     try:
-        with tempfile.TemporaryDirectory(prefix="moviepilot-native-update-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="mangapilot-native-update-") as temp_dir:
             root = Path(temp_dir).resolve()
             wheelhouse = _build_wheels(root, uv)
             report["wheels"] = _wheel_evidence(wheelhouse)

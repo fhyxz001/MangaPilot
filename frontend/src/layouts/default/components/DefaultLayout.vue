@@ -37,7 +37,6 @@ import {
   type ThemeCustomizerSettings,
 } from '@/composables/useThemeCustomizer'
 import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
-import SystemUpdatePrompt from '@/components/system/SystemUpdatePrompt.vue'
 import { nativeHeaderRegistration } from '@/native/registry'
 import { nativeChromeActive } from '@/native/layout'
 import type {
@@ -495,7 +494,6 @@ onMounted(() => {
 </script>
 
 <template>
-  <SystemUpdatePrompt :enabled="canAdmin" :avoid-agent-assistant="showAgentAssistant" />
   <!-- 👉 Offline Page -->
   <OfflinePage />
 
@@ -508,7 +506,7 @@ onMounted(() => {
       >
         <RouterLink v-if="showHorizontalThemeNav" :to="'/dashboard'" class="theme-horizontal-logo">
           <ThemeLogoMark class="theme-horizontal-logo__mark" />
-          <span class="theme-horizontal-logo__text moviepilot-wordmark">MOVIEPILOT</span>
+          <span class="theme-horizontal-logo__text mangapilot-wordmark">MANGAPILOT</span>
         </RouterLink>
         <!-- 👉 Vertical Nav Toggle -->
         <IconBtn v-if="!appMode && display.mdAndDown.value" class="ms-n2" @click="toggleVerticalOverlayNavActive(true)">

@@ -12,7 +12,7 @@ class GithubCommunityProfile(BaseModel):
     实例 Token 对应 GitHub 用户的社区勋章快照，不包含凭据。
 
     state 为 disabled 表示社区勋章对当前实例未生效：本机 COMMUNITY_MEDALS_ENABLE 关闭，或
-    MoviePilot Server 未开放（全局开关关闭且当前 GitHub 用户不在预览名单、未登录 GitHub 或服务端
+    MangaPilot Server 未开放（全局开关关闭且当前 GitHub 用户不在预览名单、未登录 GitHub 或服务端
     不可达）；此时不核验
     身份、不拉取 Wiki 名单，其余字段均为默认值，前端应隐藏全部勋章入口。功能已开放但实例未配置
     GitHub Token 时为 unconfigured，前端可提示配置 Token。

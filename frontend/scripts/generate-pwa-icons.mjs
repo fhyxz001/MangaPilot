@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const sourceLogoPath = path.join(projectRoot, 'scripts', 'assets', 'moviepilot-logo-image2.png')
-const cleanedLogoPath = path.join(projectRoot, 'scripts', 'assets', 'moviepilot-logo-master.png')
+const sourceLogoPath = path.join(projectRoot, 'scripts', 'assets', 'mangapilot-logo-image2.png')
+const cleanedLogoPath = path.join(projectRoot, 'scripts', 'assets', 'mangapilot-logo-master.png')
 
 const DARK_BACKGROUND = '#07091F'
 const LIGHT_BACKGROUND = '#F4F1FF'
@@ -248,4 +248,4 @@ await Promise.all([
   writeAsset(path.join('public', 'favicon.ico'), createIco(icoEntries)),
 ])
 
-console.log('Generated MoviePilot icon assets for browsers, iOS, macOS, Android, Windows, and PWA installs')
+console.log('Generated MangaPilot icon assets for browsers, iOS, macOS, Android, Windows, and PWA installs')

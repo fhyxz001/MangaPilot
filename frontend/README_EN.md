@@ -2,7 +2,7 @@
 
 _[中文](README.md) | English_
 
-Frontend project for [MoviePilot](https://github.com/jxxghp/MoviePilot). The minimum supported Node.js version is
+Frontend project for [MangaPilot](https://github.com/jxxghp/MoviePilot). The minimum supported Node.js version is
 `20.19`; Node.js `24` is recommended.
 
 ## Features
@@ -63,7 +63,7 @@ node dist/service.js
 
 ### Module Federation
 
-MoviePilot now supports Module Federation, allowing plugin developers to create dynamically loadable remote components for richer plugin user interfaces.
+MangaPilot now supports Module Federation, allowing plugin developers to create dynamically loadable remote components for richer plugin user interfaces.
 
 - [Module Federation Troubleshooting Guide](docs/federation-troubleshooting.md) - Common issues and solutions
 - [Plugin Remote Component Example](examples/plugin-component/) - Complete example project for developing plugin components

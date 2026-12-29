@@ -3,7 +3,7 @@ name: feedback-issue
 version: 13
 description: >-
   Use this skill ONLY when the user EXPLICITLY requests filing an
-  upstream issue for MoviePilot core, frontend, or an installed plugin,
+  upstream issue for MangaPilot core, frontend, or an installed plugin,
   for example "反馈 issue", "提 issue", "报 bug", "给 MP 提 issue",
   "让上游修一下", "提交错误报告", "提问题", "提需求", "功能请求",
   or English "file an issue / report a bug / open an upstream issue /
@@ -16,7 +16,7 @@ allowed-tools: read_file write_file execute_command ask_user_choice
 
 # Feedback Issue (问题反馈)
 
-This skill turns a confirmed MoviePilot bug report into a structured
+This skill turns a confirmed MangaPilot bug report into a structured
 upstream GitHub issue for the correct repository.
 
 Important architectural rule: **do not call any dedicated Agent tool
@@ -48,7 +48,7 @@ replies should match the user's language.
 
 ## Required Scripts
 
-Run scripts from the MoviePilot root with the runtime's bound Python
+Run scripts from the MangaPilot root with the runtime's bound Python
 interpreter. Follow the injected project virtualenv or Docker VENV_PATH
 guidance; use `python` in that command environment, not a system interpreter.
 
@@ -68,7 +68,7 @@ Use the parent directory of `skill.path` returned by `read_skill` as
 Only enter this skill when both conditions are true:
 
 - The user explicitly asks to file/report/submit an upstream issue.
-- Local diagnosis has already shown this is likely a MoviePilot bug, or
+- Local diagnosis has already shown this is likely a MangaPilot bug, or
   the user is explicitly asking for an upstream feature request.
 
 For ordinary symptoms, first use normal Agent diagnostic tools such as
@@ -85,7 +85,7 @@ site domain, or exact error text. Avoid vague words like "错误",
 
 Log relevance rules:
 
-- The script reads only the tail of `moviepilot.log` and plugin logs,
+- The script reads only the tail of `mangapilot.log` and plugin logs,
   then applies a recent time window, removes Agent/tool dispatch noise,
   and keeps only timestamped log blocks whose first line contains a
   normalized keyword.
@@ -117,12 +117,12 @@ The script outputs JSON. Keep `diagnostics_file` and `runtime_dir`.
 The raw logs are written into `diagnostics_file`, already redacted and
 capped; do not paste the full file back into the model context unless
 you need to show the preview generated in the next step.
-The collect script also runs `moviepilot doctor --json` or falls back to
+The collect script also runs `mangapilot doctor --json` or falls back to
 `python -m app.cli doctor --json`, stores the structured doctor report
 inside `diagnostics_file`, and later preview/submit steps include a
 short doctor summary automatically. Plugin-only log findings remain in
 the report as diagnostic evidence with `affects_report_status=false`, so
-they do not by themselves downgrade the overall MoviePilot status.
+they do not by themselves downgrade the overall MangaPilot status.
 
 If `success=false` with `no_explicit_feedback_intent`, stop this skill
 and return to local diagnosis.
@@ -200,7 +200,7 @@ Allowed values:
 | `issue_type` | `主程序运行问题` / `插件问题` / `功能请求` / `其他问题` |
 | `target_repo` | GitHub `owner/repo` or `https://github.com/owner/repo` |
 
-Choose the actual deployment mode: `CLI` for a local MoviePilot CLI installation,
+Choose the actual deployment mode: `CLI` for a local MangaPilot CLI installation,
 `Docker` for a container, and `Windows` for the Windows packaged deployment.
 Do not infer CLI from the operating system alone.
 
@@ -258,7 +258,7 @@ python <skill_dir>/scripts/submit_feedback_issue.py \
   --username "<current admin username if known>"
 ```
 
-The script automatically imports MoviePilot's `app.runtime.config.settings`
+The script automatically imports MangaPilot's `app.runtime.config.settings`
 and reads `settings.REPO_GITHUB_HEADERS(target_repo)`, which prefers the
 repository-specific `REPO_GITHUB_TOKEN` and then the shared `GITHUB_TOKEN`.
 The shared token is populated by either GitHub Device Flow authorization or

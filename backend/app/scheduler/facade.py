@@ -78,7 +78,7 @@ class Scheduler(
         "DB_BACKUP_ENABLE",
         "DB_BACKUP_CRON",
         "USAGE_STATISTIC_SHARE",
-        "MOVIEPILOT_AUTO_UPDATE",
+        "MANGAPILOT_AUTO_UPDATE",
         "AUTO_UPDATE_RESOURCE",
     }
 

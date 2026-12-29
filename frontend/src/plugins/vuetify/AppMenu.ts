@@ -52,7 +52,7 @@ export default defineComponent({
       nativeStandaloneMenus.unbind(menuToken)
     })
     return () => {
-      const native = nativeChromeActive.value && window.MoviePilotNative?.sheetsVersion === 1
+      const native = nativeChromeActive.value && window.MangaPilotNative?.sheetsVersion === 1
       return h(
         VMenu,
         {

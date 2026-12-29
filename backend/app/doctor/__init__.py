@@ -1,5 +1,5 @@
 """
-MoviePilot 离线诊断公开门面，具体对象按需解析。
+MangaPilot 离线诊断公开门面，具体对象按需解析。
 """
 
 from importlib import import_module

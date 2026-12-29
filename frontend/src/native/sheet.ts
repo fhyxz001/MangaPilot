@@ -121,13 +121,13 @@ export class NativeSheetAdapter {
     if (this.attached) this.mark(root)
     const progress =
       root.hasAttribute('data-native-progress') &&
-      this.document.defaultView?.MoviePilotNative?.progressSheetsVersion === 1
+      this.document.defaultView?.MangaPilotNative?.progressSheetsVersion === 1
         ? this.progress(root, title)
         : undefined
     root.toggleAttribute('data-native-sheet-progress', Boolean(progress))
     return {
       id,
-      title: title || 'MoviePilot',
+      title: title || 'MangaPilot',
       fullscreen:
         root.classList.contains('v-dialog--fullscreen') ||
         root.matches('.theme-customizer-panel-host:not([data-native-sheet-size="medium"]), .agent-assistant-panel'),

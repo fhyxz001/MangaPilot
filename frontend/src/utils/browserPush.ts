@@ -14,9 +14,9 @@ export interface BrowserPushSession {
   token: string
 }
 
-export const BROWSER_PUSH_OWNER_KEY = 'moviepilot:webpush-owner:v1'
-export const BROWSER_PUSH_LOGIN_EVENT = 'moviepilot:webpush-login'
-export const BROWSER_PUSH_REVOKE_WARNING_EVENT = 'moviepilot:webpush-revocation-unconfirmed'
+export const BROWSER_PUSH_OWNER_KEY = 'mangapilot:webpush-owner:v1'
+export const BROWSER_PUSH_LOGIN_EVENT = 'mangapilot:webpush-login'
+export const BROWSER_PUSH_REVOKE_WARNING_EVENT = 'mangapilot:webpush-revocation-unconfirmed'
 
 /** 生成同源标签页协调代次，兼容非 HTTPS 局域网环境缺失 `crypto.randomUUID` 的情况。 */
 function createBrowserPushEpoch(): string {
@@ -85,7 +85,7 @@ export function finishBrowserPushRotation(owner: BrowserPushOwner): boolean {
 
 /** 支持 Web Locks 时串行同源标签页；其余浏览器仍逐步复核共享代次与端点隔离。 */
 export function withBrowserPushLock<T>(action: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request('moviepilot:webpush', action) : action()
+  return navigator.locks ? navigator.locks.request('mangapilot:webpush', action) : action()
 }
 
 /** 冻结请求账号，避免全局 HTTP 拦截器在异步期间把身份替换成新账号。 */

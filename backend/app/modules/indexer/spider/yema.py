@@ -145,7 +145,7 @@ class YemaSpider:
         构造公开种子列表查询参数。
 
         :param keyword: 搜索关键字
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :param category_id: 可选的站点分类 ID
         :return: YemaPT 开放 API 请求体
         """
@@ -197,10 +197,10 @@ class YemaSpider:
 
     def _parse_result(self, results: List[dict[str, Any]]) -> List[dict[str, Any]]:
         """
-        将开放 API 种子数据转换为 MoviePilot 标准字段。
+        将开放 API 种子数据转换为 MangaPilot 标准字段。
 
         :param results: 公开种子列表接口 data 数组
-        :return: MoviePilot 标准种子字典列表
+        :return: MangaPilot 标准种子字典列表
         """
         torrents = []
         for result in results or []:
@@ -335,8 +335,8 @@ class YemaSpider:
         同步搜索 YemaPT 公开种子。
 
         :param keyword: 搜索关键字
-        :param mtype: MoviePilot 媒体类型，指定后按真实站点分类分别查询
-        :param page: MoviePilot 从 0 开始的页码
+        :param mtype: MangaPilot 媒体类型，指定后按真实站点分类分别查询
+        :param page: MangaPilot 从 0 开始的页码
         :param cat: 逗号分隔的站点分类 ID，优先于媒体类型并逐分类查询
         :return: 是否失败及标准种子列表
         """
@@ -373,8 +373,8 @@ class YemaSpider:
         异步搜索 YemaPT 公开种子。
 
         :param keyword: 搜索关键字
-        :param mtype: MoviePilot 媒体类型，指定后按真实站点分类分别查询
-        :param page: MoviePilot 从 0 开始的页码
+        :param mtype: MangaPilot 媒体类型，指定后按真实站点分类分别查询
+        :param page: MangaPilot 从 0 开始的页码
         :param cat: 逗号分隔的站点分类 ID，优先于媒体类型并逐分类查询
         :return: 是否失败及标准种子列表
         """
@@ -405,7 +405,7 @@ class YemaSpider:
         转换下载促销类型。
 
         :param promotion: 开放 API 下载促销枚举
-        :return: MoviePilot 下载系数
+        :return: MangaPilot 下载系数
         """
         return {
             "free": 0,
@@ -419,7 +419,7 @@ class YemaSpider:
         转换上传促销类型。
 
         :param promotion: 开放 API 上传促销枚举
-        :return: MoviePilot 上传系数
+        :return: MangaPilot 上传系数
         """
         return {
             "none": 1,

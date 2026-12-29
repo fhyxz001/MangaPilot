@@ -35,7 +35,7 @@ export class NativeConfirmationAdapter {
     if (!id) this.ids.set(root, (id = `confirmation-${++this.sequence}`))
     return {
       id,
-      title: this.text(root.querySelector('[data-native-confirm-title]')?.textContent, 512) || 'MoviePilot',
+      title: this.text(root.querySelector('[data-native-confirm-title]')?.textContent, 512) || 'MangaPilot',
       message: this.text(root.querySelector('[data-native-confirm-message]')?.textContent, 8192, true),
       confirmText: this.text(confirm.textContent, 512) || '确认',
       cancelText: this.text(cancel.textContent, 512) || '取消',

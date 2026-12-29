@@ -8,13 +8,13 @@ Trailing whitespace in sqlite3ext.h is normalized; tokenizer code is unchanged.
 
 The tokenizer wraps unicode61 and emits overlapping CJK bigrams. Without
 it, queries use trigram or a timed LIKE fallback. The C source is unchanged;
-`install.py` is MoviePilot's installation and verification entrypoint.
+`install.py` is MangaPilot's installation and verification entrypoint.
 
 ## Automatic installation
 
 - Docker builds compile for the image's target architecture in `prepare_cjk`.
   The selected runtime Python (standard or free-threaded) verifies the extension
-  before it is included at `/opt/venv/lib/moviepilot/libfts5_cjk.so`. No compiler
+  before it is included at `/opt/venv/lib/mangapilot/libfts5_cjk.so`. No compiler
   is added to the final image, and `/config` mounts do not hide the library.
 - CLI `setup`, `install deps`, and backend updates compile and verify it using
   the selected virtual environment. An unchanged, working build is reused.
@@ -24,8 +24,8 @@ it, queries use trigram or a timed LIKE fallback. The C source is unchanged;
 To install or check an existing CLI environment:
 
 ```bash
-moviepilot install cjk --venv /path/to/venv
-moviepilot install cjk --venv /path/to/venv --check
+mangapilot install cjk --venv /path/to/venv
+mangapilot install cjk --venv /path/to/venv --check
 ```
 
 Debian/Ubuntu needs `build-essential`; macOS needs Xcode Command Line Tools
@@ -45,7 +45,7 @@ updating Python source alone does not install a native library in an old image.
 
 ## Runtime loading
 
-The loader first tries `<sys.prefix>/lib/moviepilot/libfts5_cjk.so`, then the
+The loader first tries `<sys.prefix>/lib/mangapilot/libfts5_cjk.so`, then the
 legacy `<config>/agent/runtime/lib/libfts5_cjk.so` for manual installations.
 Only these fixed local paths are loaded; tools cannot provide extension paths.
 No compiler is invoked by an Agent request. Never copy binaries across operating

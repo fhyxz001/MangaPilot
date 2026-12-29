@@ -1,6 +1,6 @@
 # MangaPilot 改造进展记录
 
-> 记录日期：2026-12-29。目标：把 MoviePilot v3 改造成漫画版 MangaPilot。
+> 记录日期：2026-12-29。目标：把 MangaPilot v3 改造成漫画版 MangaPilot。
 > 主人指令：先去掉作者认证、插件、订阅、电影、电视剧、音乐、工作流、日历、媒体整理；按理解删除代码，不需要构建和验证；保持现状，记录进展并推送。
 > 去除映射与口径见 [REMOVAL_PLAN.md](REMOVAL_PLAN.md)。
 
@@ -72,6 +72,21 @@
   - 修复 `backend/app/startup/composition/system.py` 一处缩进错误与 `backend/app/chain/download/submission.py` 最后 1 处 `app.chain.media` 悬空引用。
   - 修复 `frontend/src/views/setting/AccountSettingSearch.vue` 第 298 行残留的失效闭合标签。
   - Python 3.14.7 全量扫描：**647 个文件，0 语法错误，0 悬空导入**；解析器与 `ComicInfo.xml` 读写测试通过；前端 `npx vite build` **构建成功（exit code 0）**。
+
+## 已完成（第五批：Bangumi 刮削功能增强）
+
+- **Bangumi 专用刮削客户端**（`backend/app/application/manga/bangumi.py`）：
+  - 封装 Bangumi Open API：v0 书籍检索（失败回退旧版 `/search/subject`）、`/v0/subjects/{id}` 详情、`/v0/subjects/{id}/persons` 制作人员；带全局请求限速、429/5xx 退避重试与友好错误信息，支持可选 Token，并兼容系统级 `BANGUMI_PROXY_ENABLE`/`BANGUMI_API_DOMAIN` 代理配置。
+  - 完整归一化条目数据：中日英标题与别名（含「版本:xx」嵌套版本名）、作者/社团、出版社/连载杂志、标签 Top20、册数/话数、年份、评分/排名/评分数、简介；连载状态结合 `连载状态` infobox、`结束`/`开始` 日期与标签综合判断（修复此前状态恒为 unknown 的问题）。
+  - 标题匹配评分（精确/包含/编辑距离 + 单卷后缀降权），供候选排序与自动刮削阈值过滤。
+  - 封面仅允许 Bangumi 图片域名下载，原子写入封面缓存目录 `bangumi-{series_id}-{url摘要}.{ext}`，替换封面时清理旧缓存。
+- **刮削服务重构**（`backend/app/application/manga/metadata.py`）：数据源收敛为 Bangumi 单源；应用候选前按 Bangumi ID 重新拉取最新详情；自动刮削最低匹配分 0.82 防误配，支持多次候选标题检索（主标题/中文名/日文名）；`scrape-all` 改为后台线程执行并暴露 `scrape` 进度（total/processed/matched/missed/current_title/details），支持 `force=true` 刷新全部未锁定系列。
+- **API 扩展**（`backend/app/api/endpoints/manga.py`）：新增 `GET /metadata/subject/{subject_id}`（按 Bangumi ID 精确匹配）、`GET /metadata/scrape/status`；`/metadata/search` 支持 `limit`；`/metadata/scrape-all` 改为异步启动；`/stats` 增加 `scrape` 状态；图片代理白名单收敛为 Bangumi 域名；设置默认数据源改为 `["bangumi"]`。
+- **前端界面**：
+  - 详情页（`frontend/src/pages/manga/detail.vue`）：刮削弹窗改为 Bangumi 候选卡片（封面、中文/日文标题、年份、状态、卷/话数、评分排名、作者、出版社、标签、简介、Bangumi 页面外链），支持输入 Bangumi 条目 ID 精确匹配，应用按钮带 loading 防重复提交，标题显示来源条目链接。
+  - 书架页（`frontend/src/pages/manga/index.vue`）：新增刮削进度条并随统计轮询自动刷新书架；按钮改为「刮削未匹配（Bangumi）」。
+  - API 层（`frontend/src/api/manga.ts`）同步 `ScrapeStatus`、候选扩展字段及新接口。
+- **验证**：后端语法编译与模块导入通过；真实 Bangumi API 检索/详情/封面下载通过；SQLite 内存库验证候选解析、匹配评分、自动刮削阈值过滤（命中/低置信跳过）、手动锁定应用；前端 `vite build` 构建成功。
 
 ## 遗留待办
 

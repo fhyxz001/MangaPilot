@@ -2,17 +2,17 @@
 name: command-dispatch
 version: 2
 description: >-
-  Use this skill when the user sends a slash command or asks to run a MoviePilot
+  Use this skill when the user sends a slash command or asks to run a MangaPilot
   system or plugin command in natural language. Discover the live command
   catalog, resolve the exact command, and dispatch it through the structured API
   gateway.
-allowed-tools: moviepilot_api
+allowed-tools: mangapilot_api
 allowed-api-operations: slash.list slash.run plugin.capabilities
 ---
 
 # Command Dispatch
 
-Use `moviepilot_api`; retired command tools and MCP aliases do not exist.
+Use `mangapilot_api`; retired command tools and MCP aliases do not exist.
 
 1. For a literal `/command ...`, preserve the command text and inspect the live
    catalog with `slash.list` when availability or syntax is uncertain.

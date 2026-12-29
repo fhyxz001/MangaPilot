@@ -470,8 +470,8 @@ class Discord:
         """
         整理 Discord 斜杠命令描述，满足长度要求。
         """
-        normalized = str(description or fallback or "MoviePilot").strip()
-        return normalized[:100] or "MoviePilot"
+        normalized = str(description or fallback or "MangaPilot").strip()
+        return normalized[:100] or "MangaPilot"
 
     def _build_slash_command(
         self,
@@ -492,7 +492,7 @@ class Discord:
             """
             await self._handle_slash_command(interaction, command_text, args)
 
-        _callback.__name__ = f"moviepilot_{command_name}"
+        _callback.__name__ = f"mangapilot_{command_name}"
         _callback = app_commands.describe(args="命令参数")(_callback)
         return app_commands.Command(
             name=command_name,

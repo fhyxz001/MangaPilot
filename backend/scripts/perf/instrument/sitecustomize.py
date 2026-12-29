@@ -1,5 +1,5 @@
 """
-MoviePilot Docker 测量进程内使用的最小诊断探针。
+MangaPilot Docker 测量进程内使用的最小诊断探针。
 """
 
 from __future__ import annotations
@@ -109,11 +109,11 @@ def _launch_one_browser(
         retained.append(context)
         page = context.new_page()
         retained.append(page)
-        page.goto("data:text/html,<title>MoviePilot Browser Probe</title>")
+        page.goto("data:text/html,<title>MangaPilot Browser Probe</title>")
         title = page.title()
         result.update(
             {
-                "success": title == "MoviePilot Browser Probe",
+                "success": title == "MangaPilot Browser Probe",
                 "page_title": title,
                 "context_type": type(context).__name__,
             }
@@ -259,9 +259,9 @@ def _probe_tool_catalog(manager=None) -> dict[str, object]:
     通过稳定工具管理入口首次生成目录与 JSON Schema。
     """
     if manager is None:
-        from app.agent.tools.manager import moviepilot_tool_manager
+        from app.agent.tools.manager import mangapilot_tool_manager
 
-        manager = moviepilot_tool_manager
+        manager = mangapilot_tool_manager
     definitions = manager.list_tools()
     catalog = manager.catalog
     serialized_definitions = [

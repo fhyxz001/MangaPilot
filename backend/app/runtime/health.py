@@ -82,8 +82,8 @@ def get_application_health(app: FastAPI) -> ApplicationHealth:
     """
     读取应用级健康状态；为直接构造的测试应用补齐默认状态。
     """
-    health = getattr(app.state, "moviepilot_health", None)
+    health = getattr(app.state, "mangapilot_health", None)
     if health is None:
         health = ApplicationHealth()
-        app.state.moviepilot_health = health
+        app.state.mangapilot_health = health
     return health

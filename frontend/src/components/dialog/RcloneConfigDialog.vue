@@ -32,7 +32,7 @@ const props = defineProps({
 const draft = reactive<RcloneConfig>({
   ...props.conf,
   filepath:
-    props.conf.filepath || `/moviepilot/.config/rclone/${props.storage === 'rclone' ? 'rclone' : props.storage}.conf`,
+    props.conf.filepath || `/mangapilot/.config/rclone/${props.storage === 'rclone' ? 'rclone' : props.storage}.conf`,
   content: props.conf.content || t('dialog.rcloneConfig.defaultContent'),
 })
 
@@ -83,7 +83,7 @@ function resetDraft(): void {
   for (const key of Object.keys(draft)) delete draft[key]
   Object.assign(draft, props.conf, {
     filepath:
-      props.conf.filepath || `/moviepilot/.config/rclone/${props.storage === 'rclone' ? 'rclone' : props.storage}.conf`,
+      props.conf.filepath || `/mangapilot/.config/rclone/${props.storage === 'rclone' ? 'rclone' : props.storage}.conf`,
     content: props.conf.content || t('dialog.rcloneConfig.defaultContent'),
   })
 }

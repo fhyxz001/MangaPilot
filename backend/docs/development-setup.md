@@ -11,7 +11,7 @@
 - **Git** (用于版本控制)
 - **RAR 解压工具**：本地开发如需测试或使用 `.rar` 字幕包解压，请安装 `unar`、`unrar`、`7z` 或 `bsdtar` 之一；Docker 镜像会内置 `unar`。
 
-Rust 加速扩展通过 `moviepilot-rust` PyPI 包安装，主项目本地开发不再需要 Rust toolchain。需要修改或发布 Rust 扩展时，请在 `MoviePilot-Rust` 仓库中构建。
+Rust 加速扩展通过 `moviepilot-rust` PyPI 包安装，主项目本地开发不再需要 Rust toolchain。需要修改或发布 Rust 扩展时，请在 `MangaPilot-Rust` 仓库中构建。
 
 ### 1. 创建锁定环境
 
@@ -34,11 +34,11 @@ uv sync --locked --no-dev --no-install-project
 根目录，路径使用绝对路径，避免 `--directory` 改变相对环境路径的含义：
 
 ```bash
-MOVIEPILOT_WORKSPACE="${MOVIEPILOT_WORKSPACE:?set absolute workspace root}"
-UV_PROJECT_ENVIRONMENT="${MOVIEPILOT_WORKSPACE}/.venv" \
-  uv sync --locked --directory "${MOVIEPILOT_WORKSPACE}/MoviePilot"
-UV_PROJECT_ENVIRONMENT="${MOVIEPILOT_WORKSPACE}/.venv-test" \
-  uv run --directory "${MOVIEPILOT_WORKSPACE}/MoviePilot" --locked --no-sync \
+MANGAPILOT_WORKSPACE="${MANGAPILOT_WORKSPACE:?set absolute workspace root}"
+UV_PROJECT_ENVIRONMENT="${MANGAPILOT_WORKSPACE}/.venv" \
+  uv sync --locked --directory "${MANGAPILOT_WORKSPACE}/MangaPilot"
+UV_PROJECT_ENVIRONMENT="${MANGAPILOT_WORKSPACE}/.venv-test" \
+  uv run --directory "${MANGAPILOT_WORKSPACE}/MangaPilot" --locked --no-sync \
   python -c 'import sys; print(sys.executable)'
 ```
 
@@ -104,7 +104,7 @@ UV_PROJECT_ENVIRONMENT="${MOVIEPILOT_WORKSPACE}/.venv-test" \
   `cancelled` 与 `queue_timeout` 参数主动取消排队中的请求或收紧单次等待上限（取消时抛出 `BrowserQueueCancelledError`）。
 - 原生操作或关闭无响应时，owner 监控线程只回收本次 Playwright 驱动及带有本次唯一标记的后代进程；
   确认进程树退出后才归还名额。点击、提交或脚本在超时前可能已经执行时，工具返回 `execution_outcome=unknown`，应先核验页面再决定是否继续。
-- 队列协调当前宿主进程内的调用。多个独立 MoviePilot 进程或外部程序共用同一个 key 时，
+- 队列协调当前宿主进程内的调用。多个独立 MangaPilot 进程或外部程序共用同一个 key 时，
   各进程队列不能合并计算授权额度，应另行协调浏览器服务和授权容量。
 
 ### 2.1 本地启动脚本
@@ -137,10 +137,10 @@ UV_PROJECT_ENVIRONMENT="${MOVIEPILOT_WORKSPACE}/.venv-test" \
 DEV=false ./scripts/start-local.sh
 ```
 
-脚本会优先使用 `CONFIG_DIR`，其次使用 `MOVIEPILOT_CONFIG_DIR`，再检测 `~/Documents/moviepilot`，最后回退到仓库内的 `config` 目录。需要使用其他配置目录时，可以这样运行：
+脚本会优先使用 `CONFIG_DIR`，其次使用 `MANGAPILOT_CONFIG_DIR`，再检测 `~/Documents/mangapilot`，最后回退到仓库内的 `config` 目录。需要使用其他配置目录时，可以这样运行：
 
 ```bash
-MOVIEPILOT_CONFIG_DIR=/path/to/moviepilot-config ./scripts/start-local.sh
+MANGAPILOT_CONFIG_DIR=/path/to/mangapilot-config ./scripts/start-local.sh
 ```
 
 首次使用前如果脚本没有执行权限，运行：
@@ -229,7 +229,7 @@ environment:
 ```
 
 同步请求读取 `REQUESTS_CA_BUNDLE`，异步请求读取 `SSL_CERT_FILE`，需要同时设置。两者会替换默认信任列表，
-文件应包含公共 CA 和私有 CA。变量在进程启动时生效，只写入 MoviePilot 的 `app.env` 不保证被读取。
+文件应包含公共 CA 和私有 CA。变量在进程启动时生效，只写入 MangaPilot 的 `app.env` 不保证被读取。
 经代理访问且首次握手失败时，TLS 1.2 重试还会加载系统默认信任列表，因此这两个变量不能用来收窄信任范围。
 
 GitHub 设备授权登录使用操作系统的信任库。代理会解密 HTTPS 时，macOS 和 Windows 还需把私有 CA 安装到系统
@@ -253,7 +253,7 @@ GitHub 设备授权登录使用操作系统的信任库。代理会解密 HTTPS 
 - 标记必须唯一、顺序正确，清单不能为空且必须包含 `jxxghp/MoviePilot-Plugins`；不满足时直接终止构建。
 - 生成脚本只替换 `ConfigModel` 中的 `PLUGIN_MARKET` 默认值，不写入运行时环境变量，因此用户仍可通过系统环境变量或 `/config/app.env` 覆盖。
 - 正式版工作流会创建仅由 Release Tag 引用的本地快照提交，Docker 镜像和 Tag 源码归档均来自该快照；Actions 不会将生成结果回写到 `v3` 分支。
-- Release Tag 快照提交信息和镜像标签会记录本次使用的 MoviePilot Wiki Commit，便于追溯清单来源。
+- Release Tag 快照提交信息和镜像标签会记录本次使用的 MangaPilot Wiki Commit，便于追溯清单来源。
 
 本地验证生成结果时，先激活项目虚拟环境，再执行：
 
@@ -270,10 +270,10 @@ python -m scripts.generate_plugin_market_default \
 
 ```bash
 uv export --quiet --locked --no-dev --no-emit-project \
-  --output-file /tmp/moviepilot-audit-requirements.txt
+  --output-file /tmp/mangapilot-audit-requirements.txt
 uvx --from pip-audit pip-audit \
   --require-hashes --disable-pip --strict --progress-spinner off \
-  --requirement /tmp/moviepilot-audit-requirements.txt
+  --requirement /tmp/mangapilot-audit-requirements.txt
 ```
 
 导出文件由 `uv.lock` 生成且保留哈希，不作为项目依赖清单提交。
@@ -350,7 +350,7 @@ Mypy 完整 ratchet 固定按 Linux/Python 3.14 分析。Coverage job 在 `v3` P
 原来的 `--v2` 行数检查已退役。阈值以内允许正常开发；存量超限函数不能新增或继续增长。
 
 ```bash
-uv run --locked --no-sync python scripts/architecture/complexity.py --report /tmp/moviepilot-complexity-report.json
+uv run --locked --no-sync python scripts/architecture/complexity.py --report /tmp/mangapilot-complexity-report.json
 # 仅在消除全部回退、确认真实下降后固化低水位
 uv run --locked --no-sync python scripts/architecture/complexity.py --write
 uv run --locked --no-sync python scripts/architecture/complexity.py
@@ -397,7 +397,7 @@ Python 3.14 还会在平台支持时输出 C 栈；关闭 GIL 时只转储当前
 这项诊断用于收集崩溃现场，不会阻止崩溃或代替根因修复。
 
 仍使用旧启动脚本的镜像可在容器环境中设置 `PYTHONFAULTHANDLER=1`，重建容器后生效；
-只在 MoviePilot 的 `app.env` 中设置会晚于解释器初始化，不会自动启用该功能。
+只在 MangaPilot 的 `app.env` 中设置会晚于解释器初始化，不会自动启用该功能。
 出现异常后，保留容器日志中从 `Fatal Python error` 开始的线程栈、扩展模块列表及前后日志，
 一并记录镜像 digest、revision、Python 和 `moviepilot-rust` 版本。
 标准 GIL 镜像可单独设置 `RUST_ACCEL=false` 对比观察；这只关闭 Rust 业务快路径，
@@ -412,7 +412,7 @@ Python 3.14 还会在平台支持时输出 C 栈；关闭 GIL 时只转储当前
 
 ### Agent 历史消息索引验证
 
-独立消息库位于 Agent 运行目录，不参与主库 Alembic。使用临时运行目录运行 `tests/agent/memory/test_agent_recall_persistence.py`，不得用真实用户的 `state.db` 做索引破坏或重建测试。CJK tokenizer 保留 Hermes 原版源码及许可证于 `native/fts5_cjk/`；Docker 构建与 CLI 依赖安装使用该目录的 `install.py`，按本机架构编译并用目标解释器实际验证两字中文查询，安装到 `<sys.prefix>/lib/moviepilot/libfts5_cjk.so`。旧配置目录内的手工扩展作为加载回退；编译器要求和补装/检查命令见该目录 README。测试有本地 C 编译器时在临时目录构建，无编译器时只跳过原生扩展用例，不能宣称该分词路径已验证。常规 FTS5 与 trigram、短中文回退无需该扩展，扩展缺失或失效时索引状态会明确降级。独立 schema 版本不等于产品版本；后续新增主库升级脚本从 3.1.0 命名。
+独立消息库位于 Agent 运行目录，不参与主库 Alembic。使用临时运行目录运行 `tests/agent/memory/test_agent_recall_persistence.py`，不得用真实用户的 `state.db` 做索引破坏或重建测试。CJK tokenizer 保留 Hermes 原版源码及许可证于 `native/fts5_cjk/`；Docker 构建与 CLI 依赖安装使用该目录的 `install.py`，按本机架构编译并用目标解释器实际验证两字中文查询，安装到 `<sys.prefix>/lib/mangapilot/libfts5_cjk.so`。旧配置目录内的手工扩展作为加载回退；编译器要求和补装/检查命令见该目录 README。测试有本地 C 编译器时在临时目录构建，无编译器时只跳过原生扩展用例，不能宣称该分词路径已验证。常规 FTS5 与 trigram、短中文回退无需该扩展，扩展缺失或失效时索引状态会明确降级。独立 schema 版本不等于产品版本；后续新增主库升级脚本从 3.1.0 命名。
 
 ### Agent 学习验证
 

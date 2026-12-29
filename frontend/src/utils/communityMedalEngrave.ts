@@ -5,7 +5,7 @@ import { ENGRAVING_FONT, type MedalEngraving } from '@/utils/communityMedals'
  * 背面刻字：精绘的刻字层与倾斜卡片的背面图共用同一版式。不依赖 three。
  *
  * 背面是抛光金属背板上的一块下沉铭牌。刻字按“勋章名、等级与称号、授予对象、时间”自上而下排，
- * 铭牌底部是一枚开放六边形加 MoviePilot 的制造者印记。所有行一种字体，行高约 1.4，任何一行在手机上都不小于最小字号。
+ * 铭牌底部是一枚开放六边形加 MangaPilot 的制造者印记。所有行一种字体，行高约 1.4，任何一行在手机上都不小于最小字号。
  * 字读起来是同色金属上刻出来的：凹槽是铭牌金属深一档的同色，上沿一道内阴影，下沿一线略亮的边。
  */
 
@@ -109,7 +109,7 @@ function plateColor(ctx: CanvasRenderingContext2D, size: number, dial: MedalDial
   return [168, 164, 156]
 }
 
-/** 制造者印记的开放六边形：右上角断开，里面一枚播放三角，取自 MoviePilot Logo。 */
+/** 制造者印记的开放六边形：右上角断开，里面一枚播放三角，取自 MangaPilot Logo。 */
 function drawMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
   ctx.beginPath()
   for (let i = 0; i <= 5; i++) {
@@ -167,7 +167,7 @@ export function layoutPlate(
       size: width * 0.075,
       spacing: 0.02,
     })),
-    { role: 'mark', text: 'MoviePilot', family: ENGRAVING_FONT, weight: 600, size: width * 0.062, spacing: 0.12 },
+    { role: 'mark', text: 'MangaPilot', family: ENGRAVING_FONT, weight: 600, size: width * 0.062, spacing: 0.12 },
   ]
   const dropped: string[] = []
   const attempt = (rows: PlateRow[]) => {
@@ -255,7 +255,7 @@ export function carvePlate(
     const middle = y + heights[index] / 2
     setFont(row, fontSize)
     if (row.role === 'mark') {
-      // 制造者印记独占一行：开放六边形加 MoviePilot，整组居中。
+      // 制造者印记独占一行：开放六边形加 MangaPilot，整组居中。
       const textWidth = Math.min(ctx.measureText(row.text).width, maxWidth - fontSize * 1.4)
       const glyph = fontSize * 0.5
       const left = cx - (textWidth + fontSize * 1.4) / 2

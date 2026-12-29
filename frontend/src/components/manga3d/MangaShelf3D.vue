@@ -4,9 +4,18 @@ import {
   drawRealImageOnFrontCover,
   generateBackCoverCanvas,
   generateFrontCoverCanvas,
-  generatePaperEdgeCanvas,
   generateSpineCanvas,
 } from './coverArt'
+import {
+  createBackWallTextures,
+  createContactAoTexture,
+  createCoverSurfaceTextures,
+  createEdgeFadeShader,
+  createHeadbandTexture,
+  createPageBlockTextures,
+  createWoodShelfTextures,
+  type WoodTextureSet,
+} from './shelfTextures'
 import type { ShelfBookData, ShelfLayoutMode, StageMood, WavePreset } from './types'
 
 const props = withDefaults(
@@ -19,7 +28,7 @@ const props = withDefaults(
   }>(),
   {
     layoutMode: 'gallery',
-    stageMood: 'obsidian',
+    stageMood: 'alabaster',
     wavePreset: 'dramatic',
     paused: false,
   },
@@ -31,27 +40,93 @@ const emit = defineEmits<{
   (e: 'accent-change', accent: string): void
 }>()
 
-// 3D 单行本物理尺寸（经典日本漫画 B6 比例 + 饱满厚度）
-const BOOK_W = 1.62
-const BOOK_H = 2.34
-const BOOK_D = 0.25
-const COVER_T = 0.02
-const PAGE_INSET = 0.032
-const FLOOR_Y = -BOOK_H / 2 - 0.16
+// 物理尺寸常量（以书架上表面 Y = 0 为基准）
+const SHELF_TOP_Y = 0
+const SHELF_THICK = 0.28
+const SHELF_DEPTH = 3.2
+const SHELF_FRONT_Z = 1.62
+const SHELF_BACK_Z = -1.58
+const UPPER_VALANCE_Y = 3.92
+const WALL_Z = SHELF_BACK_Z
+const ARC_RADIUS = 17.5
+const ARC_CENTER_Z = ARC_RADIUS - 0.15
+
+const COVER_T = 0.024
+const OVERHANG = 0.036
 
 const WAVE_MULTIPLIERS: Record<WavePreset, number> = {
-  gentle: 0.65,
+  gentle: 0.72,
   dramatic: 1.0,
-  surge: 1.32,
+  surge: 1.28,
 }
 
 const containerRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const webglSupported = ref(true)
 const fallbackHovered = ref<number | null>(null)
-const activeAccent = ref<string>(props.books[0]?.accent || '#8d51f9')
-const focusedIndex = ref<number | null>(null)
-const canScrollRow = ref(false)
+const activeAccent = ref<string>(props.books[0]?.accent || '#f59e0b')
+
+function hashString(str: string): number {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function unitRand(seed: number): number {
+  let a = seed >>> 0
+  a = (a + 0x6d2b79f5) | 0
+  let t = Math.imul(a ^ (a >>> 15), 1 | a)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+function wrapModulo(val: number, period: number): number {
+  if (period <= 0) return 0
+  return ((val % period) + period) % period
+}
+
+function wrapSigned(raw: number, totalLen: number): number {
+  const half = totalLen / 2
+  return wrapModulo(raw + half, totalLen) - half
+}
+
+function shortestRingDelta(a: number, b: number, n: number): number {
+  let d = a - b
+  const half = n / 2
+  if (d > half) d -= n
+  else if (d < -half) d += n
+  return d
+}
+
+interface BookTemplate {
+  book: ShelfBookData
+  bookIndex: number
+  w: number
+  h: number
+  d: number
+  zJitter: number
+  leanZ: number
+  accentColor: THREE.Color
+  frontCanvas: HTMLCanvasElement
+  frontTex: THREE.CanvasTexture
+  spineTex: THREE.CanvasTexture
+  backTex: THREE.CanvasTexture
+  frontFaceMat: THREE.MeshPhysicalMaterial
+  backFaceMat: THREE.MeshStandardMaterial
+  spineMat: THREE.MeshPhysicalMaterial
+  edgeMat: THREE.MeshStandardMaterial
+  // Shared per-template geometries
+  frontBoardGeom: THREE.BoxGeometry
+  backBoardGeom: THREE.BoxGeometry
+  spineGeom: THREE.CylinderGeometry
+  pageGeom: THREE.BoxGeometry
+  headbandGeom: THREE.BoxGeometry
+  hitGeom: THREE.BoxGeometry
+  aoGeom: THREE.PlaneGeometry
+}
 
 interface SpringState {
   x: number
@@ -68,50 +143,68 @@ interface SpringState {
   vrz: number
   s: number
   vs: number
-  glow: number
-  vglow: number
 }
 
-interface BookRig {
-  book: ShelfBookData
-  index: number
+interface BookInstance {
+  slotIndex: number
+  template: BookTemplate
+  trackBase: number
   group: THREE.Group
+  aoMesh: THREE.Mesh
+  aoMat: THREE.MeshBasicMaterial
   hitMesh: THREE.Mesh
-  glowMat: THREE.ShaderMaterial
-  shadowMesh: THREE.Mesh
-  shadowMat: THREE.MeshBasicMaterial
-  reflMesh: THREE.Mesh
-  reflMat: THREE.ShaderMaterial
-  frontTex: THREE.CanvasTexture
-  spineTex: THREE.CanvasTexture
-  backTex: THREE.CanvasTexture
-  accentColor: THREE.Color
+  lastWrapped: number | null
   spring: SpringState
-  disposables: Array<{ dispose: () => void }>
 }
 
-// Non-reactive Three.js handles
+// Non-reactive Three.js state
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
 let envRT: THREE.WebGLRenderTarget | null = null
 let shelfGroup: THREE.Group | null = null
 let hitGroup: THREE.Group | null = null
-let backdropMat: THREE.ShaderMaterial | null = null
-let floorMat: THREE.ShaderMaterial | null = null
-let railMat: THREE.MeshBasicMaterial | null = null
-let keyLight: THREE.SpotLight | null = null
-let accentLight: THREE.PointLight | null = null
-let rimLight: THREE.DirectionalLight | null = null
-let ambientLight: THREE.AmbientLight | null = null
-let particlePoints: THREE.Points | null = null
-let particleMat: THREE.ShaderMaterial | null = null
-let pageEdgeTopTex: THREE.CanvasTexture | null = null
-let pageEdgeSideTex: THREE.CanvasTexture | null = null
-let shadowTex: THREE.CanvasTexture | null = null
+let architectureGroup: THREE.Group | null = null
 
-let bookRigs: BookRig[] = []
-let sharedGeometries: THREE.BufferGeometry[] = []
+let straightArchGroup: THREE.Group | null = null
+let curvedArchGroup: THREE.Group | null = null
+let woodTexSet: WoodTextureSet | null = null
+let wallTexSet: WoodTextureSet | null = null
+let curvedWoodTextures: THREE.Texture[] = []
+let coverSurfaceTex: ReturnType<typeof createCoverSurfaceTextures> | null = null
+let pageTopTexSet: ReturnType<typeof createPageBlockTextures> | null = null
+let pageSideTexSet: ReturnType<typeof createPageBlockTextures> | null = null
+let headbandTex: THREE.CanvasTexture | null = null
+let contactAoTex: THREE.CanvasTexture | null = null
+let edgeFadeMat: THREE.ShaderMaterial | null = null
+
+let shelfWoodMat: THREE.MeshStandardMaterial | null = null
+let shelfTrimMat: THREE.MeshStandardMaterial | null = null
+let backWallMat: THREE.MeshStandardMaterial | null = null
+let underShadowMat: THREE.MeshBasicMaterial | null = null
+let shelfPageTopMat: THREE.MeshStandardMaterial | null = null
+let shelfPageSideMat: THREE.MeshStandardMaterial | null = null
+let headbandMat: THREE.MeshStandardMaterial | null = null
+let hitMat: THREE.MeshBasicMaterial | null = null
+let edgeFadeMesh: THREE.Mesh | null = null
+
+let ambientHemi: THREE.HemisphereLight | null = null
+let keyDirLight: THREE.DirectionalLight | null = null
+let rimDirLight: THREE.DirectionalLight | null = null
+let hoverSpotLight: THREE.PointLight | null = null
+
+let templates: BookTemplate[] = []
+let instances: BookInstance[] = []
+let archGeometries: THREE.BufferGeometry[] = []
+let archMaterials: THREE.Material[] = []
+let sharedBookGeometries: THREE.BufferGeometry[] = []
+
+let ringTotalLen = 32
+let shelfPlankWidth = 48
+let wallPanelWidth = 56
+let woodRepeatX = 8
+let wallRepeatX = 9
+
 let resizeObserver: ResizeObserver | null = null
 let rafId: number | null = null
 let lastFrameTime = 0
@@ -123,115 +216,93 @@ let isTabHidden = false
 const raycaster = new THREE.Raycaster()
 const pointerNdc = new THREE.Vector2(99, 99)
 let pointerInStage = false
-let pointerParallaxX = 0
-let pointerParallaxY = 0
-let localTiltX = 0
-let localTiltY = 0
 
-let hoveredIndex: number | null = null
-let targetScrollX = 0
-let currentScrollX = 0
+let hoveredSlot: number | null = null
+let activeSlotForKb = 0
+
+// Endless horizontal scrolling state (unbounded world units)
+let scrollDist = 0
 let scrollVelocity = 0
 let isDragging = false
+let activePointerId: number | null = null
 let dragStartX = 0
 let dragStartScroll = 0
 let dragMoved = false
-
-const curBackdropAccent = new THREE.Color('#8d51f9')
-const targetBackdropAccent = new THREE.Color('#8d51f9')
-const curSpotX = { value: 0 }
-const targetSpotX = { value: 0 }
-const curSpotStrength = { value: 0.4 }
-const targetSpotStrength = { value: 0.4 }
-const curMoodMix = { value: props.stageMood === 'alabaster' ? 1 : 0 }
-const targetMoodMix = { value: props.stageMood === 'alabaster' ? 1 : 0 }
+let dragSamples: Array<{ x: number; t: number }> = []
+let lastWorldPerPx = 0.012
+let targetHoverLightX = 0
+let currentHoverLightX = 0
+let currentHoverLightIntensity = 0
 
 const prefersReducedMotion =
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-function getLayoutMetrics(count: number, mode: ShelfLayoutMode) {
-  if (mode === 'spine') {
-    const spacing = 0.36
-    const totalW = Math.max(0, (count - 1) * spacing)
-    return { spacing, totalW, restingRotY: Math.PI / 2, visibleSpan: Math.min(totalW + 3.4, 8.2) }
-  }
-  if (mode === 'arc') {
-    const spacing = 1.28
-    const totalW = Math.max(0, (count - 1) * spacing)
-    return { spacing, totalW, restingRotY: 0, visibleSpan: Math.min(totalW + 2.8, 18.2) }
-  }
-  // gallery: clean diagonal isometric manga stack matching reference aesthetic
-  const spacing = count <= 9 ? 0.92 : count <= 13 ? 0.72 : 0.62
-  const totalW = Math.max(0, (count - 1) * spacing)
-  return { spacing, totalW, restingRotY: 0.36, visibleSpan: Math.min(totalW + 3.8, 13.8) }
+function getRestingRotY(mode: ShelfLayoutMode): number {
+  if (mode === 'spine') return Math.PI / 2
+  if (mode === 'arc') return 0.44
+  return 0.5
 }
 
-function getBaseSlot(index: number, count: number, mode: ShelfLayoutMode) {
-  const m = getLayoutMetrics(count, mode)
-  const half = m.totalW / 2
-  const rawX = index * m.spacing - half
-  if (mode === 'arc') {
-    const radius = Math.max(15.0, count * 1.25)
-    const angle = rawX / radius
-    return {
-      x: Math.sin(angle) * radius,
-      y: 0,
-      z: (Math.cos(angle) - 1) * radius * 0.42 + 0.65,
-      rotY: -angle * 0.56,
-      spacing: m.spacing,
-    }
+function getCameraConfig(mode: ShelfLayoutMode) {
+  if (mode === 'spine') {
+    return { y: 1.48, z: 10.6, lookY: 1.18, fov: 33 }
   }
-  if (mode === 'gallery') {
-    // Diagonal isometric staircase: back-left slightly higher -> front-right slightly lower
-    const centered = index - (count - 1) / 2
+  if (mode === 'arc') {
+    return { y: 1.72, z: 12.2, lookY: 1.16, fov: 36 }
+  }
+  return { y: 1.66, z: 11.4, lookY: 1.15, fov: 34 }
+}
+
+function getWorldPerPixel(): number {
+  if (!camera || !containerRef.value) return lastWorldPerPx
+  const rect = containerRef.value.getBoundingClientRect()
+  const w = Math.max(rect.width, 1)
+  const fovRad = (camera.fov * Math.PI) / 180
+  const visibleH = 2 * camera.position.z * Math.tan(fovRad / 2)
+  const visibleW = visibleH * camera.aspect
+  lastWorldPerPx = visibleW / w
+  return lastWorldPerPx
+}
+
+function computeVisibleWorldSpan(): number {
+  if (!camera || !containerRef.value) return 18
+  const cfg = getCameraConfig(props.layoutMode)
+  const w = Math.max(containerRef.value.clientWidth, 1)
+  const h = Math.max(containerRef.value.clientHeight, 1)
+  const aspect = Math.max(w / h, 0.75)
+  const fovRad = (cfg.fov * Math.PI) / 180
+  return 2 * cfg.z * Math.tan(fovRad / 2) * aspect
+}
+
+function getSlotPlacement(wrappedX: number, tpl: BookTemplate, mode: ShelfLayoutMode) {
+  if (mode === 'arc') {
+    // Wrap along sweeping concave gallery shelf facing the viewer
+    const angle = wrappedX / ARC_RADIUS
+    const x = Math.sin(angle) * ARC_RADIUS
+    const z = ARC_CENTER_Z - Math.cos(angle) * ARC_RADIUS
+    const rotY = getRestingRotY('arc') - angle * 0.92
     return {
-      x: centered * m.spacing,
-      y: -centered * 0.22 - 0.15,
-      z: centered * 0.46,
-      rotY: m.restingRotY,
-      spacing: m.spacing,
+      x,
+      y: SHELF_TOP_Y,
+      z: z + tpl.zJitter * 0.7,
+      rotY,
+      rotZ: tpl.leanZ,
     }
   }
   return {
-    x: rawX,
-    y: 0,
-    z: 0,
-    rotY: m.restingRotY,
-    spacing: m.spacing,
+    x: wrappedX,
+    y: SHELF_TOP_Y,
+    z: tpl.zJitter - 0.14,
+    rotY: getRestingRotY(mode),
+    rotZ: tpl.leanZ,
   }
-}
-
-function getMaxScrollX() {
-  const count = bookRigs.length
-  if (count <= 1) return 0
-  const m = getLayoutMetrics(count, props.layoutMode)
-  if (props.layoutMode === 'gallery' && count <= 13) return 0
-  if (props.layoutMode === 'spine' && count <= 22) return 0
-  if (props.layoutMode === 'arc' && count <= 13) return 0
-  return Math.max(0, m.totalW / 2 - m.visibleSpan / 2 + 1.4)
-}
-
-function createShadowTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = 256
-  c.height = 256
-  const ctx = c.getContext('2d')!
-  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124)
-  g.addColorStop(0, 'rgba(0,0,0,0.75)')
-  g.addColorStop(0.42, 'rgba(0,0,0,0.34)')
-  g.addColorStop(0.75, 'rgba(0,0,0,0.08)')
-  g.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, 256, 256)
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
 }
 
 function buildStudioEnvironment(webgl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(webgl)
   const envScene = new THREE.Scene()
-  envScene.background = new THREE.Color('#0c0e14')
+  const isLight = props.stageMood === 'alabaster'
+  envScene.background = new THREE.Color(isLight ? '#e8e2d7' : '#181412')
 
   const makePanel = (
     w: number,
@@ -251,14 +322,14 @@ function buildStudioEnvironment(webgl: THREE.WebGLRenderer): THREE.WebGLRenderTa
     envScene.add(mesh)
   }
 
-  // Overhead warm-white softbox strip
-  makePanel(18, 4, '#fff8eb', 2.4, [0, 7, 3], [Math.PI / 2.6, 0, 0])
-  // Cool cyan left kicker
-  makePanel(6, 10, '#a5f3fc', 1.6, [-9, 2, 4], [0, Math.PI / 2.5, 0])
-  // Soft violet right kicker
-  makePanel(6, 10, '#ddd6fe', 1.5, [9, 2, 4], [0, -Math.PI / 2.5, 0])
-  // Low front sheen bar
-  makePanel(16, 2, '#f1f5f9', 0.9, [0, -2, 8], [0, Math.PI, 0])
+  // Overhead warm museum gallery track softbox
+  makePanel(22, 3.2, '#fff6e8', isLight ? 1.8 : 2.3, [0, 7.5, 4.5], [Math.PI / 2.4, 0, 0])
+  // Subtle cool skylight side fill
+  makePanel(8, 12, '#dce8f8', isLight ? 1.05 : 1.15, [-10, 2.5, 4], [0, Math.PI / 2.6, 0])
+  // Warm golden right kicker
+  makePanel(8, 12, '#ffe8c2', isLight ? 0.95 : 1.25, [10, 2.5, 4], [0, -Math.PI / 2.6, 0])
+  // Gentle front matte card bounce
+  makePanel(18, 2.8, isLight ? '#f4efe6' : '#3a322c', isLight ? 0.75 : 0.65, [0, -1, 10], [0, Math.PI, 0])
 
   const rt = pmrem.fromScene(envScene, 0.04)
   envScene.traverse(obj => {
@@ -271,109 +342,88 @@ function buildStudioEnvironment(webgl: THREE.WebGLRenderer): THREE.WebGLRenderTa
   return rt
 }
 
-function buildCurvedSpineGeometry(width: number, height: number): THREE.BufferGeometry {
-  const geom = new THREE.PlaneGeometry(width, height, 10, 1)
-  const pos = geom.attributes.position
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i)
-    const u = (x + width / 2) / width
-    const bulge = Math.sin(u * Math.PI) * 0.042
-    pos.setZ(i, bulge)
+function disposeArchitecture() {
+  if (straightArchGroup) {
+    architectureGroup?.remove(straightArchGroup)
+    straightArchGroup = null
   }
-  geom.computeVertexNormals()
-  return geom
+  if (curvedArchGroup) {
+    architectureGroup?.remove(curvedArchGroup)
+    curvedArchGroup = null
+  }
+  if (edgeFadeMesh) {
+    scene?.remove(edgeFadeMesh)
+    edgeFadeMesh = null
+  }
+  for (const g of archGeometries) g.dispose()
+  archGeometries = []
+  for (const m of archMaterials) m.dispose()
+  archMaterials = []
+  woodTexSet?.dispose()
+  woodTexSet = null
+  wallTexSet?.dispose()
+  wallTexSet = null
+  for (const t of curvedWoodTextures) t.dispose()
+  curvedWoodTextures = []
+  edgeFadeMat?.dispose()
+  edgeFadeMat = null
+  shelfWoodMat = null
+  shelfTrimMat = null
+  backWallMat = null
+  underShadowMat = null
 }
 
-function createBackdropMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uAccent: { value: new THREE.Color('#8d51f9') },
-      uSpotX: { value: 0.5 },
-      uSpotStrength: { value: 0.42 },
-      uMood: { value: props.stageMood === 'alabaster' ? 1 : 0 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uAccent;
-      uniform float uSpotX;
-      uniform float uSpotStrength;
-      uniform float uMood;
-      varying vec2 vUv;
+function buildArchitecture() {
+  if (!scene || !architectureGroup || !renderer) return
+  disposeArchitecture()
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
+  const isLight = props.stageMood === 'alabaster'
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1)
 
-      void main() {
-        // Ultra-clean flat studio backdrop (warm cream #f6f4ee vs deep matte slate #11131a)
-        vec3 darkBase = mix(vec3(0.062, 0.068, 0.095), vec3(0.048, 0.052, 0.075), vUv.y);
-        vec3 lightBase = mix(vec3(0.953, 0.945, 0.918), vec3(0.972, 0.965, 0.945), vUv.y);
-        vec3 col = mix(darkBase, lightBase, uMood);
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-    depthWrite: false,
+  woodTexSet = createWoodShelfTextures(props.stageMood, maxAniso)
+  wallTexSet = createBackWallTextures(props.stageMood, maxAniso)
+
+  woodRepeatX = 9
+  wallRepeatX = 10
+  shelfPlankWidth = 54
+  wallPanelWidth = 60
+
+  woodTexSet.map.repeat.set(woodRepeatX, 1)
+  woodTexSet.bumpMap.repeat.set(woodRepeatX, 1)
+  woodTexSet.roughnessMap.repeat.set(woodRepeatX, 1)
+
+  wallTexSet.map.repeat.set(wallRepeatX, 1)
+  wallTexSet.bumpMap.repeat.set(wallRepeatX, 1)
+  wallTexSet.roughnessMap.repeat.set(wallRepeatX, 1)
+
+  shelfWoodMat = new THREE.MeshStandardMaterial({
+    map: woodTexSet.map,
+    bumpMap: woodTexSet.bumpMap,
+    bumpScale: isLight ? 0.012 : 0.018,
+    roughnessMap: woodTexSet.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: isLight ? 0.65 : 0.95,
   })
-}
-
-function createFloorMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uAccent: { value: new THREE.Color('#8d51f9') },
-      uSpotX: { value: 0.0 },
-      uSpotStrength: { value: 0.4 },
-      uMood: { value: props.stageMood === 'alabaster' ? 1 : 0 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vWorldPos;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uAccent;
-      uniform float uSpotX;
-      uniform float uSpotStrength;
-      uniform float uMood;
-      varying vec3 vWorldPos;
-      varying vec2 vUv;
-
-      void main() {
-        // Minimal clean gallery floor without busy grid or bright colored pools
-        float distFade = exp(-dot(vWorldPos.xz * vec2(0.068, 0.12), vWorldPos.xz * vec2(0.068, 0.12)));
-        float spotDist = length((vWorldPos.xz - vec2(uSpotX, 0.4)) * vec2(0.24, 0.36));
-        float pool = exp(-spotDist * spotDist * 1.45) * (0.04 + uSpotStrength * 0.07);
-
-        vec3 darkCol = vec3(0.042, 0.045, 0.066) + uAccent * pool * 0.08;
-        vec3 lightCol = vec3(0.89, 0.90, 0.93) + vec3(pool * 0.04);
-        vec3 col = mix(darkCol, lightCol, uMood);
-
-        float alpha = clamp(distFade * mix(0.58, 0.46, uMood), 0.0, 0.65);
-        gl_FragColor = vec4(col, alpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
+  shelfTrimMat = new THREE.MeshStandardMaterial({
+    color: isLight ? '#c8a96e' : '#b89152',
+    metalness: 0.86,
+    roughness: 0.28,
+    envMapIntensity: 1.15,
   })
-}
-
-function createGlowMaterial(accent: THREE.Color): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  backWallMat = new THREE.MeshStandardMaterial({
+    map: wallTexSet.map,
+    bumpMap: wallTexSet.bumpMap,
+    bumpScale: isLight ? 0.022 : 0.032,
+    roughnessMap: wallTexSet.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+    envMapIntensity: isLight ? 0.38 : 0.45,
+  })
+  const underWallWashMat = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: accent.clone() },
-      uIntensity: { value: 0 },
+      uColor: { value: new THREE.Color(isLight ? '#8a7459' : '#020203') },
+      uStrength: { value: isLight ? 0.24 : 0.65 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -384,29 +434,20 @@ function createGlowMaterial(accent: THREE.Color): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
-      uniform float uIntensity;
+      uniform float uStrength;
       varying vec2 vUv;
       void main() {
-        vec2 c = (vUv - 0.5) * 2.0;
-        // Soft rounded rectangle aura hugging the floating book
-        vec2 q = abs(c) - vec2(0.42, 0.50);
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-        float aura = exp(-max(d, 0.0) * 4.4) * smoothstep(1.0, 0.35, max(abs(c.x), abs(c.y)));
-        float alpha = aura * uIntensity * 0.14;
-        gl_FragColor = vec4(uColor, alpha);
+        float fade = pow(vUv.y, 1.85);
+        gl_FragColor = vec4(uColor, fade * uStrength);
       }
     `,
     transparent: true,
-    blending: THREE.AdditiveBlending,
     depthWrite: false,
   })
-}
-
-function createReflectionMaterial(texture: THREE.Texture): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const coveWashMat = new THREE.ShaderMaterial({
     uniforms: {
-      uMap: { value: texture },
-      uOpacity: { value: 0.28 },
+      uColor: { value: new THREE.Color(isLight ? '#fff6e2' : '#ffdca8') },
+      uStrength: { value: isLight ? 0.085 : 0.28 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -416,148 +457,333 @@ function createReflectionMaterial(texture: THREE.Texture): THREE.ShaderMaterial 
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
-      uniform float uOpacity;
+      uniform vec3 uColor;
+      uniform float uStrength;
       varying vec2 vUv;
       void main() {
-        // Flip Y for mirror reflection directly under the book
-        vec2 sampleUv = vec2(vUv.x, 1.0 - vUv.y);
-        vec4 tex = texture2D(uMap, sampleUv);
-        float fade = pow(smoothstep(0.08, 1.0, vUv.y), 2.3);
-        gl_FragColor = vec4(tex.rgb * 0.92, fade * uOpacity);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-  })
-}
-
-function buildParticles() {
-  const count = 130
-  const positions = new Float32Array(count * 3)
-  const sizes = new Float32Array(count)
-  const phases = new Float32Array(count)
-
-  for (let i = 0; i < count; i += 1) {
-    positions[i * 3] = (Math.random() - 0.5) * 20
-    positions[i * 3 + 1] = FLOOR_Y + Math.random() * 6.5
-    positions[i * 3 + 2] = (Math.random() - 0.5) * 8 + 0.5
-    sizes[i] = 12 + Math.random() * 24
-    phases[i] = Math.random() * Math.PI * 2
-  }
-
-  const geom = new THREE.BufferGeometry()
-  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  geom.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
-  geom.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
-
-  particleMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uAccent: { value: new THREE.Color('#8d51f9') },
-      uSpotX: { value: 0 },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-      uMood: { value: props.stageMood === 'alabaster' ? 1 : 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aSize;
-      attribute float aPhase;
-      uniform float uTime;
-      uniform float uSpotX;
-      uniform float uPixelRatio;
-      varying float vAlpha;
-      varying float vNear;
-      void main() {
-        vec3 p = position;
-        p.y += sin(uTime * 0.35 + aPhase) * 0.25 + mod(uTime * 0.08 + aPhase, 6.2) * 0.08 - 0.24;
-        p.x += cos(uTime * 0.22 + aPhase * 1.4) * 0.18;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = aSize * uPixelRatio / max(-mv.z * 0.45, 1.0);
-        vNear = exp(-pow((p.x - uSpotX) * 0.32, 2.0));
-        vAlpha = 0.18 + 0.28 * sin(uTime * 1.2 + aPhase) * 0.5 + 0.22 + vNear * 0.36;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uAccent;
-      uniform float uMood;
-      varying float vAlpha;
-      varying float vNear;
-      void main() {
-        vec2 c = gl_PointCoord - 0.5;
-        float d = length(c) * 2.0;
-        if (d > 1.0) discard;
-        float soft = pow(1.0 - d, 2.2);
-        vec3 col = mix(vec3(0.95, 0.92, 0.86), uAccent, 0.42 + vNear * 0.45);
-        float alpha = soft * vAlpha * mix(0.68, 0.28, uMood);
-        gl_FragColor = vec4(col, alpha);
+        float wash = pow(vUv.y, 2.6);
+        gl_FragColor = vec4(uColor, wash * uStrength);
       }
     `,
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   })
+  const curvedWoodMap = woodTexSet.map.clone()
+  curvedWoodMap.repeat.set(1, 1)
+  curvedWoodMap.needsUpdate = true
+  const curvedWoodBump = woodTexSet.bumpMap.clone()
+  curvedWoodBump.repeat.set(1, 1)
+  curvedWoodBump.needsUpdate = true
+  const curvedWoodRough = woodTexSet.roughnessMap.clone()
+  curvedWoodRough.repeat.set(1, 1)
+  curvedWoodRough.needsUpdate = true
+  curvedWoodTextures.push(curvedWoodMap, curvedWoodBump, curvedWoodRough)
+  const curvedShelfWoodMat = new THREE.MeshStandardMaterial({
+    map: curvedWoodMap,
+    bumpMap: curvedWoodBump,
+    bumpScale: isLight ? 0.01 : 0.015,
+    roughnessMap: curvedWoodRough,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: isLight ? 0.65 : 0.95,
+  })
+  archMaterials.push(
+    shelfWoodMat,
+    shelfTrimMat,
+    backWallMat,
+    underWallWashMat,
+    coveWashMat,
+    curvedShelfWoodMat,
+  )
 
-  particlePoints = new THREE.Points(geom, particleMat)
-  sharedGeometries.push(geom)
-  scene?.add(particlePoints)
-}
+  // === STRAIGHT ENDLESS BOOKSHELF BAY (gallery & spine modes) ===
+  straightArchGroup = new THREE.Group()
 
-function disposeBookRigs() {
-  for (const rig of bookRigs) {
-    shelfGroup?.remove(rig.group)
-    shelfGroup?.remove(rig.shadowMesh)
-    shelfGroup?.remove(rig.reflMesh)
-    hitGroup?.remove(rig.hitMesh)
-    rig.frontTex.dispose()
-    rig.spineTex.dispose()
-    rig.backTex.dispose()
-    rig.glowMat.dispose()
-    rig.shadowMat.dispose()
-    rig.reflMat.dispose()
-    for (const d of rig.disposables) d.dispose()
+  // Main solid wood shelf plank
+  const plankGeom = new THREE.BoxGeometry(shelfPlankWidth, SHELF_THICK, SHELF_DEPTH)
+  const plankMesh = new THREE.Mesh(plankGeom, shelfWoodMat)
+  plankMesh.position.set(0, SHELF_TOP_Y - SHELF_THICK / 2, (SHELF_FRONT_Z + SHELF_BACK_Z) / 2)
+  plankMesh.receiveShadow = true
+  plankMesh.castShadow = true
+  straightArchGroup.add(plankMesh)
+
+  // Thin chamfered top nose edge strip (catches overhead gallery key highlight)
+  const trimGeom = new THREE.BoxGeometry(shelfPlankWidth, 0.036, 0.032)
+  const trimMesh = new THREE.Mesh(trimGeom, shelfTrimMat)
+  trimMesh.position.set(0, SHELF_TOP_Y - 0.075, SHELF_FRONT_Z + 0.012)
+  straightArchGroup.add(trimMesh)
+
+  // Subtle top-lip highlight line right under front brass trim
+  const subLipGeom = new THREE.BoxGeometry(shelfPlankWidth, 0.02, 0.018)
+  const subLipMesh = new THREE.Mesh(subLipGeom, shelfWoodMat)
+  subLipMesh.position.set(0, SHELF_TOP_Y - SHELF_THICK + 0.025, SHELF_FRONT_Z + 0.008)
+  straightArchGroup.add(subLipMesh)
+
+  // Fluted architectural gallery back wall extending seamlessly top-to-bottom (no blank cutoff)
+  const wallGeom = new THREE.PlaneGeometry(wallPanelWidth, 24)
+  const wallMesh = new THREE.Mesh(wallGeom, backWallMat)
+  wallMesh.position.set(0, 1.5, WALL_Z)
+  wallMesh.receiveShadow = true
+  straightArchGroup.add(wallMesh)
+
+  // Soft architectural contact shadow gradient spilling down under the cantilevered shelf
+  const shadowStripGeom = new THREE.PlaneGeometry(shelfPlankWidth, 1.6)
+  const shadowStrip = new THREE.Mesh(shadowStripGeom, underWallWashMat)
+  shadowStrip.position.set(0, SHELF_TOP_Y - SHELF_THICK - 0.8, WALL_Z + 0.015)
+  straightArchGroup.add(shadowStrip)
+
+  // Soft warm wall-wash gradient under upper canopy shelf (replaces harsh 1px white line)
+  const coveWashGeom = new THREE.PlaneGeometry(shelfPlankWidth, 2.55)
+  const coveWashMesh = new THREE.Mesh(coveWashGeom, coveWashMat)
+  coveWashMesh.position.set(0, UPPER_VALANCE_Y - 1.42, WALL_Z + 0.018)
+  straightArchGroup.add(coveWashMesh)
+
+  // Upper gallery canopy/valance shelf
+  const canopyGeom = new THREE.BoxGeometry(shelfPlankWidth, 0.28, 2.15)
+  const canopyMesh = new THREE.Mesh(canopyGeom, shelfWoodMat)
+  canopyMesh.position.set(0, UPPER_VALANCE_Y, WALL_Z + 1.075)
+  canopyMesh.castShadow = true
+  canopyMesh.receiveShadow = true
+  straightArchGroup.add(canopyMesh)
+
+  const canopyTrimGeom = new THREE.BoxGeometry(shelfPlankWidth, 0.028, 0.025)
+  const canopyTrim = new THREE.Mesh(canopyTrimGeom, shelfTrimMat)
+  canopyTrim.position.set(0, UPPER_VALANCE_Y - 0.11, WALL_Z + 2.155)
+  straightArchGroup.add(canopyTrim)
+
+  // Soft lower shelf far below so the bottom feels calm and grounded
+  const lowerShelfGeom = new THREE.BoxGeometry(shelfPlankWidth, 0.26, SHELF_DEPTH * 0.96)
+  const lowerShelf = new THREE.Mesh(lowerShelfGeom, shelfWoodMat)
+  lowerShelf.position.set(0, SHELF_TOP_Y - 2.95, (SHELF_FRONT_Z + SHELF_BACK_Z) / 2 - 0.08)
+  lowerShelf.receiveShadow = true
+  straightArchGroup.add(lowerShelf)
+
+  archGeometries.push(
+    plankGeom,
+    trimGeom,
+    subLipGeom,
+    wallGeom,
+    shadowStripGeom,
+    coveWashGeom,
+    lowerShelfGeom,
+    canopyGeom,
+    canopyTrimGeom,
+  )
+  architectureGroup.add(straightArchGroup)
+
+  // === CURVED SWEEPING GALLERY BAY (arc mode) ===
+  curvedArchGroup = new THREE.Group()
+  const arcThetaLen = 1.95
+  const arcThetaStart = Math.PI - arcThetaLen / 2
+
+  // Curved shelf slab (annular cylinder ring)
+  const buildArcSlab = (innerR: number, outerR: number, height: number, yCenter: number) => {
+    const segs = 64
+    const shape = new THREE.Shape()
+    const a0 = -arcThetaLen / 2
+    const a1 = arcThetaLen / 2
+    shape.absarc(0, 0, outerR, a0, a1, false)
+    shape.absarc(0, 0, innerR, a1, a0, true)
+    shape.closePath()
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: height,
+      bevelEnabled: false,
+      curveSegments: segs,
+    })
+    // Map wood grain UVs in polar arc coordinates so grain runs smoothly along the curve
+    const pos = geom.attributes.position
+    const uv = geom.attributes.uv
+    const midR = (innerR + outerR) / 2
+    const radialSpan = Math.max(outerR - innerR, 0.1)
+    for (let i = 0; i < pos.count; i += 1) {
+      const px = pos.getX(i)
+      const py = pos.getY(i)
+      const pz = pos.getZ(i)
+      const theta = Math.atan2(py, px)
+      const r = Math.hypot(px, py)
+      const u = (theta * midR) / 5.5
+      // Side rim uses vertical thickness; flat top/bottom uses radial depth
+      const isEdge = Math.abs(r - innerR) < 0.02 || Math.abs(r - outerR) < 0.02
+      const v = isEdge ? pz / Math.max(height, 0.05) : (r - innerR) / radialSpan
+      uv.setXY(i, u, v)
+    }
+    uv.needsUpdate = true
+    geom.rotateX(Math.PI / 2)
+    geom.rotateY(Math.PI / 2)
+    geom.translate(0, yCenter + height / 2, ARC_CENTER_Z)
+    return geom
   }
-  bookRigs = []
+
+  // Curved wood shelf plank UV scaling so wood grain stays crisp instead of stretched
+  const curvedShelfGeom = buildArcSlab(ARC_RADIUS - 1.55, ARC_RADIUS + 1.55, SHELF_THICK, SHELF_TOP_Y - SHELF_THICK / 2)
+  const curvedShelfMesh = new THREE.Mesh(curvedShelfGeom, curvedShelfWoodMat)
+  curvedShelfMesh.receiveShadow = true
+  curvedShelfMesh.castShadow = true
+  curvedArchGroup.add(curvedShelfMesh)
+
+  // Curved brass front rim arc
+  const curvedTrimGeom = buildArcSlab(ARC_RADIUS - 1.58, ARC_RADIUS - 1.53, 0.036, SHELF_TOP_Y - 0.075)
+  const curvedTrimMesh = new THREE.Mesh(curvedTrimGeom, shelfTrimMat)
+  curvedArchGroup.add(curvedTrimMesh)
+
+  // Curved fluted back wall behind books
+  const curvedWallGeom = new THREE.CylinderGeometry(
+    ARC_RADIUS + 1.55,
+    ARC_RADIUS + 1.55,
+    18,
+    72,
+    1,
+    true,
+    arcThetaStart,
+    arcThetaLen,
+  )
+  curvedWallGeom.scale(-1, 1, 1) // face inward toward camera
+  curvedWallGeom.translate(0, 2.2, ARC_CENTER_Z)
+  const curvedWallMesh = new THREE.Mesh(curvedWallGeom, backWallMat)
+  curvedWallMesh.receiveShadow = true
+  curvedArchGroup.add(curvedWallMesh)
+
+  // Curved upper gallery canopy
+  const curvedCanopyGeom = buildArcSlab(ARC_RADIUS - 0.65, ARC_RADIUS + 1.55, 0.28, UPPER_VALANCE_Y)
+  const curvedCanopyMesh = new THREE.Mesh(curvedCanopyGeom, curvedShelfWoodMat)
+  curvedCanopyMesh.castShadow = true
+  curvedArchGroup.add(curvedCanopyMesh)
+
+  archGeometries.push(curvedShelfGeom, curvedTrimGeom, curvedWallGeom, curvedCanopyGeom)
+  architectureGroup.add(curvedArchGroup)
+
+  const isArc = props.layoutMode === 'arc'
+  straightArchGroup.visible = !isArc
+  curvedArchGroup.visible = isArc
+
+  // Atmospheric edge fade overlay in screen-relative world plane for truly endless feel
+  edgeFadeMat = createEdgeFadeShader(props.stageMood)
+  const fadeGeom = new THREE.PlaneGeometry(34, 18)
+  edgeFadeMesh = new THREE.Mesh(fadeGeom, edgeFadeMat)
+  edgeFadeMesh.position.set(0, 1.5, 4.6)
+  edgeFadeMesh.renderOrder = 25
+  scene.add(edgeFadeMesh)
+  archGeometries.push(fadeGeom)
 }
 
-function buildBooks() {
-  if (!scene || !shelfGroup || !hitGroup || !renderer) return
-  disposeBookRigs()
+function applyLightingMood() {
+  if (!scene) return
+  const isLight = props.stageMood === 'alabaster'
+  const bgHex = isLight ? '#eae4d9' : '#0c0b0e'
+  scene.background = new THREE.Color(bgHex)
+  scene.fog = new THREE.Fog(bgHex, 15.5, 30.5)
+
+  if (renderer) {
+    renderer.toneMappingExposure = isLight ? 1.04 : 1.16
+  }
+  if (ambientHemi) {
+    ambientHemi.color.set(isLight ? '#fffcf5' : '#cbd5e1')
+    ambientHemi.groundColor.set(isLight ? '#c2a684' : '#4a3020')
+    ambientHemi.intensity = isLight ? 0.92 : 0.62
+  }
+  if (keyDirLight) {
+    keyDirLight.color.set(isLight ? '#fff5e6' : '#ffe8c8')
+    keyDirLight.intensity = isLight ? 2.15 : 2.85
+  }
+  if (rimDirLight) {
+    rimDirLight.color.set(isLight ? '#f1f5f9' : '#fde6c4')
+    rimDirLight.intensity = isLight ? 0.65 : 1.25
+  }
+}
+
+function disposeTemplatesAndInstances() {
+  for (const inst of instances) {
+    shelfGroup?.remove(inst.group)
+    shelfGroup?.remove(inst.aoMesh)
+    hitGroup?.remove(inst.hitMesh)
+    inst.aoMat.dispose()
+  }
+  instances = []
+
+  for (const tpl of templates) {
+    tpl.frontTex.dispose()
+    tpl.spineTex.dispose()
+    tpl.backTex.dispose()
+    tpl.frontFaceMat.dispose()
+    tpl.backFaceMat.dispose()
+    tpl.spineMat.dispose()
+    tpl.edgeMat.dispose()
+    tpl.frontBoardGeom.dispose()
+    tpl.backBoardGeom.dispose()
+    tpl.spineGeom.dispose()
+    tpl.pageGeom.dispose()
+    tpl.headbandGeom.dispose()
+    tpl.hitGeom.dispose()
+    tpl.aoGeom.dispose()
+  }
+  templates = []
+  for (const g of sharedBookGeometries) g.dispose()
+  sharedBookGeometries = []
+}
+
+function buildTemplates() {
+  if (!renderer) return
+  disposeTemplatesAndInstances()
+
+  const books = props.books
+  if (!books.length) return
 
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1)
-  const books = props.books
-  const count = books.length
-  if (!count) return
 
-  // Shared reusable geometries
-  const pageGeom = new THREE.BoxGeometry(BOOK_W - PAGE_INSET, BOOK_H - PAGE_INSET * 2, BOOK_D - COVER_T * 2)
-  const coverGeom = new THREE.BoxGeometry(BOOK_W, BOOK_H, COVER_T)
-  const spineGeom = buildCurvedSpineGeometry(BOOK_D, BOOK_H)
-  const glowGeom = new THREE.PlaneGeometry(BOOK_W * 1.65, BOOK_H * 1.48)
-  const shadowGeom = new THREE.PlaneGeometry(BOOK_W * 1.4, BOOK_D * 5.2)
-  const reflGeom = new THREE.PlaneGeometry(BOOK_W, BOOK_H * 0.72)
-  const hitGeom = new THREE.BoxGeometry(1, BOOK_H + 3.4, 1.45)
-  sharedGeometries.push(pageGeom, coverGeom, spineGeom, glowGeom, shadowGeom, reflGeom, hitGeom)
-
-  if (!pageEdgeTopTex) {
-    pageEdgeTopTex = new THREE.CanvasTexture(generatePaperEdgeCanvas(true))
-    pageEdgeTopTex.colorSpace = THREE.SRGBColorSpace
+  if (!coverSurfaceTex) {
+    coverSurfaceTex = createCoverSurfaceTextures()
   }
-  if (!pageEdgeSideTex) {
-    pageEdgeSideTex = new THREE.CanvasTexture(generatePaperEdgeCanvas(false))
-    pageEdgeSideTex.colorSpace = THREE.SRGBColorSpace
+  if (!pageTopTexSet) {
+    pageTopTexSet = createPageBlockTextures(true)
   }
-  if (!shadowTex) {
-    shadowTex = createShadowTexture()
+  if (!pageSideTexSet) {
+    pageSideTexSet = createPageBlockTextures(false)
+  }
+  if (!headbandTex) {
+    headbandTex = createHeadbandTexture()
+  }
+  if (!contactAoTex) {
+    contactAoTex = createContactAoTexture()
+  }
+  if (!shelfPageTopMat) {
+    shelfPageTopMat = new THREE.MeshStandardMaterial({
+      map: pageTopTexSet.map,
+      bumpMap: pageTopTexSet.bumpMap,
+      bumpScale: 0.012,
+      roughness: 0.94,
+      metalness: 0.0,
+    })
+  }
+  if (!shelfPageSideMat) {
+    shelfPageSideMat = new THREE.MeshStandardMaterial({
+      map: pageSideTexSet.map,
+      bumpMap: pageSideTexSet.bumpMap,
+      bumpScale: 0.012,
+      roughness: 0.94,
+      metalness: 0.0,
+    })
+  }
+  if (!headbandMat) {
+    headbandMat = new THREE.MeshStandardMaterial({
+      map: headbandTex,
+      roughness: 0.88,
+      metalness: 0.0,
+    })
+  }
+  if (!hitMat) {
+    hitMat = new THREE.MeshBasicMaterial({ visible: false })
   }
 
-  const pageTopMat = new THREE.MeshStandardMaterial({ map: pageEdgeTopTex, roughness: 0.92, metalness: 0.0 })
-  const pageSideMat = new THREE.MeshStandardMaterial({ map: pageEdgeSideTex, roughness: 0.92, metalness: 0.0 })
-  const pageMats = [pageSideMat, pageSideMat, pageTopMat, pageTopMat, pageSideMat, pageSideMat]
-  const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+  templates = books.map((book, bookIndex) => {
+    const seed = hashString(book.id)
+    // Natural physical variation across manga volumes on a real shelf
+    const w = 1.56 + unitRand(seed + 11) * 0.08
+    const h = 2.26 + unitRand(seed + 23) * 0.16
+    const d = 0.24 + unitRand(seed + 37) * 0.095
+    const zJitter = (unitRand(seed + 53) - 0.5) * 0.06
+    const leanZ = (unitRand(seed + 71) - 0.5) * 0.016
 
-  books.forEach((book, index) => {
-    const group = new THREE.Group()
     const frontCanvas = generateFrontCoverCanvas(book)
     const spineCanvas = generateSpineCanvas(book)
     const backCanvas = generateBackCoverCanvas(book)
@@ -575,144 +801,93 @@ function buildBooks() {
     backTex.anisotropy = maxAniso
 
     const accentColor = new THREE.Color(book.accent)
+    const edgeColor = new THREE.Color(book.bgPrimary).lerp(new THREE.Color('#27272a'), 0.22)
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: edgeColor,
+      roughness: 0.54,
+      metalness: 0.06,
+    })
 
-    // Cover edge neutral dark material
-    const edgeColor = new THREE.Color(book.bgPrimary).lerp(new THREE.Color('#27272a'), 0.25)
-    const edgeMat = new THREE.MeshStandardMaterial({ color: edgeColor, roughness: 0.45, metalness: 0.12 })
-
-    // Front cover with glossy laminated clearcoat
     const frontFaceMat = new THREE.MeshPhysicalMaterial({
       map: frontTex,
-      roughness: 0.28,
-      metalness: 0.05,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.15,
-      envMapIntensity: 1.05,
+      bumpMap: coverSurfaceTex!.bumpMap,
+      bumpScale: 0.0085,
+      roughnessMap: coverSurfaceTex!.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.03,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.26,
+      envMapIntensity: 0.85,
     })
-    const frontMesh = new THREE.Mesh(coverGeom, [
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      frontFaceMat,
-      edgeMat,
-    ])
-    frontMesh.position.z = BOOK_D / 2 - COVER_T / 2
-    group.add(frontMesh)
 
-    // Back cover
     const backFaceMat = new THREE.MeshStandardMaterial({
       map: backTex,
-      roughness: 0.42,
-      metalness: 0.04,
-      envMapIntensity: 0.65,
+      bumpMap: coverSurfaceTex!.bumpMap,
+      bumpScale: 0.007,
+      roughness: 0.62,
+      metalness: 0.02,
+      envMapIntensity: 0.55,
     })
-    const backMesh = new THREE.Mesh(coverGeom, [
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      edgeMat,
-      backFaceMat,
-    ])
-    backMesh.position.z = -(BOOK_D / 2 - COVER_T / 2)
-    group.add(backMesh)
 
-    // Recessed cream paper block
-    const pageMesh = new THREE.Mesh(pageGeom, pageMats)
-    pageMesh.position.x = PAGE_INSET / 2
-    group.add(pageMesh)
-
-    // Curved spine facing -X
     const spineMat = new THREE.MeshPhysicalMaterial({
       map: spineTex,
-      roughness: 0.34,
-      metalness: 0.06,
-      clearcoat: 0.7,
+      bumpMap: coverSurfaceTex!.bumpMap,
+      bumpScale: 0.0075,
+      roughness: 0.36,
+      metalness: 0.05,
+      clearcoat: 0.65,
       clearcoatRoughness: 0.22,
-      envMapIntensity: 0.9,
+      envMapIntensity: 0.92,
     })
-    const spineMesh = new THREE.Mesh(spineGeom, spineMat)
-    spineMesh.position.x = -BOOK_W / 2
-    spineMesh.rotation.y = -Math.PI / 2
-    group.add(spineMesh)
 
-    // Dynamic soft additive rim halo behind the book
-    const glowMat = createGlowMaterial(accentColor)
-    const glowMesh = new THREE.Mesh(glowGeom, glowMat)
-    glowMesh.position.z = -BOOK_D / 2 - 0.12
-    group.add(glowMesh)
+    // Solid hardcover boards with rounded wrapped spine geometry
+    const frontBoardGeom = new THREE.BoxGeometry(w, h, COVER_T)
+    const backBoardGeom = new THREE.BoxGeometry(w, h, COVER_T)
+    const spineRadius = d / 2
+    // thetaStart=PI, thetaLength=PI wraps around -X from back (-Z) to front (+Z)
+    const spineGeom = new THREE.CylinderGeometry(
+      spineRadius,
+      spineRadius,
+      h,
+      14,
+      1,
+      false,
+      Math.PI,
+      Math.PI,
+    )
+    const pageGeom = new THREE.BoxGeometry(w - OVERHANG, h - OVERHANG * 2, d - COVER_T * 2)
+    const headbandGeom = new THREE.BoxGeometry(0.052, 0.026, d - COVER_T * 2 - 0.012)
+    // Resting oriented hitbox for flicker-free raycasting
+    const hitGeom = new THREE.BoxGeometry(w + spineRadius * 0.65, h + 0.24, d + 0.04)
+    const aoGeom = new THREE.PlaneGeometry(w * 1.24, d * 2.25)
 
-    const base = getBaseSlot(index, count, props.layoutMode)
-    // Start slightly below baseline for grand entrance wave
-    const entryOffset = prefersReducedMotion ? 0 : -1.85
-    group.position.set(base.x, base.y + entryOffset, base.z)
-    group.rotation.y = base.rotY
-    shelfGroup!.add(group)
-
-    // Contact shadow on gallery floor
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: shadowTex!,
-      transparent: true,
-      opacity: props.stageMood === 'alabaster' ? 0.28 : 0.65,
-      depthWrite: false,
-    })
-    const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat)
-    shadowMesh.rotation.x = -Math.PI / 2
-    shadowMesh.position.set(base.x, FLOOR_Y + 0.01, base.z)
-    shadowMesh.renderOrder = 2
-    shelfGroup!.add(shadowMesh)
-
-    // Hidden mirror reflection for clean minimalist stack aesthetic
-    const reflMat = createReflectionMaterial(frontTex)
-    const reflMesh = new THREE.Mesh(reflGeom, reflMat)
-    reflMesh.visible = false
-    shelfGroup!.add(reflMesh)
-
-    // Stable resting-slot hitbox for zero-flicker raycasting
-    const hitMesh = new THREE.Mesh(hitGeom, hitMat)
-    hitMesh.userData.bookIndex = index
-    hitMesh.position.set(base.x, 1.05, base.z + 0.3)
-    hitMesh.scale.x = Math.max(0.28, base.spacing * 0.98)
-    hitGroup!.add(hitMesh)
-
-    const rig: BookRig = {
+    const tpl: BookTemplate = {
       book,
-      index,
-      group,
-      hitMesh,
-      glowMat,
-      shadowMesh,
-      shadowMat,
-      reflMesh,
-      reflMat,
+      bookIndex,
+      w,
+      h,
+      d,
+      zJitter,
+      leanZ,
+      accentColor,
+      frontCanvas,
       frontTex,
       spineTex,
       backTex,
-      accentColor,
-      spring: {
-        x: base.x,
-        vx: 0,
-        y: base.y + entryOffset,
-        vy: 0,
-        z: base.z,
-        vz: 0,
-        rx: 0,
-        vrx: 0,
-        ry: base.rotY,
-        vry: 0,
-        rz: 0,
-        vrz: 0,
-        s: 1,
-        vs: 0,
-        glow: 0,
-        vglow: 0,
-      },
-      disposables: [edgeMat, frontFaceMat, backFaceMat, spineMat],
+      frontFaceMat,
+      backFaceMat,
+      spineMat,
+      edgeMat,
+      frontBoardGeom,
+      backBoardGeom,
+      spineGeom,
+      pageGeom,
+      headbandGeom,
+      hitGeom,
+      aoGeom,
     }
-    bookRigs.push(rig)
 
-    // Load real manga cover asynchronously if available
+    // Async real cover art updates the shared texture across EVERY wrapped copy at once
     if (book.coverUrl) {
       const img = new Image()
       img.crossOrigin = 'anonymous'
@@ -721,10 +896,8 @@ function buildBooks() {
         const extracted = drawRealImageOnFrontCover(frontCanvas, img, book)
         frontTex.needsUpdate = true
         if (extracted) {
-          rig.accentColor.set(extracted)
-          rig.glowMat.uniforms.uColor.value.copy(rig.accentColor)
-          if (hoveredIndex === rig.index) {
-            targetBackdropAccent.copy(rig.accentColor)
+          tpl.accentColor.set(extracted)
+          if (hoveredSlot !== null && instances[hoveredSlot]?.template === tpl) {
             activeAccent.value = extracted
             emit('accent-change', extracted)
           }
@@ -732,47 +905,210 @@ function buildBooks() {
       }
       img.src = book.coverUrl
     }
-  })
 
-  // Shared book-only materials tracked via one dummy disposable on first rig
-  if (bookRigs.length > 0) {
-    bookRigs[0].disposables.push(pageTopMat, pageSideMat, hitMat)
+    return tpl
+  })
+}
+
+function buildEndlessRing() {
+  if (!shelfGroup || !hitGroup || !templates.length) return
+
+  // Dispose only instance-level meshes (keep shared textures & template geometries)
+  for (const inst of instances) {
+    shelfGroup.remove(inst.group)
+    shelfGroup.remove(inst.aoMesh)
+    hitGroup.remove(inst.hitMesh)
+    inst.aoMat.dispose()
+  }
+  instances = []
+
+  const mode = props.layoutMode
+  const rotY = getRestingRotY(mode)
+  const sinRot = Math.sin(rotY)
+  const tplCount = templates.length
+
+  // Exact thickness-aware slot advances so thick & slim volumes pack tightly without interpenetration
+  const advances: number[] = []
+  let periodLen = 0
+  for (let i = 0; i < tplCount; i += 1) {
+    const curr = templates[i]
+    const next = templates[(i + 1) % tplCount]
+    const baseThickSum = (curr.d + next.d) / 2
+    let adv: number
+    if (mode === 'spine') {
+      adv = baseThickSum + 0.016
+    } else if (mode === 'arc') {
+      adv = (baseThickSum + 0.065) / Math.max(sinRot, 0.35)
+    } else {
+      // gallery: tightly fanned overlapping covers with whisper-tight hairline gap
+      adv = (baseThickSum + 0.022) / Math.max(sinRot, 0.35)
+    }
+    advances.push(adv)
+    periodLen += adv
   }
 
-  targetScrollX = 0
-  currentScrollX = 0
-  scrollVelocity = 0
-  entranceStartedAt = elapsed
-  canScrollRow.value = getMaxScrollX() > 0.05
+  // Span generously beyond BOTH viewport edges so the row truly never ends
+  const visibleW = computeVisibleWorldSpan()
+  const targetSpan = Math.max(mode === 'spine' ? 28 : 34, visibleW * 1.9)
+  const maxAllowed = mode === 'spine' ? 104 : 76
+  let repeats = Math.max(2, Math.ceil(targetSpan / Math.max(periodLen, 0.1)))
+  while (repeats * tplCount > maxAllowed && repeats > 2) {
+    repeats -= 1
+  }
 
-  // Sync accent to middle book initially
-  const midBook = books[Math.floor(count / 2)]
-  if (midBook) {
-    targetBackdropAccent.set(midBook.accent)
-    curBackdropAccent.set(midBook.accent)
-    activeAccent.value = midBook.accent
-    emit('accent-change', midBook.accent)
+  const totalSlots = repeats * tplCount
+  ringTotalLen = repeats * periodLen
+
+  // Precompute cumulative track position centered on shelf
+  const pageMats = [
+    shelfPageSideMat!,
+    shelfPageSideMat!,
+    shelfPageTopMat!,
+    shelfPageTopMat!,
+    shelfPageSideMat!,
+    shelfPageSideMat!,
+  ]
+  const isLight = props.stageMood === 'alabaster'
+
+  let cursor = 0
+  for (let slot = 0; slot < totalSlots; slot += 1) {
+    const tplIdx = slot % tplCount
+    const tpl = templates[tplIdx]
+    const trackBase = cursor
+    cursor += advances[tplIdx]
+
+    const group = new THREE.Group()
+
+    // Front cover board
+    const frontMesh = new THREE.Mesh(tpl.frontBoardGeom, [
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.frontFaceMat,
+      tpl.edgeMat,
+    ])
+    frontMesh.position.set(0, tpl.h / 2, tpl.d / 2 - COVER_T / 2)
+    frontMesh.castShadow = true
+    frontMesh.receiveShadow = true
+    group.add(frontMesh)
+
+    // Back cover board
+    const backMesh = new THREE.Mesh(tpl.backBoardGeom, [
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.edgeMat,
+      tpl.backFaceMat,
+    ])
+    backMesh.position.set(0, tpl.h / 2, -(tpl.d / 2 - COVER_T / 2))
+    backMesh.castShadow = true
+    backMesh.receiveShadow = true
+    group.add(backMesh)
+
+    // Continuous wrapped curved spine (capped top & bottom)
+    const spineMesh = new THREE.Mesh(tpl.spineGeom, [tpl.spineMat, tpl.edgeMat, tpl.edgeMat])
+    spineMesh.position.set(-tpl.w / 2, tpl.h / 2, 0)
+    spineMesh.castShadow = true
+    spineMesh.receiveShadow = true
+    group.add(spineMesh)
+
+    // Recessed cream stacked page block
+    const pageMesh = new THREE.Mesh(tpl.pageGeom, pageMats)
+    pageMesh.position.set(OVERHANG / 2, tpl.h / 2, 0)
+    pageMesh.receiveShadow = true
+    group.add(pageMesh)
+
+    // Headband & tailband woven cloth strips tucked behind spine top/bottom
+    const headMesh = new THREE.Mesh(tpl.headbandGeom, headbandMat!)
+    headMesh.position.set(-tpl.w / 2 + 0.022, tpl.h - OVERHANG + 0.008, 0)
+    group.add(headMesh)
+
+    const tailMesh = new THREE.Mesh(tpl.headbandGeom, headbandMat!)
+    tailMesh.position.set(-tpl.w / 2 + 0.022, OVERHANG - 0.008, 0)
+    group.add(tailMesh)
+
+    // Contact AO strip resting on shelf wood surface directly beneath this volume
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: contactAoTex!,
+      transparent: true,
+      opacity: isLight ? 0.56 : 0.78,
+      depthWrite: false,
+    })
+    const aoMesh = new THREE.Mesh(tpl.aoGeom, aoMat)
+    aoMesh.rotation.x = -Math.PI / 2
+    aoMesh.renderOrder = 1
+    shelfGroup.add(aoMesh)
+
+    // Flicker-free resting hitbox
+    const hitMesh = new THREE.Mesh(tpl.hitGeom, hitMat!)
+    hitMesh.userData.slotIndex = slot
+    hitGroup.add(hitMesh)
+
+    const wrapped = wrapSigned(trackBase + scrollDist, ringTotalLen)
+    const place = getSlotPlacement(wrapped, tpl, mode)
+    const entryDrop = prefersReducedMotion ? 0 : -0.45
+
+    group.position.set(place.x, place.y + entryDrop, place.z)
+    group.rotation.set(0, place.rotY, place.rotZ)
+    shelfGroup.add(group)
+
+    instances.push({
+      slotIndex: slot,
+      template: tpl,
+      trackBase,
+      group,
+      aoMesh,
+      aoMat,
+      hitMesh,
+      lastWrapped: wrapped,
+      spring: {
+        x: place.x,
+        vx: 0,
+        y: place.y + entryDrop,
+        vy: 0,
+        z: place.z,
+        vz: 0,
+        rx: 0,
+        vrx: 0,
+        ry: place.rotY,
+        vry: 0,
+        rz: place.rotZ,
+        vrz: 0,
+        s: 1,
+        vs: 0,
+      },
+    })
+  }
+
+  activeSlotForKb = Math.floor(totalSlots / 2)
+  entranceStartedAt = elapsed
+
+  const centerInst = instances[activeSlotForKb]
+  if (centerInst) {
+    activeAccent.value = `#${centerInst.template.accentColor.getHexString()}`
+    emit('accent-change', activeAccent.value)
   }
 }
 
 function updateCameraFraming() {
   const container = containerRef.value
   if (!container || !camera) return
-  const width = Math.max(container.clientWidth, 1)
-  const height = Math.max(container.clientHeight, 1)
-  const aspect = width / height
-  camera.aspect = aspect
-  const fovRad = (camera.fov * Math.PI) / 180
-  const tanHalfFov = Math.tan(fovRad / 2)
-
-  const m = getLayoutMetrics(Math.max(bookRigs.length, 1), props.layoutMode)
-  const halfSpan = m.visibleSpan * 0.52
-  const distForWidth = halfSpan / (tanHalfFov * Math.max(aspect, 0.55))
-  const minDist = props.layoutMode === 'spine' ? 8.8 : 11.2
-  const maxDist = props.layoutMode === 'spine' ? 15.5 : 24.0
-  camera.position.z = THREE.MathUtils.clamp(distForWidth, minDist, maxDist)
-  camera.position.y = props.layoutMode === 'spine' ? 1.05 : props.layoutMode === 'gallery' ? 2.15 : 1.25
+  const w = Math.max(container.clientWidth, 1)
+  const h = Math.max(container.clientHeight, 1)
+  const cfg = getCameraConfig(props.layoutMode)
+  camera.fov = cfg.fov
+  camera.aspect = w / h
+  camera.position.set(0, cfg.y, cfg.z)
+  camera.lookAt(0, cfg.lookY, 0)
   camera.updateProjectionMatrix()
+  if (edgeFadeMesh) {
+    const visibleH = 2 * (cfg.z - 4.6) * Math.tan((cfg.fov * Math.PI) / 360)
+    const visibleW = visibleH * camera.aspect
+    edgeFadeMesh.scale.set(Math.max(1, (visibleW * 1.06) / 34), Math.max(1, (visibleH * 1.25) / 18), 1)
+    edgeFadeMesh.position.y = cfg.lookY + 0.1
+  }
 }
 
 function resizeRenderer() {
@@ -783,7 +1119,6 @@ function resizeRenderer() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   renderer.setPixelRatio(dpr)
   renderer.setSize(w, h, false)
-  if (particleMat) particleMat.uniforms.uPixelRatio.value = dpr
   updateCameraFraming()
 }
 
@@ -800,26 +1135,32 @@ function stepSpring(
   return [val + nextVel * dt, nextVel]
 }
 
-function setHovered(index: number | null) {
-  if (hoveredIndex === index) return
-  hoveredIndex = index
-  focusedIndex.value = index
-  if (index !== null && bookRigs[index]) {
-    const rig = bookRigs[index]
-    targetBackdropAccent.copy(rig.accentColor)
-    targetSpotX.value = rig.spring.x + currentScrollX
-    targetSpotStrength.value = 1.0
-    const hex = `#${rig.accentColor.getHexString()}`
-    activeAccent.value = hex
-    emit('accent-change', hex)
-    emit('hover-change', rig.book, index)
-    if (containerRef.value) containerRef.value.style.cursor = 'pointer'
+function updateCursorStyle() {
+  if (!containerRef.value) return
+  if (isDragging) {
+    containerRef.value.style.cursor = 'grabbing'
+  } else if (hoveredSlot !== null) {
+    containerRef.value.style.cursor = 'pointer'
   } else {
-    targetSpotStrength.value = 0.28
-    targetSpotX.value = 0
-    emit('hover-change', null, null)
-    if (containerRef.value) containerRef.value.style.cursor = isDragging ? 'grabbing' : 'default'
+    containerRef.value.style.cursor = 'grab'
   }
+}
+
+function setHoveredSlot(slot: number | null) {
+  if (hoveredSlot === slot) return
+  hoveredSlot = slot
+  if (slot !== null && instances[slot]) {
+    const inst = instances[slot]
+    activeSlotForKb = slot
+    const hex = `#${inst.template.accentColor.getHexString()}`
+    activeAccent.value = hex
+    targetHoverLightX = inst.spring.x
+    emit('accent-change', hex)
+    emit('hover-change', inst.template.book, inst.template.bookIndex)
+  } else {
+    emit('hover-change', null, null)
+  }
+  updateCursorStyle()
 }
 
 function updateRaycast() {
@@ -827,28 +1168,13 @@ function updateRaycast() {
   raycaster.setFromCamera(pointerNdc, camera)
   const hits = raycaster.intersectObjects(hitGroup.children, false)
   if (hits.length > 0) {
-    // Pick closest book horizontally to cursor in NDC if overlapping
-    const hit = hits[0]
-    const idx = Number(hit.object.userData.bookIndex)
-    if (Number.isInteger(idx) && idx >= 0 && idx < bookRigs.length) {
-      setHovered(idx)
+    const idx = Number(hits[0].object.userData.slotIndex)
+    if (Number.isInteger(idx) && idx >= 0 && idx < instances.length) {
+      setHoveredSlot(idx)
       return
     }
   }
-  setHovered(null)
-}
-
-function applyMoodVisuals() {
-  targetMoodMix.value = props.stageMood === 'alabaster' ? 1 : 0
-  if (ambientLight) {
-    ambientLight.intensity = props.stageMood === 'alabaster' ? 1.15 : 0.62
-  }
-  if (keyLight) {
-    keyLight.intensity = props.stageMood === 'alabaster' ? 2.2 : 3.2
-  }
-  if (rimLight) {
-    rimLight.intensity = props.stageMood === 'alabaster' ? 0.75 : 1.35
-  }
+  setHoveredSlot(null)
 }
 
 function renderLoop(now: number) {
@@ -864,191 +1190,182 @@ function renderLoop(now: number) {
   const dt = Math.min(Math.max(rawDt, 0.001), 0.05)
   elapsed += dt
 
-  // Smooth horizontal scrolling inertia
-  const maxScroll = getMaxScrollX()
-  targetScrollX = THREE.MathUtils.clamp(targetScrollX, -maxScroll, maxScroll)
-  const scStep = stepSpring(currentScrollX, scrollVelocity, targetScrollX, 95, 16, dt)
-  currentScrollX = scStep[0]
-  scrollVelocity = scStep[1]
-  if (shelfGroup) shelfGroup.position.x = currentScrollX
-  if (hitGroup) hitGroup.position.x = currentScrollX
+  // Inertial glide for endless left-mouse drag & wheel scrolling
+  if (!isDragging) {
+    scrollDist += scrollVelocity * dt
+    scrollVelocity *= Math.exp(-3.8 * dt)
+    if (Math.abs(scrollVelocity) < 0.004) scrollVelocity = 0
+  }
 
-  // Update raycast dynamically as shelf moves
-  if (pointerInStage && !isDragging) updateRaycast()
+  // Seamlessly sync wood shelf plank & fluted wall slats with endless track scrolling
+  if (woodTexSet && props.layoutMode !== 'arc') {
+    const woodTileW = shelfPlankWidth / woodRepeatX
+    woodTexSet.map.offset.x = -scrollDist / woodTileW
+    woodTexSet.bumpMap.offset.x = -scrollDist / woodTileW
+    woodTexSet.roughnessMap.offset.x = -scrollDist / woodTileW
+  }
+  if (wallTexSet && props.layoutMode !== 'arc') {
+    const wallTileW = wallPanelWidth / wallRepeatX
+    wallTexSet.map.offset.x = -scrollDist / wallTileW
+    wallTexSet.bumpMap.offset.x = -scrollDist / wallTileW
+    wallTexSet.roughnessMap.offset.x = -scrollDist / wallTileW
+  }
 
-  // Keep camera steady (no distracting mouse parallax wobble)
-  const baseCamY = props.layoutMode === 'spine' ? 1.05 : props.layoutMode === 'gallery' ? 2.15 : 1.25
-  camera.position.x += (0 - camera.position.x) * Math.min(1, dt * 6.0)
-  camera.position.y += (baseCamY - camera.position.y) * Math.min(1, dt * 6.0)
-  camera.lookAt(0, 0.28, 0)
-
-  const count = bookRigs.length
-  const waveAmp = WAVE_MULTIPLIERS[props.wavePreset]
   const mode = props.layoutMode
-  const activeIdx = hoveredIndex
-  const isAlabaster = props.stageMood === 'alabaster'
+  const count = instances.length
+  const waveAmp = WAVE_MULTIPLIERS[props.wavePreset]
+  const isLight = props.stageMood === 'alabaster'
+  const activeIdx = hoveredSlot
+
+  // Update exact wrapped hitboxes first so raycast matches live scroll positions
+  for (let i = 0; i < count; i += 1) {
+    const inst = instances[i]
+    const wrapped = wrapSigned(inst.trackBase + scrollDist, ringTotalLen)
+    const place = getSlotPlacement(wrapped, inst.template, mode)
+    inst.hitMesh.position.set(place.x - inst.template.w * 0.04, place.y + inst.template.h / 2, place.z)
+    inst.hitMesh.rotation.set(0, place.rotY, place.rotZ)
+  }
+
+  if (pointerInStage && !isDragging && Math.abs(scrollVelocity) < 4.5) {
+    updateRaycast()
+  }
+
+  const activeWrapped =
+    activeIdx !== null && instances[activeIdx]
+      ? wrapSigned(instances[activeIdx].trackBase + scrollDist, ringTotalLen)
+      : null
 
   for (let i = 0; i < count; i += 1) {
-    const rig = bookRigs[i]
-    const s = rig.spring
-    const base = getBaseSlot(i, count, mode)
+    const inst = instances[i]
+    const tpl = inst.template
+    const s = inst.spring
+    const wrapped = wrapSigned(inst.trackBase + scrollDist, ringTotalLen)
+    const place = getSlotPlacement(wrapped, tpl, mode)
 
-    // Staggered entrance wave gate
-    const enterAge = elapsed - entranceStartedAt - i * 0.045
+    // Detect off-screen wrap seam -> SNAP immediately so books never fly across the shelf
+    const jumped = inst.lastWrapped !== null && Math.abs(wrapped - inst.lastWrapped) > ringTotalLen * 0.35
+    inst.lastWrapped = wrapped
+
+    const enterAge = elapsed - entranceStartedAt - Math.abs(wrapped) * 0.025
     const entered = prefersReducedMotion || enterAge > 0
 
-    let tx = base.x
-    let ty = entered ? base.y : base.y - 1.8
-    let tz = base.z
+    let tx = place.x
+    let ty = entered ? place.y : place.y - 0.55
+    let tz = place.z
     let trx = 0
-    let tryAngle = base.rotY
-    let trz = 0
+    let tryAngle = place.rotY
+    let trz = place.rotZ
     let ts = 1.0
-    let tglow = 0.0
+    let stiffness = 135
+    let damping = 17.5
 
-    // Books stay completely still and grounded at rest (no idle breathing or wobbling)
-
-    let stiffness = 110
-    let damping = 14.5
-
-    if (entered && activeIdx !== null) {
-      const d = Math.abs(i - activeIdx)
-      const signed = Math.sign(i - activeIdx)
-
-      // Smooth Gaussian-bell wave with crisp center crown peak so the hovered book is unmistakably highest
-      const sigma = mode === 'spine' ? 2.4 : 1.95
-      const bell = Math.exp(-(d * d) / (2 * sigma * sigma))
+    if (entered && activeIdx !== null && activeWrapped !== null) {
+      const signedSlot = shortestRingDelta(i, activeIdx, count)
+      const d = Math.abs(signedSlot)
+      const signed = Math.sign(signedSlot)
 
       if (d === 0) {
-        // CENTER BOOK — rises crisply HIGH above the stack, no wobbling tilt
-        ty += (mode === 'gallery' ? 2.18 : 1.72) * waveAmp
-        tz += mode === 'spine' ? 1.65 : mode === 'gallery' ? 0.35 : 1.28
-        ts = mode === 'gallery' ? 1.06 : 1.12
-        trx = 0
-        tryAngle = mode === 'gallery' ? base.rotY * 0.68 : 0
+        // Pull the hovered volume smoothly forward off the shelf and turn cover straight toward viewer
+        ty += (mode === 'spine' ? 0.22 : 0.24) * waveAmp
+        tz += (mode === 'spine' ? 1.56 : mode === 'arc' ? 1.18 : 1.24) * waveAmp
+        trx = -0.025
+        tryAngle = mode === 'arc' ? -(wrapped / ARC_RADIUS) * 0.25 : 0.03
         trz = 0
-        tglow = 0.0
-        stiffness = 138
+        ts = 1.055
+        stiffness = 148
         damping = 17.5
-      } else {
-        // SYMMETRIC LEFT & RIGHT NEIGHBORS — subtle wave lift around the peak!
-        const liftCurve =
-          mode === 'gallery'
+        targetHoverLightX = tx
+      } else if (d <= 6) {
+        // Subtle tactile parting ripple spreading outward through neighboring volumes
+        const push =
+          mode === 'spine'
             ? d === 1
-              ? 0.56
+              ? 0.62
               : d === 2
-                ? 0.28
+                ? 0.42
+                : d === 3
+                  ? 0.26
+                  : Math.max(0.04, 0.42 / d)
+            : d === 1
+              ? 0.42
+              : d === 2
+                ? 0.24
                 : d === 3
                   ? 0.12
-                  : 0
-            : d === 1
-              ? 1.04
-              : d === 2
-                ? 0.58
-                : d === 3
-                  ? 0.24
-                  : d === 4
-                    ? 0.065
-                    : bell * 0.15
-        ty += liftCurve * waveAmp
-        tz += mode === 'gallery' ? 0 : (d === 1 ? 0.62 : d === 2 ? 0.28 : d === 3 ? 0.08 : 0.01) * (mode === 'spine' ? 1.25 : 1)
-
-        // Gentle parting
-        if (mode === 'spine') {
-          const spinePush = d === 1 ? 1.16 : d === 2 ? 0.72 : d === 3 ? 0.42 : Math.max(0.18, 0.78 / d)
-          tx += signed * spinePush
-          tryAngle = base.rotY - signed * Math.max(0, 0.2 - d * 0.04)
-        } else if (mode === 'arc') {
-          tx += signed * (d === 1 ? 0.52 : d === 2 ? 0.34 : d === 3 ? 0.16 : 0.05)
-          tryAngle = base.rotY - signed * (d === 1 ? 0.08 : d === 2 ? 0.035 : 0)
+                  : 0.04
+        const localShift = signed * push * waveAmp
+        if (mode === 'arc') {
+          const shiftPlace = getSlotPlacement(wrapped + localShift, tpl, mode)
+          tx = shiftPlace.x
+          tz = shiftPlace.z
+          tryAngle = shiftPlace.rotY
+        } else {
+          tx += localShift
         }
-
-        trz += mode === 'gallery' ? 0 : -signed * (d === 1 ? 0.058 : d === 2 ? 0.032 : d === 3 ? 0.014 : 0)
-        ts = d === 1 ? 1.02 : 1.0
-        tglow = 0
-        stiffness = Math.max(82, 122 - d * 9)
-        damping = 14.5
+        ty += (d === 1 ? 0.1 : d === 2 ? 0.03 : 0) * waveAmp
+        tz += (d === 1 ? 0.24 : d === 2 ? 0.08 : 0) * waveAmp
+        tryAngle += -signed * (d === 1 ? 0.11 : d === 2 ? 0.045 : 0.015)
+        trz += -signed * (d === 1 ? 0.032 : d === 2 ? 0.016 : 0.005)
+        stiffness = Math.max(92, 130 - d * 8)
+        damping = 16.5
       }
     }
 
-    if (prefersReducedMotion) {
+    if (jumped || prefersReducedMotion || isDragging) {
+      // Snap X tightly while dragging so the book stays literally locked under the user's mouse
       s.x = tx
-      s.y = ty
-      s.z = tz
-      s.rx = trx
-      s.ry = tryAngle
-      s.rz = trz
-      s.s = ts
-      s.glow = tglow
+      s.vx = 0
+      if (jumped || prefersReducedMotion) {
+        s.y = ty
+        s.vy = 0
+        s.z = tz
+        s.vz = 0
+        s.rx = trx
+        s.vrx = 0
+        s.ry = tryAngle
+        s.vry = 0
+        s.rz = trz
+        s.vrz = 0
+        s.s = ts
+        s.vs = 0
+      } else {
+        ;[s.y, s.vy] = stepSpring(s.y, s.vy, ty, 150, 19, dt)
+        ;[s.z, s.vz] = stepSpring(s.z, s.vz, tz, 150, 19, dt)
+        ;[s.rx, s.vrx] = stepSpring(s.rx, s.vrx, trx, 140, 18, dt)
+        ;[s.ry, s.vry] = stepSpring(s.ry, s.vry, tryAngle, 140, 18, dt)
+        ;[s.rz, s.vrz] = stepSpring(s.rz, s.vrz, trz, 140, 18, dt)
+        ;[s.s, s.vs] = stepSpring(s.s, s.vs, ts, 140, 18, dt)
+      }
     } else {
       ;[s.x, s.vx] = stepSpring(s.x, s.vx, tx, stiffness, damping, dt)
       ;[s.y, s.vy] = stepSpring(s.y, s.vy, ty, stiffness, damping, dt)
       ;[s.z, s.vz] = stepSpring(s.z, s.vz, tz, stiffness, damping, dt)
       ;[s.rx, s.vrx] = stepSpring(s.rx, s.vrx, trx, stiffness, damping, dt)
-      ;[s.ry, s.vry] = stepSpring(s.ry, s.vry, tryAngle, stiffness * 1.05, damping, dt)
+      ;[s.ry, s.vry] = stepSpring(s.ry, s.vry, tryAngle, stiffness * 1.04, damping, dt)
       ;[s.rz, s.vrz] = stepSpring(s.rz, s.vrz, trz, stiffness, damping, dt)
       ;[s.s, s.vs] = stepSpring(s.s, s.vs, ts, stiffness, damping, dt)
-      ;[s.glow, s.vglow] = stepSpring(s.glow, s.vglow, tglow, 85, 13, dt)
     }
 
-    rig.group.position.set(s.x, s.y, s.z)
-    rig.group.rotation.set(s.rx, s.ry, s.rz)
-    rig.group.scale.setScalar(s.s)
+    inst.group.position.set(s.x, s.y, s.z)
+    inst.group.rotation.set(s.rx, s.ry, s.rz)
+    inst.group.scale.setScalar(s.s)
 
-    rig.glowMat.uniforms.uIntensity.value = Math.max(0, s.glow) * (isAlabaster ? 0.45 : 1.0)
-
-    // Update contact shadow size & opacity inversely with lift height
-    const liftFactor = THREE.MathUtils.clamp((s.y - base.y) / 2.0, 0, 1)
-    rig.shadowMesh.position.set(s.x, FLOOR_Y + 0.01, s.z)
-    rig.shadowMesh.scale.set(1 + liftFactor * 0.42, 1 + liftFactor * 0.35, 1)
-    rig.shadowMat.opacity = (isAlabaster ? 0.28 : 0.68) * (1 - liftFactor * 0.56)
-
-    // Mirror reflection right under floor level (silky architectural mirror pass)
-    const reflDrop = Math.max(0, s.y - base.y) * 0.42
-    rig.reflMesh.position.set(s.x, FLOOR_Y - (BOOK_H * 0.72) / 2 - 0.01 - reflDrop, s.z)
-    rig.reflMesh.rotation.set(0, s.ry, -s.rz * 0.4)
-    rig.reflMesh.scale.setScalar(s.s * 0.98)
-    rig.reflMat.uniforms.uOpacity.value = (isAlabaster ? 0.13 : 0.32) * (1 - liftFactor * 0.52)
+    // Keep contact AO glued to the wooden shelf surface directly under this book
+    const liftRatio = THREE.MathUtils.clamp((s.y - SHELF_TOP_Y) / 0.6, 0, 1)
+    inst.aoMesh.position.set(s.x - 0.04, SHELF_TOP_Y + 0.004, s.z)
+    inst.aoMesh.rotation.set(-Math.PI / 2, 0, s.ry)
+    inst.aoMesh.scale.set(1 + liftRatio * 0.25, 1 + liftRatio * 0.35, 1)
+    inst.aoMat.opacity = (isLight ? 0.56 : 0.78) * (1 - liftRatio * 0.6)
   }
 
-  // Smooth spotlight & backdrop accent transition
-  const lerpK = Math.min(1, dt * 4.5)
-  curBackdropAccent.lerp(targetBackdropAccent, lerpK)
-  curSpotX.value += (targetSpotX.value - curSpotX.value) * lerpK
-  curSpotStrength.value += (targetSpotStrength.value - curSpotStrength.value) * lerpK
-  curMoodMix.value += (targetMoodMix.value - curMoodMix.value) * lerpK
-
-  if (backdropMat) {
-    backdropMat.uniforms.uTime.value = elapsed
-    backdropMat.uniforms.uAccent.value.copy(curBackdropAccent)
-    backdropMat.uniforms.uSpotX.value = THREE.MathUtils.clamp(0.5 + curSpotX.value / 17.0, 0.08, 0.92)
-    backdropMat.uniforms.uSpotStrength.value = curSpotStrength.value
-    backdropMat.uniforms.uMood.value = curMoodMix.value
-  }
-  if (floorMat) {
-    floorMat.uniforms.uAccent.value.copy(curBackdropAccent)
-    floorMat.uniforms.uSpotX.value = curSpotX.value
-    floorMat.uniforms.uSpotStrength.value = curSpotStrength.value
-    floorMat.uniforms.uMood.value = curMoodMix.value
-  }
-  if (railMat) {
-    railMat.color.copy(isAlabaster ? new THREE.Color('#94a3b8') : new THREE.Color('#475569'))
-    railMat.opacity = isAlabaster ? 0.16 : 0.18
-  }
-  if (accentLight) {
-    accentLight.color.set('#f8fafc')
-    accentLight.position.x = curSpotX.value
-    accentLight.intensity = isAlabaster ? 1.2 : 2.2
-  }
-  if (keyLight) {
-    keyLight.target.position.set(curSpotX.value * 0.6, 0.6, 0)
-    keyLight.target.updateMatrixWorld()
-  }
-  if (particleMat) {
-    particleMat.uniforms.uTime.value = elapsed
-    particleMat.uniforms.uAccent.value.copy(curBackdropAccent)
-    particleMat.uniforms.uSpotX.value = curSpotX.value
-    particleMat.uniforms.uMood.value = curMoodMix.value
+  // Smoothly track warm hover accent light across the pulled-out volume
+  const lerpK = Math.min(1, dt * 7)
+  currentHoverLightX += (targetHoverLightX - currentHoverLightX) * lerpK
+  const targetIntensity = activeIdx !== null ? (isLight ? 1.15 : 2.1) : 0.0
+  currentHoverLightIntensity += (targetIntensity - currentHoverLightIntensity) * lerpK
+  if (hoverSpotLight) {
+    hoverSpotLight.position.set(currentHoverLightX, 1.85, 3.2)
+    hoverSpotLight.intensity = currentHoverLightIntensity
   }
 
   renderer.render(scene, camera)
@@ -1073,71 +1390,56 @@ function initScene() {
 
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.12
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
   scene = new THREE.Scene()
-  scene.background = new THREE.Color('#07080e')
-
-  camera = new THREE.PerspectiveCamera(34, 1.5, 0.1, 80)
-  camera.position.set(0, 1.15, 16.5)
+  camera = new THREE.PerspectiveCamera(34, 1.6, 0.1, 90)
 
   envRT = buildStudioEnvironment(renderer)
   scene.environment = envRT.texture
 
-  // Backdrop cyclorama plane
-  backdropMat = createBackdropMaterial()
-  const backdropGeom = new THREE.PlaneGeometry(54, 28)
-  const backdropMesh = new THREE.Mesh(backdropGeom, backdropMat)
-  backdropMesh.position.set(0, 1.5, -13.5)
-  backdropMesh.renderOrder = -2
-  scene.add(backdropMesh)
-  sharedGeometries.push(backdropGeom)
+  // Physical architectural lighting rig
+  ambientHemi = new THREE.HemisphereLight('#fffcf5', '#c2a684', 0.85)
+  scene.add(ambientHemi)
 
-  // Clean studio floor (hidden in minimalist stack mode)
-  floorMat = createFloorMaterial()
-  const floorGeom = new THREE.PlaneGeometry(46, 22)
-  const floorMesh = new THREE.Mesh(floorGeom, floorMat)
-  floorMesh.rotation.x = -Math.PI / 2
-  floorMesh.position.set(0, FLOOR_Y, -1.0)
-  floorMesh.visible = false
-  scene.add(floorMesh)
-  sharedGeometries.push(floorGeom)
+  keyDirLight = new THREE.DirectionalLight('#fff5e6', 2.15)
+  keyDirLight.position.set(6.5, 9.2, 8.8)
+  keyDirLight.castShadow = true
+  keyDirLight.shadow.mapSize.set(2048, 2048)
+  keyDirLight.shadow.camera.near = 2
+  keyDirLight.shadow.camera.far = 36
+  keyDirLight.shadow.camera.left = -15
+  keyDirLight.shadow.camera.right = 15
+  keyDirLight.shadow.camera.top = 7
+  keyDirLight.shadow.camera.bottom = -4
+  keyDirLight.shadow.bias = -0.0005
+  keyDirLight.shadow.normalBias = 0.025
+  keyDirLight.shadow.radius = 2.6
+  scene.add(keyDirLight)
 
-  const railGeom = new THREE.BoxGeometry(16.5, 0.014, 0.03)
-  railMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.34 })
-  const railMesh = new THREE.Mesh(railGeom, railMat)
-  railMesh.visible = false
-  scene.add(railMesh)
-  sharedGeometries.push(railGeom)
+  rimDirLight = new THREE.DirectionalLight('#fde6c4', 0.65)
+  rimDirLight.position.set(-7.5, 6.2, -3.5)
+  scene.add(rimDirLight)
 
-  // Subtle ambient + clean studio lights (no complex particles or neon beams)
-  ambientLight = new THREE.AmbientLight('#f1f5f9', 0.82)
-  scene.add(ambientLight)
+  hoverSpotLight = new THREE.PointLight('#fff6e5', 0, 8.5, 1.6)
+  scene.add(hoverSpotLight)
 
-  keyLight = new THREE.SpotLight('#ffffff', 2.4, 42, Math.PI / 2.8, 0.65, 1.0)
-  keyLight.position.set(0, 8.5, 11)
-  scene.add(keyLight)
-  scene.add(keyLight.target)
-
-  rimLight = new THREE.DirectionalLight('#e2e8f0', 0.65)
-  rimLight.position.set(-6, 5, -5)
-  scene.add(rimLight)
-
-  accentLight = new THREE.PointLight('#f8fafc', 2.2, 16, 1.4)
-  accentLight.position.set(0, 2.2, 4.2)
-  scene.add(accentLight)
-
+  architectureGroup = new THREE.Group()
   shelfGroup = new THREE.Group()
   hitGroup = new THREE.Group()
+  scene.add(architectureGroup)
   scene.add(shelfGroup)
   scene.add(hitGroup)
 
-  buildBooks()
-  applyMoodVisuals()
+  applyLightingMood()
+  buildArchitecture()
   resizeRenderer()
+  buildTemplates()
+  buildEndlessRing()
+  updateCursorStyle()
 
   canvas.addEventListener('webglcontextlost', handleContextLost, false)
-
   resizeObserver = new ResizeObserver(() => resizeRenderer())
   resizeObserver.observe(container)
 
@@ -1154,6 +1456,20 @@ function handleContextLost(event: Event) {
   }
 }
 
+function handlePointerDown(e: PointerEvent) {
+  if (e.button !== 0 && e.pointerType === 'mouse') return
+  isDragging = true
+  activePointerId = e.pointerId
+  dragMoved = false
+  dragStartX = e.clientX
+  dragStartScroll = scrollDist
+  scrollVelocity = 0
+  dragSamples = [{ x: e.clientX, t: performance.now() }]
+  lastWorldPerPx = getWorldPerPixel()
+  containerRef.value?.setPointerCapture?.(e.pointerId)
+  updateCursorStyle()
+}
+
 function handlePointerMove(e: PointerEvent) {
   const container = containerRef.value
   if (!container) return
@@ -1162,17 +1478,23 @@ function handlePointerMove(e: PointerEvent) {
   const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1)
   pointerNdc.set(nx, ny)
   pointerInStage = true
-  pointerParallaxX = nx
-  pointerParallaxY = ny
-  localTiltX = THREE.MathUtils.clamp(nx * 0.85, -1, 1)
-  localTiltY = THREE.MathUtils.clamp(ny * 0.85, -1, 1)
 
-  if (isDragging) {
+  if (isDragging && activePointerId === e.pointerId) {
     const dx = e.clientX - dragStartX
-    if (Math.abs(dx) > 6) dragMoved = true
-    const maxScroll = getMaxScrollX()
-    if (maxScroll > 0) {
-      targetScrollX = THREE.MathUtils.clamp(dragStartScroll + dx * 0.022, -maxScroll, maxScroll)
+    if (Math.abs(dx) > 5) {
+      if (!dragMoved) {
+        dragMoved = true
+        setHoveredSlot(null)
+      }
+    }
+    if (dragMoved) {
+      // 1:1 tactile drag locking books right beneath the cursor
+      scrollDist = dragStartScroll + dx * lastWorldPerPx * 1.06
+      const now = performance.now()
+      dragSamples.push({ x: e.clientX, t: now })
+      while (dragSamples.length > 2 && now - dragSamples[0].t > 120) {
+        dragSamples.shift()
+      }
     }
     return
   }
@@ -1180,68 +1502,72 @@ function handlePointerMove(e: PointerEvent) {
   if (webglSupported.value) updateRaycast()
 }
 
-function handlePointerDown(e: PointerEvent) {
-  if (e.button !== 0) return
-  isDragging = true
-  dragMoved = false
-  dragStartX = e.clientX
-  dragStartScroll = targetScrollX
-  if (containerRef.value && getMaxScrollX() > 0) {
-    containerRef.value.style.cursor = 'grabbing'
-  }
-}
-
-function handlePointerUp() {
+function finishDrag(e: PointerEvent) {
+  if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return
   const wasClick = !dragMoved
   isDragging = false
-  if (containerRef.value) {
-    containerRef.value.style.cursor = hoveredIndex !== null ? 'pointer' : 'default'
+  try {
+    containerRef.value?.releasePointerCapture?.(e.pointerId)
+  } catch {
+    // ignore if already released
   }
-  if (wasClick && hoveredIndex !== null && bookRigs[hoveredIndex]) {
-    emit('select', bookRigs[hoveredIndex].book, hoveredIndex)
+  activePointerId = null
+
+  if (wasClick) {
+    // Ensure fresh hit check under click point
+    if (webglSupported.value) {
+      updateRaycast()
+      if (hoveredSlot !== null && instances[hoveredSlot]) {
+        const inst = instances[hoveredSlot]
+        emit('select', inst.template.book, inst.template.bookIndex)
+      }
+    }
+  } else if (dragSamples.length >= 2) {
+    const first = dragSamples[0]
+    const last = dragSamples[dragSamples.length - 1]
+    const dtMs = Math.max(16, last.t - first.t)
+    const pxPerSec = ((last.x - first.x) / dtMs) * 1000
+    scrollVelocity = THREE.MathUtils.clamp(pxPerSec * lastWorldPerPx * 1.06, -24, 24)
   }
+  dragSamples = []
+  updateCursorStyle()
 }
 
 function handlePointerLeave() {
   pointerInStage = false
-  isDragging = false
-  pointerParallaxX = 0
-  pointerParallaxY = 0
-  localTiltX = 0
-  localTiltY = 0
-  setHovered(null)
-}
-
-function handleWheel(e: WheelEvent) {
-  const maxScroll = getMaxScrollX()
-  if (maxScroll <= 0) return
-  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
-  if (Math.abs(delta) < 1) return
-  e.preventDefault()
-  targetScrollX = THREE.MathUtils.clamp(targetScrollX - delta * 0.012, -maxScroll, maxScroll)
-}
-
-function focusStep(dir: -1 | 1) {
-  const count = props.books.length
-  if (!count) return
-  const baseIdx = hoveredIndex ?? focusedIndex.value ?? Math.floor(count / 2)
-  const nextIdx = (baseIdx + dir + count) % count
-  if (webglSupported.value) {
-    setHovered(nextIdx)
-    const maxScroll = getMaxScrollX()
-    if (maxScroll > 0 && bookRigs[nextIdx]) {
-      const base = getBaseSlot(nextIdx, count, props.layoutMode)
-      targetScrollX = THREE.MathUtils.clamp(-base.x, -maxScroll, maxScroll)
-    }
-  } else {
-    fallbackHovered.value = nextIdx
-    emit('hover-change', props.books[nextIdx], nextIdx)
-    emit('accent-change', props.books[nextIdx].accent)
+  if (!isDragging) {
+    setHoveredSlot(null)
   }
 }
 
+function handleWheel(e: WheelEvent) {
+  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+  if (Math.abs(delta) < 1) return
+  e.preventDefault()
+  scrollVelocity = THREE.MathUtils.clamp(scrollVelocity - delta * 0.042, -22, 22)
+}
+
+function focusStep(dir: -1 | 1) {
+  if (!webglSupported.value) {
+    const count = props.books.length
+    if (!count) return
+    const next = ((fallbackHovered.value ?? 0) + dir + count) % count
+    fallbackHovered.value = next
+    emit('hover-change', props.books[next], next)
+    emit('accent-change', props.books[next].accent)
+    return
+  }
+  if (!instances.length) return
+  const nextSlot = (activeSlotForKb + dir + instances.length) % instances.length
+  const targetInst = instances[nextSlot]
+  const wrapped = wrapSigned(targetInst.trackBase + scrollDist, ringTotalLen)
+  scrollDist -= wrapped
+  scrollVelocity = 0
+  setHoveredSlot(nextSlot)
+}
+
 function clearFocus() {
-  setHovered(null)
+  setHoveredSlot(null)
   fallbackHovered.value = null
 }
 
@@ -1254,8 +1580,9 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'ArrowRight') {
     e.preventDefault()
     focusStep(1)
-  } else if (e.key === 'Enter' && hoveredIndex !== null && props.books[hoveredIndex]) {
-    emit('select', props.books[hoveredIndex].book, hoveredIndex)
+  } else if (e.key === 'Enter' && hoveredSlot !== null && instances[hoveredSlot]) {
+    const inst = instances[hoveredSlot]
+    emit('select', inst.template.book, inst.template.bookIndex)
   }
 }
 
@@ -1263,27 +1590,24 @@ function handleVisibilityChange() {
   isTabHidden = document.visibilityState === 'hidden'
 }
 
-// Fallback CSS 3D wave calculation when WebGL is unavailable
+// CSS 3D fallback row when WebGL is unavailable
 function getFallbackBookStyle(index: number) {
   const h = fallbackHovered.value
   const book = props.books[index]
   if (h === null) {
     return {
-      transform: 'translate3d(0, 0, 0) rotateY(16deg) scale(1)',
+      transform: 'translate3d(0, 0, 0) rotateY(28deg) scale(1)',
       zIndex: index + 1,
       '--book-accent': book.accent,
     }
   }
   const d = Math.abs(index - h)
   const signed = Math.sign(index - h)
-  const amp = WAVE_MULTIPLIERS[props.wavePreset]
-  const lift = d === 0 ? -96 * amp : d === 1 ? -58 * amp : d === 2 ? -32 * amp : d === 3 ? -12 * amp : 0
-  const scale = d === 0 ? 1.14 : d === 1 ? 1.05 : d === 2 ? 1.01 : 0.98
-  const rotY = d === 0 ? 0 : 16 - signed * (d === 1 ? 8 : 3)
-  const rotZ = d === 0 ? 0 : -signed * (d === 1 ? 3 : d === 2 ? 1.5 : 0)
-  const shiftX = d === 0 ? 0 : signed * (d === 1 ? 18 : d === 2 ? 10 : 0)
+  const lift = d === 0 ? -36 : d === 1 ? -14 : 0
+  const rotY = d === 0 ? 0 : 28 - signed * (d === 1 ? 8 : 0)
+  const shiftX = d === 0 ? 0 : signed * (d === 1 ? 28 : d === 2 ? 12 : 0)
   return {
-    transform: `translate3d(${shiftX}px, ${lift}px, ${d === 0 ? 90 : Math.max(0, 50 - d * 18)}px) rotateY(${rotY}deg) rotateZ(${rotZ}deg) scale(${scale})`,
+    transform: `translate3d(${shiftX}px, ${lift}px, ${d === 0 ? 70 : Math.max(0, 30 - d * 10)}px) rotateY(${rotY}deg) scale(${d === 0 ? 1.08 : 1})`,
     zIndex: 50 - d,
     '--book-accent': book.accent,
   }
@@ -1292,10 +1616,10 @@ function getFallbackBookStyle(index: number) {
 watch(
   () => props.books,
   () => {
-    setHovered(null)
+    setHoveredSlot(null)
     if (webglSupported.value && scene) {
-      buildBooks()
-      updateCameraFraming()
+      buildTemplates()
+      buildEndlessRing()
     }
   },
 )
@@ -1303,20 +1627,37 @@ watch(
 watch(
   () => props.layoutMode,
   () => {
-    canScrollRow.value = getMaxScrollX() > 0.05
-    targetScrollX = 0
+    setHoveredSlot(null)
+    scrollVelocity = 0
+    if (straightArchGroup && curvedArchGroup) {
+      const isArc = props.layoutMode === 'arc'
+      straightArchGroup.visible = !isArc
+      curvedArchGroup.visible = isArc
+    }
     updateCameraFraming()
+    if (webglSupported.value && scene) {
+      buildEndlessRing()
+    }
   },
 )
 
 watch(
   () => props.stageMood,
   () => {
-    applyMoodVisuals()
+    if (!webglSupported.value || !scene || !renderer) return
+    applyLightingMood()
+    if (envRT) envRT.dispose()
+    envRT = buildStudioEnvironment(renderer)
+    scene.environment = envRT.texture
+    buildArchitecture()
+    const isLight = props.stageMood === 'alabaster'
+    for (const inst of instances) {
+      inst.aoMat.opacity = isLight ? 0.56 : 0.78
+    }
   },
 )
 
-defineExpose({ focusStep, clearFocus, canScrollRow })
+defineExpose({ focusStep, clearFocus })
 
 onMounted(() => {
   initScene()
@@ -1336,16 +1677,17 @@ onBeforeUnmount(() => {
   resizeObserver = null
   canvasRef.value?.removeEventListener('webglcontextlost', handleContextLost)
 
-  disposeBookRigs()
-  for (const g of sharedGeometries) g.dispose()
-  sharedGeometries = []
-  backdropMat?.dispose()
-  floorMat?.dispose()
-  railMat?.dispose()
-  particleMat?.dispose()
-  pageEdgeTopTex?.dispose()
-  pageEdgeSideTex?.dispose()
-  shadowTex?.dispose()
+  disposeTemplatesAndInstances()
+  disposeArchitecture()
+  coverSurfaceTex?.dispose()
+  pageTopTexSet?.dispose()
+  pageSideTexSet?.dispose()
+  headbandTex?.dispose()
+  contactAoTex?.dispose()
+  shelfPageTopMat?.dispose()
+  shelfPageSideMat?.dispose()
+  headbandMat?.dispose()
+  hitMat?.dispose()
   envRT?.dispose()
   renderer?.dispose()
   renderer = null
@@ -1360,26 +1702,28 @@ onBeforeUnmount(() => {
     class="manga-shelf-3d"
     :class="[`manga-shelf-3d--${stageMood}`]"
     :style="{ '--stage-accent': activeAccent }"
-    @pointermove="handlePointerMove"
     @pointerdown="handlePointerDown"
-    @pointerup="handlePointerUp"
+    @pointermove="handlePointerMove"
+    @pointerup="finishDrag"
+    @pointercancel="finishDrag"
     @pointerleave="handlePointerLeave"
     @wheel="handleWheel"
   >
     <canvas v-if="webglSupported" ref="canvasRef" class="manga-shelf-3d__canvas" />
 
-    <!-- WebGL 不可用时的 CSS 3D 优雅降级波浪书架 -->
+    <!-- WebGL 不可用时的 CSS 3D 降级书架 -->
     <div v-else class="manga-shelf-3d__fallback">
+      <div class="fallback-shelf-plank" />
       <div class="fallback-row" @mouseleave="fallbackHovered = null; emit('hover-change', null, null)">
         <button
-          v-for="(book, idx) in books"
-          :key="book.id"
+          v-for="(book, idx) in [...books, ...books]"
+          :key="`${book.id}-${idx}`"
           type="button"
           class="fallback-book"
-          :class="{ 'is-peak': fallbackHovered === idx }"
-          :style="getFallbackBookStyle(idx)"
-          @mouseenter="fallbackHovered = idx; emit('hover-change', book, idx); emit('accent-change', book.accent)"
-          @click="emit('select', book, idx)"
+          :class="{ 'is-peak': fallbackHovered === idx % books.length }"
+          :style="getFallbackBookStyle(idx % books.length)"
+          @mouseenter="fallbackHovered = idx % books.length; emit('hover-change', book, idx % books.length); emit('accent-change', book.accent)"
+          @click="emit('select', book, idx % books.length)"
         >
           <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" class="fallback-book__img" />
           <div
@@ -1402,17 +1746,18 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   block-size: 100%;
+  cursor: grab;
   inline-size: 100%;
   touch-action: pan-y;
   user-select: none;
 }
 
 .manga-shelf-3d--obsidian {
-  background: radial-gradient(circle at 50% 48%, #101322 0%, #06070c 100%);
+  background: #0c0b0e;
 }
 
 .manga-shelf-3d--alabaster {
-  background: #f6f4ee;
+  background: #eae4d9;
 }
 
 .manga-shelf-3d__canvas {
@@ -1422,9 +1767,9 @@ onBeforeUnmount(() => {
 }
 
 .manga-shelf-3d__fallback {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
   block-size: 100%;
   inline-size: 100%;
   overflow-x: auto;
@@ -1432,36 +1777,45 @@ onBeforeUnmount(() => {
   perspective: 1400px;
 }
 
+.fallback-shelf-plank {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 26%;
+  block-size: 22px;
+  background: linear-gradient(180deg, #b89872 0%, #8e6f4b 100%);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.28);
+}
+
 .fallback-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-end;
-  padding-block: 8rem 3rem;
+  padding-block: 6rem 2rem;
   transform-style: preserve-3d;
 }
 
 .fallback-book {
   position: relative;
   flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  background: #11131d;
-  block-size: 210px;
-  box-shadow: 0 22px 42px rgba(0, 0, 0, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px 6px 6px 3px;
+  background: #18161a;
+  block-size: 230px;
+  box-shadow: -8px 14px 28px rgba(0, 0, 0, 0.42);
   cursor: pointer;
-  inline-size: 146px;
-  margin-inline: -16px;
+  inline-size: 162px;
+  margin-inline: -48px;
   overflow: hidden;
   padding: 0;
   transform-origin: bottom center;
   transition:
-    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fallback-book.is-peak {
-  box-shadow:
-    0 34px 70px rgba(0, 0, 0, 0.6),
-    0 0 36px color-mix(in srgb, var(--book-accent) 60%, transparent);
+  box-shadow: 0 28px 54px rgba(0, 0, 0, 0.52);
 }
 
 .fallback-book__img {

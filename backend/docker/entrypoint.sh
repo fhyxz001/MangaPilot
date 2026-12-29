@@ -41,7 +41,7 @@ UV_BIN="${UV_BIN:-/usr/local/bin/uv}"
 # 校正设置目录
 CONFIG_DIR="${CONFIG_DIR:-/config}"
 export CONFIG_DIR
-MP_CONTROL_DIR="${MP_CONTROL_DIR:-/usr/local/lib/moviepilot/control}"
+MP_CONTROL_DIR="${MP_CONTROL_DIR:-/usr/local/lib/mangapilot/control}"
 export MP_CONTROL_DIR
 
 function apply_package_cache_env() {
@@ -67,10 +67,10 @@ function load_config_from_app_env() {
         ["GITHUB_PROXY"]=""
         ["PROXY_HOST"]=""
         ["GITHUB_TOKEN"]=""
-        ["MOVIEPILOT_AUTO_UPDATE"]="false"
-        ["MOVIEPILOT_UPDATE_DEV"]=""
-        ["MOVIEPILOT_FORCE_CHOWN"]="false"
-        ["MOVIEPILOT_SAFE_MODE"]="false"
+        ["MANGAPILOT_AUTO_UPDATE"]="false"
+        ["MANGAPILOT_UPDATE_DEV"]=""
+        ["MANGAPILOT_FORCE_CHOWN"]="false"
+        ["MANGAPILOT_SAFE_MODE"]="false"
         ["BROWSER_EMULATION"]="cloakbrowser"
 
         # 证书与 Web 服务参数
@@ -188,7 +188,7 @@ function render_nginx_config() {
 
         listen ${SSL_NGINX_PORT:-443} ssl;
         listen [::]:${SSL_NGINX_PORT:-443} ssl;
-        server_name ${SSL_DOMAIN:-moviepilot};
+        server_name ${SSL_DOMAIN:-mangapilot};
 
         # SSL证书路径
         ssl_certificate ${CONFIG_DIR}/certs/latest/fullchain.pem;
@@ -256,11 +256,11 @@ function path_owner_id() {
 }
 
 function force_chown_image_paths_if_requested() {
-    if ! is_truthy_value "${MOVIEPILOT_FORCE_CHOWN:-false}"; then
+    if ! is_truthy_value "${MANGAPILOT_FORCE_CHOWN:-false}"; then
         return 0
     fi
 
-    WARN "→ MOVIEPILOT_FORCE_CHOWN 已启用，将递归修复 /app、/public 权限，可能显著增加启动耗时。"
+    WARN "→ MANGAPILOT_FORCE_CHOWN 已启用，将递归修复 /app、/public 权限，可能显著增加启动耗时。"
 
     local path
     for path in "$@"; do
@@ -270,11 +270,11 @@ function force_chown_image_paths_if_requested() {
             chown root:root "${path}" "${path}/docker"
             chmod go-w "${path}" "${path}/docker"
             while IFS= read -r -d '' app_child; do
-                chown -R moviepilot:moviepilot "${app_child}"
+                chown -R mangapilot:mangapilot "${app_child}"
             done < <(find "${path}" -mindepth 1 -maxdepth 1 ! -name docker -print0)
             continue
         fi
-        chown -R moviepilot:moviepilot "${path}"
+        chown -R mangapilot:mangapilot "${path}"
     done
 }
 
@@ -301,7 +301,7 @@ function reexec_entrypoint() {
 }
 
 function maybe_reexec_control_bundle() {
-    [ "${MOVIEPILOT_UPDATE_RESULT:-noop}" = "updated" ] || return 0
+    [ "${MANGAPILOT_UPDATE_RESULT:-noop}" = "updated" ] || return 0
 
     local next_control_generation
     if ! next_control_generation="$(source_control_generation)"; then
@@ -310,10 +310,10 @@ function maybe_reexec_control_bundle() {
     fi
 
     if control_bundle_reexec_decision \
-        "${MOVIEPILOT_UPDATE_RESULT}" \
+        "${MANGAPILOT_UPDATE_RESULT}" \
         "${MP_CONTROL_GENERATION:-}" \
         "${next_control_generation}" \
-        "${MOVIEPILOT_BOOTSTRAP_REEXECUTED:-0}"; then
+        "${MANGAPILOT_BOOTSTRAP_REEXECUTED:-0}"; then
         INFO "→ 检测到容器控制脚本更新，使用新版本继续本次启动。"
         reexec_entrypoint
     elif [ "$?" -eq 2 ]; then
@@ -331,18 +331,18 @@ function run_pending_dev_update_after_supervisor_shutdown() {
     fi
 
     local update_exit_code=0
-    MOVIEPILOT_UPDATE_DEV="true"
+    MANGAPILOT_UPDATE_DEV="true"
     INFO "检测到受管重启的 Dev 更新请求"
-    run_moviepilot_update || update_exit_code=$?
-    MOVIEPILOT_UPDATE_DEV="${MOVIEPILOT_UPDATE_DEV_ORIGINAL}"
+    run_mangapilot_update || update_exit_code=$?
+    MANGAPILOT_UPDATE_DEV="${MANGAPILOT_UPDATE_DEV_ORIGINAL}"
 
     [ "${update_exit_code}" -eq 0 ] \
-        && [ "${MOVIEPILOT_UPDATE_RESULT:-noop}" = "updated" ]
+        && [ "${MANGAPILOT_UPDATE_RESULT:-noop}" = "updated" ]
 }
 
 function apply_pending_release_update_at_startup() {
     # worker 尚未启动就发生容器重启时，由 root 入口兜底消费安装清单。
-    local install_manifest="${CONFIG_DIR}/temp/moviepilot-update/install.json"
+    local install_manifest="${CONFIG_DIR}/temp/mangapilot-update/install.json"
     [ -f "${install_manifest}" ] || return 1
     INFO "检测到未完成的 Release 安装请求，启动前由 root 安装器恢复"
     if ! "${VENV_PATH}/bin/python3" -m app.cli apply-prepared-update; then
@@ -357,13 +357,13 @@ function correct_home_permissions() {
 
     [ -e "${HOME}" ] || return 0
 
-    chown moviepilot:moviepilot "${HOME}"
-    [ -e "${HOME}/.cloakbrowser" ] && chown -h moviepilot:moviepilot "${HOME}/.cloakbrowser"
+    chown mangapilot:mangapilot "${HOME}"
+    [ -e "${HOME}/.cloakbrowser" ] && chown -h mangapilot:mangapilot "${HOME}/.cloakbrowser"
 
-    if is_truthy_value "${MOVIEPILOT_FORCE_CHOWN:-false}"; then
-        [ -e "${HOME}/.cloakbrowser" ] && chown -R moviepilot:moviepilot "${HOME}/.cloakbrowser"
+    if is_truthy_value "${MANGAPILOT_FORCE_CHOWN:-false}"; then
+        [ -e "${HOME}/.cloakbrowser" ] && chown -R mangapilot:mangapilot "${HOME}/.cloakbrowser"
     elif [ -e "${HOME}/.cloakbrowser" ]; then
-        INFO "→ 默认跳过 ${HOME}/.cloakbrowser 递归权限校正，如遇浏览器缓存权限错误可设置 MOVIEPILOT_FORCE_CHOWN=true 后重启一次。"
+        INFO "→ 默认跳过 ${HOME}/.cloakbrowser 递归权限校正，如遇浏览器缓存权限错误可设置 MANGAPILOT_FORCE_CHOWN=true 后重启一次。"
     fi
 
     while IFS= read -r -d '' child; do
@@ -377,7 +377,7 @@ function correct_config_permissions() {
 
     [ -e "${CONFIG_DIR}" ] || return 0
 
-    chown moviepilot:moviepilot "${CONFIG_DIR}"
+    chown mangapilot:mangapilot "${CONFIG_DIR}"
     while IFS= read -r -d '' child; do
         [ "${child}" = "${CONFIG_DIR}/.browser" ] && continue
         chown_path_excluding_browser_cache "${child}"
@@ -407,12 +407,12 @@ function correct_package_cache_permissions() {
     esac
 
     if ! mkdir -p -- "${resolved_cache}" \
-        || ! chown -R moviepilot:moviepilot "${resolved_cache}"; then
+        || ! chown -R mangapilot:mangapilot "${resolved_cache}"; then
         ERROR "→ uv 缓存目录权限修复失败：${resolved_cache}"
         return 1
     fi
-    if ! gosu moviepilot:moviepilot sh -c \
-        'probe="$1/.moviepilot-write-test.$$"; : > "${probe}" && rm -f "${probe}"' \
+    if ! gosu mangapilot:mangapilot sh -c \
+        'probe="$1/.mangapilot-write-test.$$"; : > "${probe}" && rm -f "${probe}"' \
         sh "${resolved_cache}"; then
         ERROR "→ uv 缓存目录不可写：${resolved_cache}"
         return 1
@@ -426,7 +426,7 @@ function chown_plugin_runtime_path() {
     local current_owner
     current_owner="$(path_owner_id "${plugin_path}")"
     [ "${current_owner}" = "${PUID}:${PGID}" ] && return 0
-    chown -h moviepilot:moviepilot "${plugin_path}"
+    chown -h mangapilot:mangapilot "${plugin_path}"
 }
 
 function correct_site_resource_permissions() {
@@ -434,7 +434,7 @@ function correct_site_resource_permissions() {
     [ -e "${resource_dir}" ] || return 0
 
     INFO "→ 正在修复资源包目录权限：${resource_dir}"
-    chown -R moviepilot:moviepilot "${resource_dir}"
+    chown -R mangapilot:mangapilot "${resource_dir}"
 }
 
 function correct_file_permissions() {
@@ -451,10 +451,10 @@ function correct_file_permissions() {
     if ! correct_package_cache_permissions; then
         return 1
     fi
-    chown -R moviepilot:moviepilot \
+    chown -R mangapilot:mangapilot \
         /var/lib/nginx \
         /var/log/nginx
-    chown moviepilot:moviepilot /etc/hosts /tmp
+    chown mangapilot:mangapilot /etc/hosts /tmp
 
     chown_end=$(date +%s)
     INFO "→ 文件权限校正完成，耗时 $(( chown_end - chown_start )) 秒。"
@@ -465,13 +465,13 @@ load_config_from_app_env
 apply_package_cache_env
 
 # Dev 手动更新仍沿用一次性标记；Release 安装由 root 更新 worker 在重启前完成。
-ONE_SHOT_DEV_UPDATE_FLAG="${CONFIG_DIR}/temp/moviepilot.pending_dev_update"
-SUPERVISOR_RESTART_REQUEST_FILE="${CONFIG_DIR}/temp/moviepilot.pending_supervisor_restart"
+ONE_SHOT_DEV_UPDATE_FLAG="${CONFIG_DIR}/temp/mangapilot.pending_dev_update"
+SUPERVISOR_RESTART_REQUEST_FILE="${CONFIG_DIR}/temp/mangapilot.pending_supervisor_restart"
 ONE_SHOT_DEV_UPDATE="false"
-MOVIEPILOT_UPDATE_DEV_ORIGINAL="${MOVIEPILOT_UPDATE_DEV}"
+MANGAPILOT_UPDATE_DEV_ORIGINAL="${MANGAPILOT_UPDATE_DEV}"
 if [ -f "${ONE_SHOT_DEV_UPDATE_FLAG}" ]; then
     rm -f "${ONE_SHOT_DEV_UPDATE_FLAG}"
-    MOVIEPILOT_UPDATE_DEV="true"
+    MANGAPILOT_UPDATE_DEV="true"
     ONE_SHOT_DEV_UPDATE="true"
     INFO "检测到一次性 Dev 更新标记，本次启动将更新开发分支"
 fi
@@ -481,8 +481,8 @@ render_nginx_config
 
 # 自动更新，控制脚本由 launcher 固化到同一代运行目录，源码替换不会改变本轮执行内容。
 cd /
-source "${MP_CONTROL_DIR:-/usr/local/lib/moviepilot/control}/update.sh"
-if [ "${MOVIEPILOT_BOOTSTRAP_UPDATE_DONE:-0}" != "1" ]; then
+source "${MP_CONTROL_DIR:-/usr/local/lib/mangapilot/control}/update.sh"
+if [ "${MANGAPILOT_BOOTSTRAP_UPDATE_DONE:-0}" != "1" ]; then
     if ! recover_pending_update; then
         ERROR "→ 上一次容器更新未能恢复，停止启动。"
         exit 1
@@ -490,14 +490,14 @@ if [ "${MOVIEPILOT_BOOTSTRAP_UPDATE_DONE:-0}" != "1" ]; then
     if [ "${UPDATE_RECOVERY_COMPLETED:-false}" = "true" ]; then
         INFO "→ 已恢复到更新前版本，本次启动跳过自动更新。"
     else
-        run_moviepilot_update
+        run_mangapilot_update
     fi
-    export MOVIEPILOT_BOOTSTRAP_UPDATE_DONE=1
+    export MANGAPILOT_BOOTSTRAP_UPDATE_DONE=1
 else
-    MOVIEPILOT_UPDATE_RESULT="noop"
+    MANGAPILOT_UPDATE_RESULT="noop"
 fi
 if [ "${ONE_SHOT_DEV_UPDATE}" = "true" ]; then
-    MOVIEPILOT_UPDATE_DEV="${MOVIEPILOT_UPDATE_DEV_ORIGINAL}"
+    MANGAPILOT_UPDATE_DEV="${MANGAPILOT_UPDATE_DEV_ORIGINAL}"
 fi
 if [ "${UPDATE_RECOVERY_REQUIRED:-false}" = "true" ]; then
     ERROR "→ 容器更新回滚未完成，停止启动。"
@@ -507,18 +507,18 @@ fi
 maybe_reexec_control_bundle
 cd /app || exit
 
-if [ -f "${CONFIG_DIR}/temp/moviepilot-update/install.json" ]; then
+if [ -f "${CONFIG_DIR}/temp/mangapilot-update/install.json" ]; then
     if apply_pending_release_update_at_startup; then
         INFO "→ 未完成的 Release 更新已安装，重新执行入口加载新代码。"
         reexec_entrypoint
     fi
 fi
 
-source "${MP_CONTROL_DIR:-/usr/local/lib/moviepilot/control}/browser.sh"
+source "${MP_CONTROL_DIR:-/usr/local/lib/mangapilot/control}/browser.sh"
 
-# 按部署配置调整 moviepilot 用户与组标识
-groupmod -o -g "${PGID}" moviepilot
-usermod -o -u "${PUID}" moviepilot
+# 按部署配置调整 mangapilot 用户与组标识
+groupmod -o -g "${PGID}" mangapilot
+usermod -o -u "${PUID}" mangapilot
 
 # 启动前优先确认主运行环境仍然健康，避免插件依赖污染导致服务直接起不来。
 ensure_backend_runtime_dependencies || exit 1
@@ -546,26 +546,26 @@ fi
 ensure_browser_kernel
 
 # 证书管理
-source "${MP_CONTROL_DIR:-/usr/local/lib/moviepilot/control}/cert.sh"
+source "${MP_CONTROL_DIR:-/usr/local/lib/mangapilot/control}/cert.sh"
 
 # /app 会被 Release worker 原子替换；常驻入口必须留在稳定目录，避免 worker 关闭 supervisor 后
 # 当前 shell 继承已删除的旧工作目录，导致重入时 Bash 连续报告 getcwd 错误。
 cd / || exit 1
 
 # supervisord 常驻前台并统一托管 Nginx 与后端；带更新标记的 shutdown 会回到本入口消费更新包。
-install -d -m 0755 /run/moviepilot
+install -d -m 0755 /run/mangapilot
 # Supervisor 的控制面只在容器内使用；未显式传入时生成本次容器启动专用的随机凭据，避免固定密码进入镜像。
-if [ -z "${MOVIEPILOT_SUPERVISOR_PASSWORD:-}" ]; then
-    MOVIEPILOT_SUPERVISOR_PASSWORD="$(openssl rand -hex 32)" || {
+if [ -z "${MANGAPILOT_SUPERVISOR_PASSWORD:-}" ]; then
+    MANGAPILOT_SUPERVISOR_PASSWORD="$(openssl rand -hex 32)" || {
         ERROR "→ 无法生成 supervisor 控制面认证凭据，停止启动。"
         exit 1
     }
 fi
-if [ -z "${MOVIEPILOT_SUPERVISOR_PASSWORD}" ]; then
+if [ -z "${MANGAPILOT_SUPERVISOR_PASSWORD}" ]; then
     ERROR "→ supervisor 控制面认证凭据为空，停止启动。"
     exit 1
 fi
-export MOVIEPILOT_SUPERVISOR_PASSWORD
+export MANGAPILOT_SUPERVISOR_PASSWORD
 SUPERVISOR_SIGNAL_RECEIVED="false"
 SUPERVISOR_PID=""
 # 将容器停止请求转发给 supervisor，由它按既有停机预算收尾子进程。

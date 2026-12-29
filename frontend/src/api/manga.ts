@@ -52,6 +52,19 @@ export interface IngestStatus {
   error: string | null
 }
 
+export interface ScrapeStatus {
+  running: boolean
+  started_at: number | null
+  finished_at: number | null
+  total: number
+  processed: number
+  matched: number
+  missed: number
+  current_title: string
+  error: string | null
+  details: Array<Record<string, unknown>>
+}
+
 export interface MangaStats {
   series_count: number
   item_count: number
@@ -63,6 +76,7 @@ export interface MangaStats {
   ingest_completed: number
   scan: ScanStatus
   ingest: IngestStatus
+  scrape: ScrapeStatus
 }
 
 export interface MangaSeries {
@@ -136,8 +150,14 @@ export interface MetadataCandidate {
   year?: number | null
   summary?: string | null
   rating?: number | null
+  rating_rank?: number | null
+  rating_total?: number | null
+  volumes?: number | null
+  chapters?: number | null
   cover_url?: string | null
+  remote_cover_url?: string | null
   language?: string | null
+  url?: string | null
 }
 
 export interface DuplicateGroup {
@@ -232,10 +252,12 @@ export const mangaApi = {
   convertItemToCbz: (itemId: number) =>
     api.post<{ dest: string; page_count: number }>(`manga/items/${itemId}/convert-cbz`, {}, { feedback: 'all' }),
 
-  searchMetadata: (q: string, sources?: string) =>
+  searchMetadata: (q: string, limit = 8) =>
     api.get<{ candidates: MetadataCandidate[]; errors: Record<string, string> }>('manga/metadata/search', {
-      params: { q, sources },
+      params: { q, limit },
     }),
+  getBangumiSubject: (subjectId: string) =>
+    api.get<{ candidate: MetadataCandidate }>(`manga/metadata/subject/${encodeURIComponent(subjectId)}`),
   matchSeriesMetadata: (seriesId: number, candidate: MetadataCandidate, lock = true, syncComicInfo = true) =>
     api.post(
       `manga/series/${seriesId}/metadata/match`,
@@ -248,12 +270,13 @@ export const mangaApi = {
       {},
       { feedback: 'all' },
     ),
-  scrapeAll: (limit = 20) =>
-    api.post<{ processed: number; matched: number; missed: number }>(
+  scrapeAll: (limit = 20, force = false) =>
+    api.post<ScrapeStatus>(
       'manga/metadata/scrape-all',
-      { limit },
+      { limit, force },
       { feedback: 'all' },
     ),
+  getScrapeStatus: () => api.get<ScrapeStatus>('manga/metadata/scrape/status', { feedback: 'silent' }),
 
   getIngestCandidates: () =>
     api.get<{ items: IngestCandidate[]; warning: string | null; status: IngestStatus }>('manga/ingest/candidates'),

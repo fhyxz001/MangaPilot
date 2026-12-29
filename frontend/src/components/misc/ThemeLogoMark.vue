@@ -33,7 +33,7 @@ const activeAccessory = computed(() => (props.showHolidayAccessory ? logoAccesso
   <span
     class="theme-logo-mark"
     :role="props.decorative ? undefined : 'img'"
-    :aria-label="props.decorative ? undefined : 'MoviePilot'"
+    :aria-label="props.decorative ? undefined : 'MangaPilot'"
     :aria-hidden="props.decorative || undefined"
   >
     <span class="theme-logo-mark__svg" v-html="themedLogoSvg" />

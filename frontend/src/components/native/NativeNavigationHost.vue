@@ -77,7 +77,7 @@ const confirmationAdapter = new NativeConfirmationAdapter(document)
 const headerProjection = new NativeHeaderTabs()
 let bridge: NativeChromeSession | undefined
 const widgetAdapter =
-  window.MoviePilotNative?.widgetsVersion === 1
+  window.MangaPilotNative?.widgetsVersion === 1
     ? new NativeWidgetAdapter({
         api,
         apiBase: new URL(import.meta.env.VITE_API_BASE_URL, document.baseURI),
@@ -125,7 +125,7 @@ function pageTitle() {
     detailTitle ||
     menu?.full_title ||
     menu?.title ||
-    (document.title || 'MoviePilot')
+    (document.title || 'MangaPilot')
   )
 }
 
@@ -281,7 +281,7 @@ const model = computed(() => {
         title: actionTitle(button),
         icon: button.icon,
         position:
-          window.MoviePilotNative?.searchPageVersion === 1 &&
+          window.MangaPilotNative?.searchPageVersion === 1 &&
           route.path === '/dashboard'
             ? 'trailing'
             : 'accessory',
@@ -342,7 +342,7 @@ const model = computed(() => {
         ? { accentColor: theme.global.current.value.colors.primary }
         : {}),
       content:
-        route.path === '/search' && window.MoviePilotNative?.searchPageVersion === 1
+        route.path === '/search' && window.MangaPilotNative?.searchPageVersion === 1
           ? 'search'
           : false
             ? 'menu'
@@ -365,13 +365,13 @@ async function execute(message: NativeEnvelope) {
   const current = model.value
   const payload = message.payload
   if (message.type === 'confirmation.respond') {
-    if (window.MoviePilotNative?.confirmationsVersion !== 1) return false
+    if (window.MangaPilotNative?.confirmationsVersion !== 1) return false
     const accepted = confirmationAdapter.respond(payload)
     confirmation.value = confirmationAdapter.read()
     return accepted
   }
   if (message.type.startsWith('presentation.')) {
-    if (window.MoviePilotNative?.sheetsVersion !== 1) return false
+    if (window.MangaPilotNative?.sheetsVersion !== 1) return false
     sheetAdapter.read(pageTitle())
     return sheetAdapter.executeWhenPainted(message.type, payload).then(accepted => {
       if (accepted) sheet.value = sheetAdapter.read(pageTitle())
@@ -391,7 +391,7 @@ async function execute(message: NativeEnvelope) {
     if (payload.path === '/?shotcut=message') {
       const action = nativeGlobalActions.value.get('notifications')
       if (!action || (action.visible !== undefined && !toValue(action.visible))) return false
-      if (action.panel && window.MoviePilotNative?.panelsVersion === 1) nativeRequestedPanel.value = action.id
+      if (action.panel && window.MangaPilotNative?.panelsVersion === 1) nativeRequestedPanel.value = action.id
       else action.invoke()
     } else {
       void router.push(payload.path).catch(() => {
@@ -458,7 +458,7 @@ async function execute(message: NativeEnvelope) {
 const catalogsReady = useNativeStartupCatalogs(computed(() => routerReady.value && authenticated.value))
 const canStart = computed(() => routerReady.value && authenticated.value && catalogsReady.value)
 const cacheNegotiated = ref(false)
-if (window.MoviePilotNative?.readonlyCacheVersion === 1)
+if (window.MangaPilotNative?.readonlyCacheVersion === 1)
   useNativeReadonlyCache(cacheNegotiated, canStart, new URL(import.meta.env.VITE_API_BASE_URL, document.baseURI).href)
 watch([routerReady, () => route.path], ([ready, path]) => {
 })
@@ -483,7 +483,7 @@ const overlayObserver = new MutationObserver(records => {
     fullscreenOverlay.value = presentation.fullscreen
     const nextConfirmation = confirmationAdapter.read()
     if (JSON.stringify(nextConfirmation) !== JSON.stringify(confirmation.value)) confirmation.value = nextConfirmation
-    const nextSheet = window.MoviePilotNative?.sheetsVersion === 1 ? sheetAdapter.read(pageTitle()) : undefined
+    const nextSheet = window.MangaPilotNative?.sheetsVersion === 1 ? sheetAdapter.read(pageTitle()) : undefined
     // 弹窗内动画或正文更新不重发相同的栏位声明，保留系统交互和键盘的稳定性。
     if (JSON.stringify(nextSheet) !== JSON.stringify(sheet.value)) sheet.value = nextSheet
   })
@@ -497,7 +497,7 @@ overlayObserver.observe(document.body, {
 watch(
   canStart,
   ready => {
-    const transport = window.MoviePilotNative
+    const transport = window.MangaPilotNative
     if (!ready || bridge || transport?.transportVersion !== 1) return
     const cardMenus =
       transport.cardMenusVersion === 1

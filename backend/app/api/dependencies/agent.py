@@ -35,7 +35,7 @@ from app.schemas.agent import (
 from app.schemas.common import JsonData
 from app.startup.composition.context import AgentChatRuntime, HostRuntime
 
-AGENT_HISTORY_HEADER = "X-MoviePilot-Agent-History"
+AGENT_HISTORY_HEADER = "X-MangaPilot-Agent-History"
 
 
 def is_agent_history_json_content_type(value: Optional[str]) -> bool:

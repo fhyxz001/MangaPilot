@@ -164,7 +164,7 @@ class ILinkClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/plain, */*",
-            "User-Agent": "MoviePilot-WechatClawBot/1.0",
+            "User-Agent": "MangaPilot-WechatClawBot/1.0",
         }
         if auth_required and self.bot_token:
             headers["AuthorizationType"] = "ilink_bot_token"
@@ -1339,7 +1339,7 @@ class ILinkClient:
 
     def _parse_incoming(self, item: Dict[str, Any]) -> Optional[ILinkIncomingMessage]:
         """
-        将 getupdates 返回的原始事件归一化为 MoviePilot 可消费的入站消息。
+        将 getupdates 返回的原始事件归一化为 MangaPilot 可消费的入站消息。
 
         iLink 返回结构存在多种嵌套和字段别名，这里集中做兼容处理，统一提取
         用户、消息ID、文本、图片、语音和文件附件。

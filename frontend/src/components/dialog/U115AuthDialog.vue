@@ -129,7 +129,7 @@ function openAuthWindow() {
     'resizable=yes',
   ].join(',')
 
-  authWindow = window.open(authUrl.value, `moviepilot-u115-${props.storage}`, features)
+  authWindow = window.open(authUrl.value, `mangapilot-u115-${props.storage}`, features)
 
   if (authWindow) {
     setMessage('info', t('dialog.u115Auth.authorizing'))

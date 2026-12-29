@@ -338,7 +338,7 @@ class ColaPTSpider:
 
     def _parse_group(self, group: object) -> Optional[dict[str, Any]]:
         """
-        将 view=torrents 的单版本分组投影为 MoviePilot 资源。
+        将 view=torrents 的单版本分组投影为 MangaPilot 资源。
 
         :param group: items 中的一条分组，每组至多一个版本
         :return: 标准种子字段；没有版本的作品返回 None

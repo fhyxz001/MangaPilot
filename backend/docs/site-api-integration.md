@@ -1,8 +1,8 @@
-# MoviePilot 站点 API 接入需求
+# MangaPilot 站点 API 接入需求
 
 适用对象：PT 站点开发者及接口维护者
 
-适用范围：通过站点官方 API 接入 MoviePilot（以下简称 MP）
+适用范围：通过站点官方 API 接入 MangaPilot（以下简称 MP）
 
 版本：1.0
 
@@ -447,7 +447,7 @@ MP 已有 API Key 搜索及临时下载地址的实现案例，但不会自动�
 
 高清视界使用[官方 API 文档](https://hdarea.club/api_docs.php)中的 `https://hdarea.club/api/v1`。
 需同时更新包含 `HDArea` 适配器的后端及 `3.0.32` 或更高的站点索引资源。
-在网页「控制面板 → 安全设定 → API Key 存取令牌管理」获取 API Key，填入 MoviePilot 站点 **API Key**。
+在网页「控制面板 → 安全设定 → API Key 存取令牌管理」获取 API Key，填入 MangaPilot 站点 **API Key**。
 读取和搜索需 `read` 权限，下载需 `download` 权限，自动签到需额外的 `user` 权限；有 IP 白名单时须允许实例出口 IP。
 
 - 连接检测和用户统计使用 `GET /user/profile`，不使用 Cookie、网页会话或浏览器仿真。
@@ -473,7 +473,7 @@ MP 已有 API Key 搜索及临时下载地址的实现案例，但不会自动�
 可乐（ReelCore）使用[开放 API 文档](https://www.colapt.com/api-docs)中的 `https://www.colapt.com/api/v1`。
 需同时更新包含 `ColaPT` 适配器的后端，以及把 `colapt.com` 从 `MTorrent` 改为声明 `ColaPT` schema/parser 的站点索引资源；
 资源未切换前仍按 M-Team 兼容方式接入，不受本适配影响。
-在网页「账号设置 → API Key」新建 API Key，勾选「读取」和「下载」范围，填入 MoviePilot 站点 **API Key**。
+在网页「账号设置 → API Key」新建 API Key，勾选「读取」和「下载」范围，填入 MangaPilot 站点 **API Key**。
 每把 Key 读取类请求 60 次/分钟、下载类 120 次/分钟，带关键词的搜索另有 30 次/分钟上限；超出返回 HTTP 429 与 `Retry-After`。
 建议在站点设置中配置至少两秒访问间隔，避免订阅集中搜索触发远端限流后进入共享冷却。
 
@@ -503,8 +503,8 @@ MP 已有 API Key 搜索及临时下载地址的实现案例，但不会自动�
 
 藏宝阁（Cangbao）使用 `https://api.cangbao.ge` 提供 mTorrent 兼容接口，站点索引资源从 `3.0.46` 起声明
 `mTorrent` parser 和 `MTorrent` schema。用户在「个人主页 → 安全设置 → API Token · 第三方工具」创建个人 Token，
-填入 MoviePilot 站点设置中的 **API Key**。请求使用 `x-api-key`，不依赖网页 Cookie；接口也兼容
-`Authorization: Bearer <token>`，但 MoviePilot 固定使用 `x-api-key`。
+填入 MangaPilot 站点设置中的 **API Key**。请求使用 `x-api-key`，不依赖网页 Cookie；接口也兼容
+`Authorization: Bearer <token>`，但 MangaPilot 固定使用 `x-api-key`。
 
 - 搜索使用 `POST /api/torrent/search`，请求体包含 `keyword`、`categories`、`pageNumber` 和 `pageSize`；响应沿用
   `{"code":"0","message":"SUCCESS","data":...}` 信封以及 mTorrent 分页数据。站点分类 401–409 分别对应电影、剧集、短剧、动画、动漫、儿童、综艺、纪录和音乐，410 书籍暂不映射。
@@ -521,7 +521,7 @@ MP 已有 API Key 搜索及临时下载地址的实现案例，但不会自动�
 ### 好学 FluxTorrent 兼容层适配
 
 好学使用 `/api/v1/compat/nexusphp` 只读 JSON 兼容层，站点索引资源从 `3.0.28` 起声明 `FluxTorrent` 搜索和用户数据协议。
-登录站点后，在安全设置页面的「开放 API 令牌」中签发包含 `read` 权限的 `fxo_` 开头令牌，填入 MoviePilot 站点 **API Key**。
+登录站点后，在安全设置页面的「开放 API 令牌」中签发包含 `read` 权限的 `fxo_` 开头令牌，填入 MangaPilot 站点 **API Key**。
 API Key 为空时使用 **Token**。这枚开放 API 令牌与站点 RSS 的 passkey 分别管理。[好学安全设置](https://www.hxpt.org/my?tab=security)
 
 - 连接检测和用户资料使用 `GET /user.json`，读取等级、上传下载量、分享率、魔力、做种数量、做种体积和注册时间。
@@ -531,5 +531,5 @@ API Key 为空时使用 **Token**。这枚开放 API 令牌与站点 RSS 的 pas
 - 连接检测、用户资料及同步、异步搜索共用站点设置的请求间隔和次数窗口。
   只读 API 遇到 HTTP 503 时分别等待三秒和六秒，最多重试两次；持续失败保留失败结果。
   认证失败直接结束本次用户解析并保留接口错误。
-- 好学网关会对默认 MoviePilot User-Agent 返回 HTTP 503，适配器使用默认浏览器标识，
+- 好学网关会对默认 MangaPilot User-Agent 返回 HTTP 503，适配器使用默认浏览器标识，
   并将相同标识传递给种子下载；站点手工设置的其他 User-Agent 优先。

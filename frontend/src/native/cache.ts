@@ -238,7 +238,7 @@ export class NativeReadonlyCache {
   ): Promise<unknown> {
     const value = await client.get(path, {
       ...config,
-      headers: { 'X-MoviePilot-Native': '1', 'Cache-Control': 'no-store' },
+      headers: { 'X-MangaPilot-Native': '1', 'Cache-Control': 'no-store' },
     })
     if (signal.aborted) throw new CanceledError('native_cache_invalidated')
     const json = serializeList(value)

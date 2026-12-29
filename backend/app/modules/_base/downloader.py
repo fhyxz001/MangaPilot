@@ -115,7 +115,7 @@ class _DownloaderModuleBase(_ModuleBase, _DownloaderBase[DownloaderServiceT]):
         - #7405 改为已有任务直接返回"任务已存在"，但下载链仍按成功结算，导致同一季包先下 E01、
           再要 E02 时 E02 根本没被选中，订阅却记成已下载。
 
-        现在的原则是"MoviePilot 不推翻用户、插件或外部对已有任务的决定"，具体规则见
+        现在的原则是"MangaPilot 不推翻用户、插件或外部对已有任务的决定"，具体规则见
         ``app.domain.torrent.decide_existing_task``；这里只负责读取实时状态、执行决策并回读确认：
         - 绝不暂停任务、绝不把任何文件改为不下载、绝不删除已有任务，也不修改保存目录；
         - 只把目标中尚未选中、也不是被别人取消的文件改为下载；暂停的任务目标没下完就拒绝，只有用户手动

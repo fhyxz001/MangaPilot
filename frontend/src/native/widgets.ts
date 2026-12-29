@@ -217,5 +217,5 @@ export class NativeWidgetAdapter {
 
 /** 退出先通知当前原生会话清理组件，载荷不包含主 token 或账号资料。 */
 export function endNativeWidgetSession() {
-  if (window.MoviePilotNative?.widgetsVersion === 1) window.dispatchEvent(new Event('moviepilot:widget-logout'))
+  if (window.MangaPilotNative?.widgetsVersion === 1) window.dispatchEvent(new Event('mangapilot:widget-logout'))
 }

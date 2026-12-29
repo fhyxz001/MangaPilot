@@ -113,21 +113,21 @@ const vueConfigs = pluginVue.configs['flat/essential'].map(config => ({
 export default defineConfig([
   includeIgnoreFile(gitignorePath, {
     gitignoreResolution: true,
-    name: 'moviepilot/gitignore',
+    name: 'mangapilot/gitignore',
   }),
   globalIgnores(
     ['**/.worktrees/**', '**/vite.config.*.timestamp-*.mjs', 'src/@iconify/**', '**/*.d.ts'],
-    'moviepilot/eslint-only-ignores',
+    'mangapilot/eslint-only-ignores',
   ),
   {
     ...js.configs.recommended,
-    name: 'moviepilot/javascript',
+    name: 'mangapilot/javascript',
     files: managedFiles,
   },
   ...typescriptConfigs,
   ...vueConfigs,
   {
-    name: 'moviepilot/vue-contracts',
+    name: 'mangapilot/vue-contracts',
     files: ['**/*.vue'],
     rules: {
       'vue/multi-word-component-names': 'off',
@@ -140,7 +140,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/language-options',
+    name: 'mangapilot/language-options',
     files: managedFiles,
     linterOptions: {
       reportUnusedDisableDirectives: 'off',
@@ -154,7 +154,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/browser-globals',
+    name: 'mangapilot/browser-globals',
     files: browserFiles,
     languageOptions: {
       globals: globals.browser,
@@ -164,7 +164,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/node-globals',
+    name: 'mangapilot/node-globals',
     files: nodeFiles,
     languageOptions: {
       globals: globals.node,
@@ -175,7 +175,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/sonarjs',
+    name: 'mangapilot/sonarjs',
     files: managedFiles,
     plugins: {
       sonarjs,
@@ -183,7 +183,7 @@ export default defineConfig([
     rules: sonarRules,
   },
   {
-    name: 'moviepilot/sonarjs-locales',
+    name: 'mangapilot/sonarjs-locales',
     files: [`src/locales/**/*.{${managedScriptExtensions}}`],
     rules: {
       'sonarjs/no-hardcoded-passwords': 'off',
@@ -191,7 +191,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/source-hygiene',
+    name: 'mangapilot/source-hygiene',
     files: managedFiles,
     rules: {
       'no-debugger': 'error',
@@ -199,7 +199,7 @@ export default defineConfig([
     },
   },
   {
-    name: 'moviepilot/layout-boundary',
+    name: 'mangapilot/layout-boundary',
     files: [`src/@layouts/**/*.{${managedScriptExtensions},vue}`],
     rules: {
       'no-restricted-syntax': [

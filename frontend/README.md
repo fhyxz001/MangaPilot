@@ -2,7 +2,7 @@
 
 _中文 | [English](README_EN.md)_
 
-[MoviePilot](https://github.com/jxxghp/MoviePilot) 的前端项目，最低支持 Node.js `20.19`，推荐使用 Node.js `24`。
+[MangaPilot](https://github.com/jxxghp/MoviePilot) 的前端项目，最低支持 Node.js `20.19`，推荐使用 Node.js `24`。
 
 ## 特性
 
@@ -69,7 +69,7 @@ node dist/service.js
 
 ### 模块联邦功能
 
-MoviePilot 现已支持模块联邦（Module Federation）功能，允许插件开发者创建可动态加载的远程组件，实现更丰富的插件用户界面。
+MangaPilot 现已支持模块联邦（Module Federation）功能，允许插件开发者创建可动态加载的远程组件，实现更丰富的插件用户界面。
 
 - [模块联邦开发指南](docs/module-federation-guide.md) - 如何开发远程组件插件
 - [插件前端 SDK v1](docs/plugin-frontend-sdk.md) - 宿主能力、公开类型与原生订阅管理

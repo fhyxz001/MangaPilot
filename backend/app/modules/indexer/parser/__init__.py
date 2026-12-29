@@ -73,7 +73,7 @@ class SiteSchema(Enum):
     Bitpt = "Bitpt"
     # Rousi.pro 的 PeerGo 兼容 API。
     RousiPro = "RousiPro"
-    # SunnyPT 的 MoviePilot API。
+    # SunnyPT 的 MangaPilot API。
     SunnyPT = "SunnyPT"
     # 猪猪的实验室长期存取令牌 API。
     Piggo = "Piggo"

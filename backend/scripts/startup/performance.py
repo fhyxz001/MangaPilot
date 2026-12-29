@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-记录 MoviePilot 关键入口的冷导入耗时基线。
+记录 MangaPilot 关键入口的冷导入耗时基线。
 """
 
 import argparse
@@ -29,8 +29,8 @@ IMPORT_TARGETS = (
 )
 # 主启动各入口的冷导入中位数固定上限，单位为毫秒，不随历史采样变化。
 COLD_IMPORT_BUDGET_MS = 3000.0
-RESULT_PREFIX = "MOVIEPILOT_IMPORT_BASELINE="
-LIFECYCLE_RESULT_PREFIX = "MOVIEPILOT_LIFECYCLE_BASELINE="
+RESULT_PREFIX = "MANGAPILOT_IMPORT_BASELINE="
+LIFECYCLE_RESULT_PREFIX = "MANGAPILOT_LIFECYCLE_BASELINE="
 
 
 def measure_import(target: str) -> dict[str, Any]:
@@ -152,7 +152,7 @@ async def _probe():
     \"\"\"
     执行一次隔离生命周期并输出资源与耗时样本。
     \"\"\"
-    legacy_settings.MOVIEPILOT_SAFE_MODE = {safe_mode!r}
+    legacy_settings.MANGAPILOT_SAFE_MODE = {safe_mode!r}
     lifecycle.init_extra = _async_noop
     lifecycle.main_loop_registry.register = lambda loop: object()
     lifecycle.main_loop_registry.release = lambda owner: None

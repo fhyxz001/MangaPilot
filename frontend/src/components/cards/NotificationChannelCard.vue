@@ -78,7 +78,7 @@ function openNotificationInfoDialog() {
   )
 }
 
-// 根据通知渠道类型选择图标，App 私有推送使用 MoviePilot 品牌标志。
+// 根据通知渠道类型选择图标，App 私有推送使用 MangaPilot 品牌标志。
 const getIcon = computed(() => {
   switch (props.notification.type) {
     case 'wechat':

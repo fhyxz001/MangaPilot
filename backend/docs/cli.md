@@ -1,6 +1,6 @@
-# MoviePilot CLI
+# MangaPilot CLI
 
-`moviepilot` 是 MoviePilot 本地源码模式的一体化入口，负责本地安装、初始化、更新，以及前后端服务管理。
+`mangapilot` 是 MangaPilot 本地源码模式的一体化入口，负责本地安装、初始化、更新，以及前后端服务管理。
 
 ## 一键安装
 
@@ -12,7 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 
 - 检测操作系统
 - 自动检查并尽量安装 `git`、`curl`、`uv 0.12.5+` 和 `Python 3.14+`
-- 克隆 `MoviePilot`
+- 克隆 `MangaPilot`
 - 安装后端依赖
 - 编译并验证 Agent 中文全文索引扩展；缺少编译器或 SQLite 扩展能力时明确告警并保留检索回退
 - 按当前仓库 `version.py` 中的 `FRONTEND_VERSION` 下载对应前端 release 的 `dist.zip`
@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 - 将 `resources.v3/*` 同步到后端 `app/application/site/`
 - 下载本地 Node 运行时并安装前端运行依赖
 - 执行初始化向导
-- 创建全局 `moviepilot` 命令
+- 创建全局 `mangapilot` 命令
 - 默认启动前后端服务
 
 说明：
@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 - Linux 下安装系统依赖时通常需要 `sudo`
 - 复用已有仓库时，如果检测到已跟踪源码改动，脚本会先询问是否清空本地改动；确认后才会继续更新，拒绝或非交互模式会取消更新，不会删除被 Git 忽略的配置和运行时文件
 
-如果安装完成后当前终端仍提示找不到 `moviepilot`：
+如果安装完成后当前终端仍提示找不到 `mangapilot`：
 
 - 重新打开终端
 - 如果脚本提示使用了 `~/.local/bin`，执行 `source ~/.zshrc` 或 `source ~/.bashrc`
@@ -39,86 +39,86 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 
 本地 CLI 默认将配置目录放在程序目录外，避免直接删除程序目录时把配置一并删掉。
 
-- macOS：`~/Library/Application Support/MoviePilot`
-- Linux：`${XDG_CONFIG_HOME:-~/.config}/moviepilot`
+- macOS：`~/Library/Application Support/MangaPilot`
+- Linux：`${XDG_CONFIG_HOME:-~/.config}/mangapilot`
 
 从程序目录内的旧 `config/` 迁移配置时，仅复制目标目录中缺失的文件或目录，不覆盖已有内容。只有实际复制了内容才显示“已将现有本地配置迁移到”提示；重复执行且无需复制时不再提示。
 
-如果在交互式终端中执行一键安装脚本，或直接执行 `moviepilot setup` / `moviepilot init` 且未传入 `--config-dir`，程序会先询问配置目录，并把上面的默认路径作为默认值展示出来。
+如果在交互式终端中执行一键安装脚本，或直接执行 `mangapilot setup` / `mangapilot init` 且未传入 `--config-dir`，程序会先询问配置目录，并把上面的默认路径作为默认值展示出来。
 
 可以在安装或初始化时手动指定：
 
 ```shell
-moviepilot setup --config-dir /path/to/moviepilot-config
-moviepilot init --config-dir /path/to/moviepilot-config
+mangapilot setup --config-dir /path/to/mangapilot-config
+mangapilot init --config-dir /path/to/mangapilot-config
 ```
 
 查看当前实际配置目录：
 
 ```shell
-moviepilot config path
+mangapilot config path
 ```
 
 ## 目录说明
 
 - 后端代码：仓库根目录
-- 外置配置目录：`moviepilot config path` 输出的 `Config Dir`
+- 外置配置目录：`mangapilot config path` 输出的 `Config Dir`
 - 前端静态文件：`public/`
 - 前端本地 Node 运行时：`.runtime/node/`
-- 后端日志：`<Config Dir>/logs/moviepilot.log`
-- 后端启动日志：`<Config Dir>/logs/moviepilot.stdout.log`
+- 后端日志：`<Config Dir>/logs/mangapilot.log`
+- 后端启动日志：`<Config Dir>/logs/mangapilot.stdout.log`
   该文件同样受 `LOG_MAX_FILE_SIZE` 与 `LOG_BACKUP_COUNT` 控制
-- 前端启动日志：`<Config Dir>/logs/moviepilot.frontend.stdout.log`
+- 前端启动日志：`<Config Dir>/logs/mangapilot.frontend.stdout.log`
 
 ## 帮助与发现
 
 根帮助：
 
 ```shell
-moviepilot --help
-moviepilot help
-moviepilot commands
+mangapilot --help
+mangapilot help
+mangapilot commands
 ```
 
 分级帮助：
 
 ```shell
-moviepilot help install
-moviepilot help init
-moviepilot help setup
-moviepilot help uninstall
-moviepilot help update
-moviepilot help agent
-moviepilot help config
-moviepilot help config set
-moviepilot help database
-moviepilot help tool
-moviepilot help scheduler
+mangapilot help install
+mangapilot help init
+mangapilot help setup
+mangapilot help uninstall
+mangapilot help update
+mangapilot help agent
+mangapilot help config
+mangapilot help config set
+mangapilot help database
+mangapilot help tool
+mangapilot help scheduler
 ```
 
 配置项清单与说明：
 
 ```shell
-moviepilot config keys
-moviepilot config keys API
-moviepilot config describe API_TOKEN
+mangapilot config keys
+mangapilot config keys API
+mangapilot config describe API_TOKEN
 ```
 
 动态工具清单与参数说明：
 
 ```shell
-moviepilot tool list
-moviepilot tool show <tool_name>
+mangapilot tool list
+mangapilot tool show <tool_name>
 ```
 
-工具目录使用最终统一模式：MoviePilot 业务能力通过 `moviepilot_api` 的固定
+工具目录使用最终统一模式：MangaPilot 业务能力通过 `mangapilot_api` 的固定
 `operation_id` 调用，不再列出或接受 `query_schedulers`、`run_scheduler` 等旧业务
 工具名。对象、数组和布尔参数使用 JSON：
 
 ```shell
-moviepilot tool show moviepilot_api
-moviepilot tool run moviepilot_api operation_id=scheduler.list
-moviepilot tool run moviepilot_api operation_id=scheduler.run 'query={"job_id":"site-sync"}'
+mangapilot tool show mangapilot_api
+mangapilot tool run mangapilot_api operation_id=scheduler.list
+mangapilot tool run mangapilot_api operation_id=scheduler.run 'query={"job_id":"site-sync"}'
 ```
 
 下载器和媒体服务器的 provider 原生高级能力不注册成永久工具；内置 Agent 按需
@@ -127,59 +127,59 @@ moviepilot tool run moviepilot_api operation_id=scheduler.run 'query={"job_id":"
 ## 完整命令清单
 
 ```text
-moviepilot install deps
-moviepilot install cjk
-moviepilot install frontend
-moviepilot install resources
-moviepilot init
-moviepilot setup
-moviepilot uninstall
-moviepilot update backend
-moviepilot update frontend
-moviepilot update all
-moviepilot startup enable
-moviepilot startup disable
-moviepilot startup status
-moviepilot agent
-moviepilot start
-moviepilot stop
-moviepilot restart
-moviepilot status
-moviepilot logs
-moviepilot doctor
-moviepilot version
-moviepilot config path
-moviepilot config list
-moviepilot config get
-moviepilot config set
-moviepilot config keys
-moviepilot config describe
-moviepilot database backup
-moviepilot database list
-moviepilot database verify <filename>
-moviepilot database restore <filename> --confirm
-moviepilot tool list
-moviepilot tool show
-moviepilot tool run
-moviepilot scheduler list
-moviepilot scheduler run
-moviepilot help
-moviepilot commands
+mangapilot install deps
+mangapilot install cjk
+mangapilot install frontend
+mangapilot install resources
+mangapilot init
+mangapilot setup
+mangapilot uninstall
+mangapilot update backend
+mangapilot update frontend
+mangapilot update all
+mangapilot startup enable
+mangapilot startup disable
+mangapilot startup status
+mangapilot agent
+mangapilot start
+mangapilot stop
+mangapilot restart
+mangapilot status
+mangapilot logs
+mangapilot doctor
+mangapilot version
+mangapilot config path
+mangapilot config list
+mangapilot config get
+mangapilot config set
+mangapilot config keys
+mangapilot config describe
+mangapilot database backup
+mangapilot database list
+mangapilot database verify <filename>
+mangapilot database restore <filename> --confirm
+mangapilot tool list
+mangapilot tool show
+mangapilot tool run
+mangapilot scheduler list
+mangapilot scheduler run
+mangapilot help
+mangapilot commands
 ```
 
 ## 安装命令
 
 Agent 中文全文索引扩展会随 `install deps`、`setup` 和后端更新安装到所选 venv 的
-`lib/moviepilot/libfts5_cjk.so`。重复安装先校验源码、架构和实际加载能力，无变化时不重复编译。
+`lib/mangapilot/libfts5_cjk.so`。重复安装先校验源码、架构和实际加载能力，无变化时不重复编译。
 一键安装会尝试准备 Linux C 编译器；手动安装需要预先准备 `build-essential`（Debian/Ubuntu）、
 Xcode Command Line Tools（macOS）或 MSVC/MinGW（Windows），且 Python 的 SQLite 支持扩展加载。
 
 已有环境可以单独补装或检查，不必重新安装所有依赖：
 
 ```shell
-moviepilot install cjk
-moviepilot install cjk --venv /path/to/venv
-moviepilot install cjk --venv /path/to/venv --check
+mangapilot install cjk
+mangapilot install cjk --venv /path/to/venv
+mangapilot install cjk --venv /path/to/venv --check
 ```
 
 检查会在内存库中验证“订阅”两字搜索。失败返回非零退出码并显示原因；自动依赖安装中的
@@ -189,11 +189,11 @@ moviepilot install cjk --venv /path/to/venv --check
 安装后端依赖：
 
 ```shell
-moviepilot install deps
-moviepilot install deps --python python3.14
-moviepilot install deps --venv /path/to/venv
-moviepilot install deps --recreate
-moviepilot install deps --config-dir /path/to/moviepilot-config
+mangapilot install deps
+mangapilot install deps --python python3.14
+mangapilot install deps --venv /path/to/venv
+mangapilot install deps --recreate
+mangapilot install deps --config-dir /path/to/mangapilot-config
 ```
 
 说明：
@@ -206,11 +206,11 @@ moviepilot install deps --config-dir /path/to/moviepilot-config
 安装前端 release：
 
 ```shell
-moviepilot install frontend
-moviepilot install frontend --version latest
-moviepilot install frontend --version v3.0.0
-moviepilot install frontend --node-version 20.12.1
-moviepilot install frontend --config-dir /path/to/moviepilot-config
+mangapilot install frontend
+mangapilot install frontend --version latest
+mangapilot install frontend --version v3.0.0
+mangapilot install frontend --node-version 20.12.1
+mangapilot install frontend --config-dir /path/to/mangapilot-config
 ```
 
 说明：
@@ -224,10 +224,10 @@ moviepilot install frontend --config-dir /path/to/moviepilot-config
 安装资源文件：
 
 ```shell
-moviepilot install resources
-moviepilot install resources --resources-repo /path/to/MoviePilot-Resources
-moviepilot install resources --resource-dir /path/to/resources.v3
-moviepilot install resources --config-dir /path/to/moviepilot-config
+mangapilot install resources
+mangapilot install resources --resources-repo /path/to/MoviePilot-Resources
+mangapilot install resources --resource-dir /path/to/resources.v3
+mangapilot install resources --config-dir /path/to/mangapilot-config
 ```
 
 说明：
@@ -241,28 +241,28 @@ moviepilot install resources --config-dir /path/to/moviepilot-config
 初始化本地配置：
 
 ```shell
-moviepilot init
-moviepilot init --wizard
-moviepilot init --skip-resources
-moviepilot init --force-token
-moviepilot init --superuser admin --superuser-password 'ChangeMe123!'
-moviepilot init --config-dir /path/to/moviepilot-config
+mangapilot init
+mangapilot init --wizard
+mangapilot init --skip-resources
+mangapilot init --force-token
+mangapilot init --superuser admin --superuser-password 'ChangeMe123!'
+mangapilot init --config-dir /path/to/mangapilot-config
 ```
 
 一体化安装：
 
 ```shell
-moviepilot setup
-moviepilot setup --wizard
-moviepilot setup --frontend-version latest
-moviepilot setup --node-version 20.12.1
-moviepilot setup --skip-resources
-moviepilot setup --recreate
-moviepilot setup --superuser admin --superuser-password 'ChangeMe123!'
-moviepilot setup --config-dir /path/to/moviepilot-config
+mangapilot setup
+mangapilot setup --wizard
+mangapilot setup --frontend-version latest
+mangapilot setup --node-version 20.12.1
+mangapilot setup --skip-resources
+mangapilot setup --recreate
+mangapilot setup --superuser admin --superuser-password 'ChangeMe123!'
+mangapilot setup --config-dir /path/to/mangapilot-config
 ```
 
-`moviepilot setup` 会串行执行：
+`mangapilot setup` 会串行执行：
 
 1. 安装后端依赖，包括 `moviepilot-rust` 加速扩展
 2. 下载并安装前端 release
@@ -279,24 +279,24 @@ moviepilot setup --config-dir /path/to/moviepilot-config
 - 默认下载目录与媒体库目录
 - AI Agent
   可按需启用，并配置 `LLM_PROVIDER`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_BASE_URL`
-  与 `LLM_WEB_SEARCH_MODE`。联网搜索支持 MoviePilot 本地搜索、模型服务端搜索、
+  与 `LLM_WEB_SEARCH_MODE`。联网搜索支持 MangaPilot 本地搜索、模型服务端搜索、
   服务端优先自动回退与完全关闭；服务端模式仅在当前模型目录声明支持时生效。
   向导会尝试读取当前提供商的模型目录；目录服务不可用时仍可手动输入模型 ID。
   Google 新配置默认使用 `gemini-3.8-flash`，已有的 `LLM_MODEL` 配置继续保留。
   当前可识别 OpenAI、Anthropic Claude、Google Gemini、xAI Grok 与 DeepSeek
   官方端点已公布的服务端联网搜索能力，第三方兼容端点不会被自动误判。
 - 下载目录按下载器内部路径原样保存，可用于远程下载器和路径映射；向导不会在本机解析或创建它。
-  媒体库目录是 MoviePilot 本地路径，向导会确保其存在。
+  媒体库目录是 MangaPilot 本地路径，向导会确保其存在。
   V3 的保存路径需位于已配置的下载目录内。Windows 下载目录可填写 `F:\downloads\qb`
   或 `F:/downloads/qb`，提交时统一使用正斜杠；不能填写盘符相对路径或 `..`。
-  两端路径不同时，可在下载器路径映射中把 MoviePilot 的目录（如 `/downloads/nuc`）映射到
-  Windows 下载器目录 `F:\downloads\qb`，订阅选择 MoviePilot 一侧的目录。
-  仅提交远程下载任务不需要 SMB；如需 MoviePilot 整理下载文件，存储路径还需能够实际访问文件，
+  两端路径不同时，可在下载器路径映射中把 MangaPilot 的目录（如 `/downloads/nuc`）映射到
+  Windows 下载器目录 `F:\downloads\qb`，订阅选择 MangaPilot 一侧的目录。
+  仅提交远程下载任务不需要 SMB；如需 MangaPilot 整理下载文件，存储路径还需能够实际访问文件，
   可使用已挂载目录或配置对应的 SMB 存储。
 - 用户站点认证
   可按需选择认证站点，并按站点要求填写用户名、UID、Passkey 等参数
 - 开机自启
-  可按需启用，MoviePilot 会根据当前操作系统注册登录自启动
+  可按需启用，MangaPilot 会根据当前操作系统注册登录自启动
 - 下载器
 - 媒体服务器
 - 消息通知渠道
@@ -336,11 +336,11 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 管理当前本地安装的开机自启：
 
 ```shell
-moviepilot startup status
-moviepilot startup enable
-moviepilot startup disable
-moviepilot startup enable --venv /path/to/venv
-moviepilot startup enable --config-dir /path/to/moviepilot-config
+mangapilot startup status
+mangapilot startup enable
+mangapilot startup disable
+mangapilot startup enable --venv /path/to/venv
+mangapilot startup enable --config-dir /path/to/mangapilot-config
 ```
 
 说明：
@@ -355,15 +355,15 @@ moviepilot startup enable --config-dir /path/to/moviepilot-config
 卸载本地安装产物：
 
 ```shell
-moviepilot uninstall
-moviepilot uninstall --venv /path/to/venv
-moviepilot uninstall --config-dir /path/to/moviepilot-config
+mangapilot uninstall
+mangapilot uninstall --venv /path/to/venv
+mangapilot uninstall --config-dir /path/to/mangapilot-config
 ```
 
 说明：
 
 - 卸载时会先停止当前 CLI 管理的前后端服务
-- 会删除本地虚拟环境、前端运行时、本地 Node 运行时、全局 `moviepilot` 软链接，以及同步到 `app/application/site` 的资源文件
+- 会删除本地虚拟环境、前端运行时、本地 Node 运行时、全局 `mangapilot` 软链接，以及同步到 `app/application/site` 的资源文件
 - 如果之前注册过开机自启，卸载时也会一并取消
 - 会询问是否同时删除配置目录，默认不删除
 - 如果当前使用的是仓库内 legacy `config/` 目录，确认删除后其中的 `category.yaml` 等配置文件也会一起删除
@@ -375,28 +375,28 @@ moviepilot uninstall --config-dir /path/to/moviepilot-config
 更新后端：
 
 ```shell
-moviepilot update backend
-moviepilot update backend --ref latest
-moviepilot update backend --ref v3
-moviepilot update backend --ref v3.0.0
+mangapilot update backend
+mangapilot update backend --ref latest
+mangapilot update backend --ref v3
+mangapilot update backend --ref v3.0.0
 ```
 
 更新前端：
 
 ```shell
-moviepilot update frontend
-moviepilot update frontend --frontend-version latest
-moviepilot update frontend --frontend-version v3.0.0
+mangapilot update frontend
+mangapilot update frontend --frontend-version latest
+mangapilot update frontend --frontend-version v3.0.0
 ```
 
 整体更新：
 
 ```shell
-moviepilot update
-moviepilot update all --dev
-moviepilot update all --no-dev
-moviepilot update all --ref latest --frontend-version latest
-moviepilot update all --skip-resources
+mangapilot update
+mangapilot update all --dev
+mangapilot update all --no-dev
+mangapilot update all --ref latest --frontend-version latest
+mangapilot update all --skip-resources
 ```
 
 说明：
@@ -404,27 +404,27 @@ moviepilot update all --skip-resources
 - `update backend` 会更新 Git 仓库并重新安装后端依赖，包括 `moviepilot-rust` 加速扩展
 - 在线更新后端时会强制同步 `origin` 的全部标签，覆盖同名本地标签，以支持 Release 重建；仅存在于本地的标签会保留。分支仍仅允许快进更新，离线更新不同步标签
 - 后端更新前如果检测到已跟踪源码改动，CLI 会列出部分文件并询问是否清空；确认后执行清理并继续更新，拒绝或非交互模式会取消更新
-- `MOVIEPILOT_UPDATE_DEV=true` 时，`moviepilot update` 默认使用 DEV 模式；`--dev` / `--no-dev` 可临时覆盖，省略目标时更新全部组件。进程环境变量优先于配置目录中的 `app.env`
+- `MANGAPILOT_UPDATE_DEV=true` 时，`mangapilot update` 默认使用 DEV 模式；`--dev` / `--no-dev` 可临时覆盖，省略目标时更新全部组件。进程环境变量优先于配置目录中的 `app.env`
 - DEV 模式后端跟踪当前开发分支，处于 Release 的 detached HEAD 时回到 `v3`；前端下载最新 Release 的 `dist.zip`。显式 `--ref` / `--frontend-version` 优先于默认选择
 - DEV 模式每次更新前端都会重新下载并替换发布包，即使版本号相同或显式指定了 `--frontend-version`，以获取同版本重新打包的内容
 - 非 DEV 模式下，`update frontend` 会按当前仓库 `version.py` 中的 `FRONTEND_VERSION` 下载并替换前端 release
 - `update all` 会先更新后端，再按所选模式更新前端，默认也会同步资源文件
-- 更新前请先执行 `moviepilot stop`
+- 更新前请先执行 `mangapilot stop`
 
 ## Agent 命令
 
 直接给智能体发送一次请求：
 
 ```shell
-moviepilot agent 帮我分析最近一次搜索失败的原因
-moviepilot agent --user-id admin 帮我检查当前下载器配置
-moviepilot agent --session cli-debug-1 帮我看看为什么没有自动整理
-moviepilot agent --new-session 帮我总结当前系统配置有什么明显问题
+mangapilot agent 帮我分析最近一次搜索失败的原因
+mangapilot agent --user-id admin 帮我检查当前下载器配置
+mangapilot agent --session cli-debug-1 帮我看看为什么没有自动整理
+mangapilot agent --new-session 帮我总结当前系统配置有什么明显问题
 ```
 
 说明：
 
-- `moviepilot agent` 直接在本地环境里发起一次智能体请求
+- `mangapilot agent` 直接在本地环境里发起一次智能体请求
 - 请在独立 CLI 进程中执行；入口会装配正式数据、配置及 Agent/Chain 能力，完成后按依赖顺序关闭资源
 - 默认每次可自动创建新会话，也可以通过 `--session` 指定会话 ID
 - 使用相同用户和 `--session` 可在下一次 CLI 调用恢复持久化历史；模型异常或取消也会执行资源关闭
@@ -432,28 +432,28 @@ moviepilot agent --new-session 帮我总结当前系统配置有什么明显问�
 
 ## 服务管理命令
 
-`moviepilot start/stop/restart/status` 统一管理前后端。本地状态文件必须是 JSON 对象；无法解析或包含数组、字符串等非对象值时，按无有效状态记录处理，再按既有流程探测服务。
+`mangapilot start/stop/restart/status` 统一管理前后端。本地状态文件必须是 JSON 对象；无法解析或包含数组、字符串等非对象值时，按无有效状态记录处理，再按既有流程探测服务。
 
 启动、停止、重启与状态：
 
 ```shell
-moviepilot start
-moviepilot start --timeout 60
-moviepilot start --safe
-moviepilot stop
-moviepilot stop --timeout 30 --force
-moviepilot restart
-moviepilot restart --start-timeout 60 --stop-timeout 30
-moviepilot status
-moviepilot version
+mangapilot start
+mangapilot start --timeout 60
+mangapilot start --safe
+mangapilot stop
+mangapilot stop --timeout 30 --force
+mangapilot restart
+mangapilot restart --start-timeout 60 --stop-timeout 30
+mangapilot status
+mangapilot version
 ```
 
 说明：
 
 - `start` 会先启动后端，再启动前端；普通 `start` / `restart` 不检查、不下载、不安装更新，DEV 模式也不例外
-- 本地 CLI 会优先使用项目根目录 `venv/bin/moviepilot-python`；该入口不存在时回退到同一目录的 `venv/bin/python`，手工启动、更新和开机自启保持一致
+- 本地 CLI 会优先使用项目根目录 `venv/bin/mangapilot-python`；该入口不存在时回退到同一目录的 `venv/bin/python`，手工启动、更新和开机自启保持一致
 - `start --safe` 会以安全模式启动后端，本次启动跳过插件、调度器、监控、命令和工作流等后台扩展能力，不修改用户配置
-- `MOVIEPILOT_AUTO_UPDATE` 为布尔开关，默认 `false`；只有 `true` 启用后台 Release 检查和版本提醒，保存后定时服务热更新。`AUTO_UPDATE_RESOURCE` 独立控制站点资源检查和提醒；任一开关开启即启用检测服务，且只检查对应目标，两者均关闭才移除服务。`MOVIEPILOT_UPDATE_DEV` 为独立布尔开关，默认 `false`；设为 `true` 时手动 `moviepilot update` 默认使用 DEV 更新模式。旧 `dev/release` 值统一转换为 `MOVIEPILOT_AUTO_UPDATE=true`；旧 `dev` 在未显式配置新开关时迁移为 `MOVIEPILOT_UPDATE_DEV=true`
+- `MANGAPILOT_AUTO_UPDATE` 为布尔开关，默认 `false`；只有 `true` 启用后台 Release 检查和版本提醒，保存后定时服务热更新。`AUTO_UPDATE_RESOURCE` 独立控制站点资源检查和提醒；任一开关开启即启用检测服务，且只检查对应目标，两者均关闭才移除服务。`MANGAPILOT_UPDATE_DEV` 为独立布尔开关，默认 `false`；设为 `true` 时手动 `mangapilot update` 默认使用 DEV 更新模式。旧 `dev/release` 值统一转换为 `MANGAPILOT_AUTO_UPDATE=true`；旧 `dev` 在未显式配置新开关时迁移为 `MANGAPILOT_UPDATE_DEV=true`
 - Release 更新由后台每 6 小时检查 GitHub Release；管理员确认后先静默下载安装包并显示进度，下载完成后再次确认重启，通过专门的内部更新入口安装已下载且通过 SHA-256 校验的包后再启动服务
 - Web 更新提示沿用“升级 / 立即重启”入口：同时发现主程序和站点资源更新时，依次准备主程序、后端声明的配套前端和最新站点资源，全部就绪后只重启一次；只有一类更新时保持对应卡片，底部只显示一个升级或重启按钮。重启前主动检查最新版本，可将旧待安装目标替换为更高版本并继续下载；API 仍支持指定单类更新。定时检查、检查失败及无更高版本时仍保留已下载包，下载和安装中不会更换目标。正式 V3 更新按版本号选择最高版本，支持跨多个 V3 小版本直接安装完整包；V2 到 V3 不属于此流程。站点原生扩展随重启加载，普通启动/重启不会检查或下载更新。
 - `GITHUB_PROXY` 镜像前缀可省略尾斜杠，允许带路径；修改配置仍遵循设置项的重启提示。站点资源清单、目录和文件遇到连接失败、超时或暂时性 HTTP 错误时最多尝试三次，间隔一秒、两秒；文件重试从头下载，失败内容不会进入安装清单。下载动作刷新一次清单并在后台复用，避免重复请求或沿用旧检查结果。错误摘要包含检查或下载阶段及具体网络原因；`state=failed` 表示操作失败，`can_update=true` 表示允许重试，只有 `can_install=true` 才能安装。
@@ -468,10 +468,10 @@ moviepilot version
 离线诊断：
 
 ```shell
-moviepilot doctor
-moviepilot doctor --json
-moviepilot doctor --fix
-moviepilot doctor --deep
+mangapilot doctor
+mangapilot doctor --json
+mangapilot doctor --fix
+mangapilot doctor --deep
 ```
 
 说明：
@@ -482,18 +482,18 @@ moviepilot doctor --deep
 - `--deep` 执行可能较慢的深度探测，例如 PostgreSQL TCP 连通性检查
 - Doctor 只分析最近 24 小时日志，并跨主日志、控制台镜像和插件独立日志聚合相同错误
 - 插件日志异常会保留为诊断告警并标记 `affects_report_status=false`，但不会单独降低系统整体状态；`summary.advisory` 单独统计这类建议项，核心错误仍正常参与状态聚合
-- Docker 环境可使用 `docker exec <container> moviepilot doctor`；如果容器已退出，也可用镜像挂载同一配置目录运行 `python -m app.cli doctor`
+- Docker 环境可使用 `docker exec <container> mangapilot doctor`；如果容器已退出，也可用镜像挂载同一配置目录运行 `python -m app.cli doctor`
 
 日志：
 
 ```shell
-moviepilot logs
-moviepilot logs --lines 100
-moviepilot logs --stdio
-moviepilot logs --frontend
-moviepilot logs --follow
-moviepilot logs --frontend --follow
-moviepilot logs --stdio --follow
+mangapilot logs
+mangapilot logs --lines 100
+mangapilot logs --stdio
+mangapilot logs --frontend
+mangapilot logs --follow
+mangapilot logs --frontend --follow
+mangapilot logs --stdio --follow
 ```
 
 说明：
@@ -507,46 +507,46 @@ moviepilot logs --stdio --follow
 查看配置路径：
 
 ```shell
-moviepilot config path
+mangapilot config path
 ```
 
 查看当前配置：
 
 ```shell
-moviepilot config list
-moviepilot config list --show-secrets
+mangapilot config list
+mangapilot config list --show-secrets
 ```
 
 读取和写入单个配置：
 
 ```shell
-moviepilot config get PORT
-moviepilot config set PORT 3001
-moviepilot config set NGINX_PORT 3000
-moviepilot config set API_TOKEN your-token-here
-moviepilot config set ACOUSTID_API_KEY your-acoustid-client-key
-moviepilot config set LRCLIB_BASE_URL https://lrclib.net
-moviepilot config set AMLL_BASE_URL https://api.amll.dev
-moviepilot config set LYRICS_BATCH_TIMEOUT 120
-moviepilot config set LYRICS_PROVIDER_RETRY_MAX_WAIT 5
-moviepilot config set RMT_LYRICSEXT .lrc,.lyrics
-moviepilot config set MUSIC_METADATA_TO_SIMPLIFIED true
-moviepilot config set MUSIC_ARTIST_CANONICAL_NAME true
-moviepilot config set MUSIC_ARTIST_NAME_FALLBACK zh_then_latin
-moviepilot config set MUSIC_LYRICS_TO_SIMPLIFIED true
-moviepilot config set MUSIC_LOCAL_COVER_ENABLE true
-moviepilot config set MUSIC_COVER_FILE_PATTERNS 'cover.jpg,folder.jpg,front.jpg,*.png'
-moviepilot config set MUSIC_RELEASE_REGION_PRIORITY CN,TW,HK
-moviepilot config set MUSIC_RELEASE_SCRIPT_PRIORITY Hans,Hant,Latn
-moviepilot config set MUSIC_TRACK_MATCH fallback_ignore_duration
+mangapilot config get PORT
+mangapilot config set PORT 3001
+mangapilot config set NGINX_PORT 3000
+mangapilot config set API_TOKEN your-token-here
+mangapilot config set ACOUSTID_API_KEY your-acoustid-client-key
+mangapilot config set LRCLIB_BASE_URL https://lrclib.net
+mangapilot config set AMLL_BASE_URL https://api.amll.dev
+mangapilot config set LYRICS_BATCH_TIMEOUT 120
+mangapilot config set LYRICS_PROVIDER_RETRY_MAX_WAIT 5
+mangapilot config set RMT_LYRICSEXT .lrc,.lyrics
+mangapilot config set MUSIC_METADATA_TO_SIMPLIFIED true
+mangapilot config set MUSIC_ARTIST_CANONICAL_NAME true
+mangapilot config set MUSIC_ARTIST_NAME_FALLBACK zh_then_latin
+mangapilot config set MUSIC_LYRICS_TO_SIMPLIFIED true
+mangapilot config set MUSIC_LOCAL_COVER_ENABLE true
+mangapilot config set MUSIC_COVER_FILE_PATTERNS 'cover.jpg,folder.jpg,front.jpg,*.png'
+mangapilot config set MUSIC_RELEASE_REGION_PRIORITY CN,TW,HK
+mangapilot config set MUSIC_RELEASE_SCRIPT_PRIORITY Hans,Hant,Latn
+mangapilot config set MUSIC_TRACK_MATCH fallback_ignore_duration
 ```
 
 音乐总开关 `MUSIC_ENABLE` 默认开启，可在网页“设定 → 高级设置 → 媒体”维护，也可使用
-`moviepilot config set MUSIC_ENABLE false` 关闭。保存后立即停止接纳音乐搜索、订阅、推荐、整理及音乐库同步，
+`mangapilot config set MUSIC_ENABLE false` 关闭。保存后立即停止接纳音乐搜索、订阅、推荐、整理及音乐库同步，
 网页和原生 App 隐藏音乐入口、来源及专属设置；已保存的订阅、历史和配置保留，重新开启后恢复使用。
 默认关闭时纯音乐 PT 站点访问也被屏蔽，混合站点的影视功能保持可用。
 如需继续签到和刷新账号状态，可在同一页面开启“关闭音乐后保留站点访问”，或设置
-`moviepilot config set MUSIC_SITE_ACCESS_ENABLE true`。该选项默认关闭，保存后立即生效；
+`mangapilot config set MUSIC_SITE_ACCESS_ENABLE true`。该选项默认关闭，保存后立即生效；
 它允许已接入的纯音乐站点继续访问，不会开启音乐搜索、订阅、下载、整理及音乐库同步。
 CookieCloud 不自动探测或添加纯音乐站点，也不会重新创建已停用站点；需要音乐站点时请手工添加。
 插件通过宿主模块及网络 SDK 调用时遵循相同约束；自行使用第三方网络库的插件需单独停用相关任务。
@@ -559,12 +559,12 @@ CookieCloud 不自动探测或添加纯音乐站点，也不会重新创建已�
 查看所有可配置项：
 
 ```shell
-moviepilot config keys
-moviepilot config keys DB_
-moviepilot config keys --show-current
-moviepilot config keys --show-current --show-secrets
-moviepilot config describe PORT
-moviepilot config describe API_TOKEN --show-secrets
+mangapilot config keys
+mangapilot config keys DB_
+mangapilot config keys --show-current
+mangapilot config keys --show-current --show-secrets
+mangapilot config describe PORT
+mangapilot config describe API_TOKEN --show-secrets
 ```
 
 说明：
@@ -595,51 +595,51 @@ moviepilot config describe API_TOKEN --show-secrets
 创建一次在线一致备份：
 
 ```shell
-moviepilot database backup
+mangapilot database backup
 ```
 
 列出本地备份，并按文件名重新校验：
 
 ```shell
-moviepilot database list
-moviepilot database verify <filename>
+mangapilot database list
+mangapilot database verify <filename>
 ```
 
-MoviePilot 停止运行后，可通过明确确认执行离线还原：
+MangaPilot 停止运行后，可通过明确确认执行离线还原：
 
 ```shell
-moviepilot database restore <filename> --confirm
+mangapilot database restore <filename> --confirm
 ```
 
 Docker Compose 部署应复用原服务的环境变量和 `/config` 挂载，在服务停止后运行一次性 CLI：
 
 ```shell
 docker compose stop <service>
-docker compose run --rm --no-deps --entrypoint moviepilot <service> database restore <filename> --confirm
+docker compose run --rm --no-deps --entrypoint mangapilot <service> database restore <filename> --confirm
 docker compose start <service>
 ```
 
-`<service>` 是 Compose 文件中的 MoviePilot 服务名，不是容器名。
+`<service>` 是 Compose 文件中的 MangaPilot 服务名，不是容器名。
 
 说明：
 
 - SQLite 使用在线备份 API，PostgreSQL 使用镜像内置的 `pg_dump` custom format
 - SQLite 插件自有数据库会在创建宿主备份时同步备份到 `database_backup/plugins/<插件ID>/`，文件名格式为 `<插件ID>_<插件版本>_sqlite_<时间>.db`
 - PostgreSQL 插件自有数据库使用独立 schema；插件建库会校验当前账号的 schema 使用和建表权限，权限不足时插件不会进入运行态
-- PostgreSQL 备份和还原优先使用同主版本客户端。镜像提供 PostgreSQL 16 和 18 客户端。当默认客户端为 17 或以上且找不到同主版本工具时，PostgreSQL 12 至 15 使用镜像内的 16 客户端。源码部署需安装相应的 `pg_dump` 和 `pg_restore`，并让 MoviePilot 能从 `PATH` 或系统安装目录找到工具。
+- PostgreSQL 备份和还原优先使用同主版本客户端。镜像提供 PostgreSQL 16 和 18 客户端。当默认客户端为 17 或以上且找不到同主版本工具时，PostgreSQL 12 至 15 使用镜像内的 16 客户端。源码部署需安装相应的 `pg_dump` 和 `pg_restore`，并让 MangaPilot 能从 `PATH` 或系统安装目录找到工具。
 - PostgreSQL 归档校验只检查归档目录。切换前应在隔离空库实际还原一次。升级后的库可能包含旧归档未记录的表，回退到旧结构应恢复到空库。
 - 默认目录为配置目录下的 `database_backup/`，可通过 `DB_BACKUP_PATH` 调整
 - 备份、列举和校验可独立通过 CLI 执行
-- 还原会覆盖当前数据库，执行前必须停止 MoviePilot；运行中的 Web API 和插件 SDK 不提供还原入口
+- 还原会覆盖当前数据库，执行前必须停止 MangaPilot；运行中的 Web API 和插件 SDK 不提供还原入口
 
 ## SQLite 离线压缩
 
 定时清理删除过期记录后，SQLite 会在主库内复用释放的页。需要缩小 `user.db` 时，先创建并校验
-数据库备份，停止 MoviePilot 及使用同一文件的其他进程，在主库所在磁盘预留约两倍当前主库大小
+数据库备份，停止 MangaPilot 及使用同一文件的其他进程，在主库所在磁盘预留约两倍当前主库大小
 的空闲空间，再执行压缩。
 
 ```shell
-moviepilot database compact --confirm
+mangapilot database compact --confirm
 ```
 
 命令独占当前配置目录中的 `user.db`，报告压缩前后的字节数。仍有活跃连接占用数据库时会退出，
@@ -649,7 +649,7 @@ Docker Compose 部署应沿用原服务的环境变量和 `/config` 挂载。
 
 ```shell
 docker compose stop <service>
-docker compose run --rm --no-deps --entrypoint moviepilot <service> database compact --confirm
+docker compose run --rm --no-deps --entrypoint mangapilot <service> database compact --confirm
 docker compose start <service>
 ```
 
@@ -658,21 +658,21 @@ docker compose start <service>
 列出所有 MCP 工具：
 
 ```shell
-moviepilot tool list
+mangapilot tool list
 ```
 
 查看单个工具的参数说明：
 
 ```shell
-moviepilot tool show moviepilot_api
-moviepilot tool show agent_task
+mangapilot tool show mangapilot_api
+mangapilot tool show agent_task
 ```
 
 运行工具：
 
 ```shell
-moviepilot tool run moviepilot_api operation_id=scheduler.list
-moviepilot tool run moviepilot_api operation_id=media.search 'query={"title":"流浪地球","type":"media"}'
+mangapilot tool run mangapilot_api operation_id=scheduler.list
+mangapilot tool run mangapilot_api operation_id=media.search 'query={"title":"流浪地球","type":"media"}'
 ```
 
 说明：
@@ -683,10 +683,10 @@ moviepilot tool run moviepilot_api operation_id=media.search 'query={"title":"�
 - 工具命令自动解析本地 REST API 的 `success/message/data` 响应信封；`tool run` 输出
   `data.result` 中的 JSON 或普通文本，返回内容为空时显示成功提示。
 - REST 请求失败时显示服务端错误原因并返回非零退出码，不输出整个工具目录响应。
-- MoviePilot 业务能力统一通过 `moviepilot_api` 的固定 `operation_id` 调用；不接受任意 URL、method、认证头或 Token，也不兼容旧业务工具名
+- MangaPilot 业务能力统一通过 `mangapilot_api` 的固定 `operation_id` 调用；不接受任意 URL、method、认证头或 Token，也不兼容旧业务工具名
 - 涉及精确媒体身份的 operation 统一使用 `media_source` + `media_id`，两个字段必须成对传递并复用搜索结果
 - `read_skill`、`read_file`、`read_log`、`write_file`、`edit_file` 和 `execute_command`
-  属于内置 Agent 的本地敏感能力，不通过 MCP/`moviepilot tool` 暴露；插件开发时
+  属于内置 Agent 的本地敏感能力，不通过 MCP/`mangapilot tool` 暴露；插件开发时
   由 Agent 按当前用户权限直接调用这些工具。
 - `read_log` 只能读取日志目录内的 `.log` 文件，单次扫描最近 1MB 并按级别、关键字
   筛选后返回有限条数的记录；该工具不修改任何文件。
@@ -701,13 +701,13 @@ moviepilot tool run moviepilot_api operation_id=media.search 'query={"title":"�
 列出调度任务：
 
 ```shell
-moviepilot scheduler list
+mangapilot scheduler list
 ```
 
 立即执行调度任务：
 
 ```shell
-moviepilot scheduler run subscribe_refresh
+mangapilot scheduler run subscribe_refresh
 ```
 
 `scheduler list/run` 通过工具网关解析 REST 信封和内部业务响应。列表显示任务 ID、状态、

@@ -21,7 +21,7 @@ Use the following as likely shared-impact boundaries. Run the full test suite wh
 - `app/chain/base.py` — chain base class
 - `app/modules/__init__.py` — module base class
 - `app/main.py` — application startup
-- The CLI entrypoint (`moviepilot`)
+- The CLI entrypoint (`mangapilot`)
 - Agent runtime (`app/agent/`)
 - Any shared schema in `app/schemas/types.py`
 
@@ -58,10 +58,10 @@ uv run --locked --no-sync pylint app/
 
 ```bash
 uv export --quiet --locked --no-dev --no-emit-project \
-  --output-file /tmp/moviepilot-audit-requirements.txt
+  --output-file /tmp/mangapilot-audit-requirements.txt
 uvx --from pip-audit pip-audit \
   --require-hashes --disable-pip --strict --progress-spinner off \
-  --requirement /tmp/moviepilot-audit-requirements.txt
+  --requirement /tmp/mangapilot-audit-requirements.txt
 ```
 
 - Run after runtime dependency changes; the release workflow audits the same locked dependency set before publishing images.
@@ -109,9 +109,9 @@ Password login (`/api/v1/login/access-token`) is protected by `app/application/s
 ## Secrets Management
 
 - Never hardcode secrets (API keys, passwords, tokens) in source code.
-- All secrets are configured via environment variables or `.moviepilot.env` and accessed through `settings`.
+- All secrets are configured via environment variables or `.mangapilot.env` and accessed through `settings`.
 - Never log or serialize `settings.API_TOKEN`, `settings.DB_PASSWORD`, or any field with `Secret` in its name.
-- Do not commit `.moviepilot.env`, `*.db`, or any file under `config/` — these are local runtime state.
+- Do not commit `.mangapilot.env`, `*.db`, or any file under `config/` — these are local runtime state.
 
 ---
 

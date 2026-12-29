@@ -41,7 +41,7 @@ class ThreadHelper(metaclass=Singleton):
         """
         return OwnedThreadPoolExecutor(
             max_workers=get_runtime_setting('CONF').threadpool,
-            thread_name_prefix="moviepilot-pool",
+            thread_name_prefix="mangapilot-pool",
         )
 
     @staticmethod
@@ -51,7 +51,7 @@ class ThreadHelper(metaclass=Singleton):
         """
         return OwnedThreadPoolExecutor(
             max_workers=INTERACTIVE_THREAD_WORKERS,
-            thread_name_prefix="moviepilot-interactive",
+            thread_name_prefix="mangapilot-interactive",
         )
 
     def submit(

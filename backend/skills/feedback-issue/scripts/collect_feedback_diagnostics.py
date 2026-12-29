@@ -80,7 +80,7 @@ _FEEDBACK_VERB_PHRASES: tuple[str, ...] = (
 )
 _FEEDBACK_TARGET_TOKENS: tuple[str, ...] = (
     "issue", "bug", "问题", "错误报告",
-    "上游", "mp", "moviepilot", "需求", "功能", "feature",
+    "上游", "mp", "mangapilot", "需求", "功能", "feature",
 )
 _FEEDBACK_STANDALONE_PHRASES: tuple[str, ...] = (
     "file an issue", "report a bug", "open an upstream issue",
@@ -124,7 +124,7 @@ def candidate_log_files() -> list[Path]:
     """
     返回反馈诊断可读取的主日志和插件日志文件。
     """
-    files = [settings.LOG_PATH / "moviepilot.log"]
+    files = [settings.LOG_PATH / "mangapilot.log"]
     plugin_log_dir = settings.LOG_PATH / "plugins"
     if plugin_log_dir.exists():
         files.extend(sorted(plugin_log_dir.rglob("*.log")))
@@ -136,9 +136,9 @@ def collect_doctor_report() -> dict:
     调用离线 doctor 命令收集结构化诊断报告。
     """
     commands = []
-    moviepilot_bin = shutil.which("moviepilot")
-    if moviepilot_bin:
-        commands.append([moviepilot_bin, "doctor", "--json"])
+    mangapilot_bin = shutil.which("mangapilot")
+    if mangapilot_bin:
+        commands.append([mangapilot_bin, "doctor", "--json"])
     commands.append([sys.executable, "-m", "app.cli", "doctor", "--json"])
     last_error = "doctor 命令不可用"
 
@@ -454,7 +454,7 @@ def parse_args() -> argparse.Namespace:
     """
     解析命令行参数。
     """
-    parser = argparse.ArgumentParser(description="收集 MoviePilot 反馈 Issue 诊断日志")
+    parser = argparse.ArgumentParser(description="收集 MangaPilot 反馈 Issue 诊断日志")
     parser.add_argument("--original-user-request", required=True, help="触发反馈的用户原话")
     parser.add_argument("--keyword", action="append", default=[], help="用于过滤日志的具体关键词，可重复")
     parser.add_argument("--max-lines", type=int, default=80, help="最多保留的日志行数")

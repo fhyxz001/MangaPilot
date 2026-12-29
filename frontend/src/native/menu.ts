@@ -264,6 +264,6 @@ export function registerNativeMenuClose(close: () => void) {
 
 /** 新 Sheet 出现时先结束网页菜单状态；普通网页与旧容器不受影响。 */
 export function closeNativeMenus() {
-  if (!nativeChromeActive.value || window.MoviePilotNative?.sheetsVersion !== 1) return
+  if (!nativeChromeActive.value || window.MangaPilotNative?.sheetsVersion !== 1) return
   for (const close of closers) close()
 }

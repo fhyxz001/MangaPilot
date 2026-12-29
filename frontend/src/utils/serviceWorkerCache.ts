@@ -81,7 +81,7 @@ export function usesHttpResourceCache(url: Pick<URL, 'pathname'>): boolean {
 /** 识别原生榜单的专用 no-store 标记；业务 API 现统一走 NetworkOnly，不以此标记授予缓存权限。 */
 export function bypassNativeApiCache(request: Pick<Request, 'headers'>): boolean {
   return (
-    request.headers.get('X-MoviePilot-Native') === '1' &&
+    request.headers.get('X-MangaPilot-Native') === '1' &&
     (request.headers.get('Cache-Control') ?? '').split(',').some(value => value.trim().toLowerCase() === 'no-store')
   )
 }

@@ -42,5 +42,5 @@ export function hexagonVertices(cx: number, cy: number, r: number): Point[] {
   })
 }
 
-/** 缺图时的外形：取自 MoviePilot Logo 的六边形，勋章约占画面八成。 */
+/** 缺图时的外形：取自 MangaPilot Logo 的六边形，勋章约占画面八成。 */
 export const FALLBACK_OUTLINE: Point[] = roundedPolygon(hexagonVertices(0.5, 0.5, 0.44), 0.06)

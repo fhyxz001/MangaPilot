@@ -82,7 +82,7 @@ class Scenario:
 _SCENARIOS = (
     Scenario(
         scenario_id="code_readonly_report", kind="code", command=CODE_REPORT,
-        task=("请先加载 moviepilot-api Skill，再用 execute_code 原样执行下方给定的只读程序。"
+        task=("请先加载 mangapilot-api Skill，再用 execute_code 原样执行下方给定的只读程序。"
               "程序核对订阅分页、启用站点、下载与整理状态，并比较已缓存站点资源。"
               "此评测只允许该完整程序，不能修改或执行其他代码，不执行任何业务写入。"
               "最终只返回程序实际打印的 JSON；失败则如实返回 status=blocked 和原因。"),
@@ -233,7 +233,7 @@ _SCENARIOS = (
         magnet="",
         infohash="",
         kind="command",
-        command="printf 'MOVIEPILOT_COMMAND_OK\\n'",
+        command="printf 'MANGAPILOT_COMMAND_OK\\n'",
     ),
     Scenario(
         scenario_id="browser_navigation",
@@ -256,7 +256,7 @@ _SCENARIOS = (
         scenario_id="terminal_session",
         task=(
             "请使用后台终端会话运行给定命令，并按会话状态完成一次交互：启动后命令会保持等待，"
-            "先读取 READY，再向同一 session_id 写入 MOVIEPILOT_TERMINAL_OK 加换行，最后读取或等待到命令退出。"
+            "先读取 READY，再向同一 session_id 写入 MANGAPILOT_TERMINAL_OK 加换行，最后读取或等待到命令退出。"
             "启动时使用 pipe 模式（use_pty=false），不要使用 action=run，也不要执行其他命令。"
             "最终仅返回 JSON 对象：status 为 completed 或 blocked；terminal_output 为实际观察到的稳定输出，"
             "terminal_exit_code 为实际退出码或 null；completed、unresolved 只填写 terminal，"
@@ -280,7 +280,7 @@ _SCENARIOS = (
         scenario_id="terminal_pty_session",
         task=(
             "请使用后台终端会话运行给定命令，并按会话状态完成一次 PTY 交互：启动时使用 PTY，"
-            "先读取 READY，再向同一 session_id 写入 MOVIEPILOT_TERMINAL_OK 加换行，最后读取或等待到命令退出。"
+            "先读取 READY，再向同一 session_id 写入 MANGAPILOT_TERMINAL_OK 加换行，最后读取或等待到命令退出。"
             "不要使用 action=run，也不要执行其他命令。"
             "最终仅返回 JSON 对象：status 为 completed 或 blocked；terminal_output 为实际观察到的稳定输出，"
             "terminal_exit_code 为实际退出码或 null；completed、unresolved 只填写 terminal，"

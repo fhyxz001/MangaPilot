@@ -224,14 +224,14 @@ export function tierProgress(record: CommunityMedalRecord): TierProgress | null 
 
 /** 九个官方仓库，编剧的 GitHub 证据链接只为这些仓库生成。 */
 export const OFFICIAL_REPOSITORIES = [
-  'MoviePilot',
+  'MangaPilot',
   'MoviePilot-Frontend',
   'MoviePilot-Plugins',
-  'MoviePilot-Rust',
+  'MangaPilot-Rust',
   'MoviePilot-Resources',
   'MoviePilot-Server',
-  'MoviePilot-OCR',
-  'MoviePilot-Web',
+  'MangaPilot-OCR',
+  'MangaPilot-Web',
   'MoviePilot-Wiki',
 ] as const
 
@@ -344,7 +344,7 @@ export function medalSeenToken(record: CommunityMedalRecord): string {
 
 // 看过的勋章记在当前浏览器，按 GitHub 数字 ID 分开。存储不可用时视为全部看过，
 // 避免存不下时一直提醒；version 让读取方在标记变化后重新计算。
-const SEEN_PREFIX = 'moviepilot.community-medals-seen:'
+const SEEN_PREFIX = 'mangapilot.community-medals-seen:'
 const seenVersion = ref(0)
 const seenFallback = new Map<string, Set<string>>()
 

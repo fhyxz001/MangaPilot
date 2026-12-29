@@ -34,7 +34,7 @@ def _build_model(settings: ModelSettings, tracker: ModelUsageTracker) -> tuple[A
         )
 
         _patch_openai_responses_instructions_support()
-        headers = {"originator": "moviepilot"}
+        headers = {"originator": "mangapilot"}
         if settings.account_id:
             headers["ChatGPT-Account-Id"] = settings.account_id
         reasoning_effort = LLMHelper._normalize_openai_reasoning_effort(settings.reasoning_effort)
@@ -215,14 +215,14 @@ async def _run_worker(scenario_id: str, settings: ModelSettings) -> dict[str, An
     """
     if "app.runtime.config" in sys.modules:
         raise RuntimeError("真实评测 worker 必须在业务导入前隔离配置")
-    with tempfile.TemporaryDirectory(prefix="moviepilot-model-evaluation-") as config_dir:
+    with tempfile.TemporaryDirectory(prefix="mangapilot-model-evaluation-") as config_dir:
         os.environ["CONFIG_DIR"] = config_dir
         from app.testing.bootstrap import prepare_backend
 
         prepare_backend()
 
         from scripts.evaluation.__main__ import _provenance
-        from scripts.evaluation.runtime import run_moviepilot
+        from scripts.evaluation.runtime import run_mangapilot
         from scripts.evaluation.score import evaluate
         from scripts.evaluation.world import EvaluationWorld
 
@@ -235,7 +235,7 @@ async def _run_worker(scenario_id: str, settings: ModelSettings) -> dict[str, An
         cleanup_errors = []
         try:
             capture = await asyncio.wait_for(
-                run_moviepilot(world, model, model_name=settings.model, context_window=settings.context_window,
+                run_mangapilot(world, model, model_name=settings.model, context_window=settings.context_window,
                                max_iterations=64 + settings.max_model_calls * 16),
                 timeout=settings.timeout_seconds,
             )
@@ -254,7 +254,7 @@ async def _run_worker(scenario_id: str, settings: ModelSettings) -> dict[str, An
         usage = tracker.snapshot()
         # 首次 HTTP 被拒绝不属于模型能力证据；有响应也仍不构成 Codex 配对比较。
         return {
-            **grade, **_provenance(world), **usage, "evidence_kind": "moviepilot_live_model",
+            **grade, **_provenance(world), **usage, "evidence_kind": "mangapilot_live_model",
             "intelligence_evaluated": usage["completed_model_calls"] > 0, "codex_comparison": False,
             "model": {**settings.public_metadata(), "runtime_transport": model_transport},
             "elapsed_seconds": round(time.monotonic() - started, 3),

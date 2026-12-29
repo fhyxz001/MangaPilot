@@ -132,9 +132,9 @@ export class NativeChromeSession {
   start() {
     if (this.phase !== 'web') return
     this.phase = 'waiting'
-    this.options.target.addEventListener('moviepilot:native-message', this.listener)
-    this.options.target.addEventListener('moviepilot:widget-logout', this.widgetLogout)
-    this.options.target.addEventListener('moviepilot:playback-open', this.playbackOpen)
+    this.options.target.addEventListener('mangapilot:native-message', this.listener)
+    this.options.target.addEventListener('mangapilot:widget-logout', this.widgetLogout)
+    this.options.target.addEventListener('mangapilot:playback-open', this.playbackOpen)
     this.post('web.ready', {
       majors: [1],
       capabilities: [
@@ -204,9 +204,9 @@ export class NativeChromeSession {
     this.cancelWidgetRequest()
     this.widgetsNegotiated = false
     clearTimeout(this.timer)
-    this.options.target.removeEventListener('moviepilot:native-message', this.listener)
-    this.options.target.removeEventListener('moviepilot:widget-logout', this.widgetLogout)
-    this.options.target.removeEventListener('moviepilot:playback-open', this.playbackOpen)
+    this.options.target.removeEventListener('mangapilot:native-message', this.listener)
+    this.options.target.removeEventListener('mangapilot:widget-logout', this.widgetLogout)
+    this.options.target.removeEventListener('mangapilot:playback-open', this.playbackOpen)
     this.phase = 'closed'
     await this.options.setActive(false)
     this.results.clear()
@@ -349,7 +349,7 @@ export class NativeChromeSession {
     if (
       !isRecord(value) ||
       (this.phase === 'closed' && value.type !== 'chrome.release') ||
-      value.protocol !== 'moviepilot.chrome' ||
+      value.protocol !== 'mangapilot.chrome' ||
       value.major !== 1 ||
       !isNativeIdentifier(value.requestId) ||
       typeof value.type !== 'string' ||
@@ -592,7 +592,7 @@ export class NativeChromeSession {
   /** 发送上限内 JSON；传输失败恢复网页并让原生执行释放事务。 */
   private post(type: string, payload: Record<string, unknown>) {
     const message: NativeEnvelope = {
-      protocol: 'moviepilot.chrome',
+      protocol: 'mangapilot.chrome',
       major: 1,
       type,
       requestId: `web-${++this.sequence}`,

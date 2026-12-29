@@ -86,7 +86,7 @@ def _validate_migration_lineage(
         script.get_revision(current)
     except CommandError as error:
         raise RuntimeError(
-            f"当前 MoviePilot 无法识别数据库 revision：{current}"
+            f"当前 MangaPilot 无法识别数据库 revision：{current}"
         ) from error
     if current == target:
         return

@@ -99,7 +99,7 @@ After all fixes and generated updates, rerun affected gates and inspect `git dif
 
 | Change | Also update |
 |---|---|
-| CLI behavior | `moviepilot`, `docs/cli.md`, tests |
+| CLI behavior | `mangapilot`, `docs/cli.md`, tests |
 | MCP / REST API or exposed tools | `docs/mcp-api.md`, `skills/*/SKILL.md`, tests |
 | Development workflow, dependencies, security checks | `docs/development-setup.md` |
 | Database schema | New migration in `database/versions/` |

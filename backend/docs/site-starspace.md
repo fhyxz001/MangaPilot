@@ -1,7 +1,7 @@
 # 星空站点页面适配
 
 星空（`https://star-space.net/`）使用带 `p_` 前缀的 FireFly 定制页面。
-用户资料需要包含 `StarSpace` 解析器的 MoviePilot 后端及索引资源 `3.0.33` 或更高版本。
+用户资料需要包含 `StarSpace` 解析器的 MangaPilot 后端及索引资源 `3.0.33` 或更高版本。
 仅更新站点资源无法给旧后端补充解析器；已有的搜索、音乐分区和下载规则保持原有协议。
 
 ## 配置与使用
@@ -10,7 +10,7 @@
 - 更新后端及站点资源后，重新刷新站点用户数据。资料入口为
   `p_index/index.php` → `p_user/user_detail.php?uid=…`，做种入口为
   `p_torrent/torrent_user.php?pop=8&uid=…`。
-- RSS 请先登录站点，在 `p_rss/rss_create.php` 创建所需订阅。MoviePilot 从该页读取已创建的
+- RSS 请先登录站点，在 `p_rss/rss_create.php` 创建所需订阅。MangaPilot 从该页读取已创建的
   `p_rss/rss.php?key=…` 地址，不自动创建或删除站内 RSS。
 - 如果已经保存了返回 404 的旧 RSS 地址，请在站点设置中替换为站内生成的新地址，或清空旧地址后重新获取。
   多个 RSS 有不同筛选条件时，直接填写需要的那一个。

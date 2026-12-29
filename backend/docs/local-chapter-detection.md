@@ -4,10 +4,10 @@
 
 ## 先预览，再按需写入
 
-在与 MoviePilot 使用相同挂载路径的环境中进入后端源码根目录，激活项目虚拟环境。确保本机可用 `ffprobe` 和 `ffmpeg`。使用配置目录的绝对路径，将下例的 `2` 换成 `media-libraries.json` 中获得目录授权的成员编号，`family` 换成该库的 `id`。此命令只供受信任的本机维护者使用。成员编号用于限制可见目录，不执行登录或授予管理员权限。
+在与 MangaPilot 使用相同挂载路径的环境中进入后端源码根目录，激活项目虚拟环境。确保本机可用 `ffprobe` 和 `ffmpeg`。使用配置目录的绝对路径，将下例的 `2` 换成 `media-libraries.json` 中获得目录授权的成员编号，`family` 换成该库的 `id`。此命令只供受信任的本机维护者使用。成员编号用于限制可见目录，不执行登录或授予管理员权限。
 
 ```bash
-export CONFIG_DIR=/srv/moviepilot/config
+export CONFIG_DIR=/srv/mangapilot/config
 python -m scripts.detect_local_chapters --user-id 2 --library family
 ```
 
@@ -19,7 +19,7 @@ python -m scripts.detect_local_chapters --user-id 2 --library family
 python -m scripts.detect_local_chapters --user-id 2 --library family --write
 ```
 
-每个命中版本会原子替换 `CONFIG_DIR/media-chapters/<32位原始源编号>.json`。文件权限为 `0600`，请用 MoviePilot 服务账号执行，让服务进程有权读取。未命中的版本不写文件，已有记录保持不变。输出目录必须独立于媒体目录，不能是软链接。
+每个命中版本会原子替换 `CONFIG_DIR/media-chapters/<32位原始源编号>.json`。文件权限为 `0600`，请用 MangaPilot 服务账号执行，让服务进程有权读取。未命中的版本不写文件，已有记录保持不变。输出目录必须独立于媒体目录，不能是软链接。
 
 ```json
 {

@@ -37,7 +37,7 @@ function goBack() {
         <span class="mp-error-page__brand-badge">
           <ThemeLogoMark class="mp-error-page__logo" decorative />
         </span>
-        <span class="mp-error-page__brand-name">MoviePilot</span>
+        <span class="mp-error-page__brand-name">MangaPilot</span>
       </RouterLink>
 
       <div class="mp-error-page__card">
@@ -72,7 +72,7 @@ function goBack() {
         </NoDataFound>
       </div>
 
-      <p class="mp-error-page__footer">MoviePilot · {{ currentYear }}</p>
+      <p class="mp-error-page__footer">MangaPilot · {{ currentYear }}</p>
     </section>
   </main>
 </template>

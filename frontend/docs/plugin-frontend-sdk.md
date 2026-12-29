@@ -1,6 +1,6 @@
 # 插件前端 SDK v1
 
-本契约为联邦插件提供宿主能力。SDK 主版本为 `1`，统一注入键为 `moviepilot:sdk`，组件 prop 为 `hostSdk`。主程序版本和 SDK 版本分别维护；插件通过能力检测决定可用功能。
+本契约为联邦插件提供宿主能力。SDK 主版本为 `1`，统一注入键为 `mangapilot:sdk`，组件 prop 为 `hostSdk`。主程序版本和 SDK 版本分别维护；插件通过能力检测决定可用功能。
 
 当前源码新增此 SDK，实际可用性以包含本实现的前端发行包为准。旧版官方前端不会因为插件升级而自动获得本契约。
 
@@ -14,7 +14,7 @@
 | `plugin-sdk/v1/index.d.ts` | API、界面、订阅、上下文、能力及 SDK 类型          |
 | `plugin-sdk/v1/agent.d.ts` | Agent 与形象类型                                  |
 
-插件可下载这三个文件至自身的 `sdk/moviepilot/v1/`，保留相对路径，从本地目录导入。SDK 运行时不导入另一份 Vue；类型中的 `Component` 使用插件已有的 Vue 类型，无需引用宿主的 `@/api`、组件、Store 或 composable。
+插件可下载这三个文件至自身的 `sdk/mangapilot/v1/`，保留相对路径，从本地目录导入。SDK 运行时不导入另一份 Vue；类型中的 `Component` 使用插件已有的 Vue 类型，无需引用宿主的 `@/api`、组件、Store 或 composable。
 
 `npm run check:plugin-sdk` 校验产物与源码一致。同一 SDK 主版本仅作向后兼容的增补；不兼容变更使用新主版本和新目录。未知主版本不能按 v1 强行调用。
 
@@ -23,8 +23,8 @@
 ```vue
 <script setup lang="ts">
 import { inject } from 'vue'
-import { isPluginHostSDK, PLUGIN_HOST_SDK_KEY } from './sdk/moviepilot/v1/index.js'
-import type { PluginHostProps } from './sdk/moviepilot/v1/index.js'
+import { isPluginHostSDK, PLUGIN_HOST_SDK_KEY } from './sdk/mangapilot/v1/index.js'
+import type { PluginHostProps } from './sdk/mangapilot/v1/index.js'
 
 const props = defineProps<PluginHostProps>()
 const injected = inject<unknown>(PLUGIN_HOST_SDK_KEY, null)
@@ -182,8 +182,8 @@ AppPage 可用 `shell.registerButton(command)` 注册底部附属按钮及菜单
 
 现有 `api`、`nativeSubscribe`、身份等 props 继续提供。新增 `subscriptionManager` prop 与 `sdk.subscriptions.manage` 是同一函数。以下独立注入键保留相同服务：
 
-- `moviepilot:toast`、`moviepilot:dialog`、`moviepilot:confirm`
-- `moviepilot:nativeSubscribe`、`moviepilot:subscriptionManager`
-- `moviepilot:agent`
+- `mangapilot:toast`、`mangapilot:dialog`、`mangapilot:confirm`
+- `mangapilot:nativeSubscribe`、`mangapilot:subscriptionManager`
+- `mangapilot:agent`
 
 没有统一 SDK 的旧宿主可按需检测旧键；缺失时提示“当前宿主未提供该能力”，不要笼统要求升级到某个版本。AgentPet 保留现有 `agent/pet/api` props，订阅和事件清理行为保持不变。

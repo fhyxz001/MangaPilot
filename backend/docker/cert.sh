@@ -104,8 +104,8 @@ if [ "${ENABLE_SSL}" = "true" ] && \
    [ -n "${SSL_DOMAIN}" ]; then
 
     mkdir -p "${ACME_CERT_DIR}"
-    if id moviepilot >/dev/null 2>&1; then
-        chown moviepilot:moviepilot "${CERT_DIR}" -R
+    if id mangapilot >/dev/null 2>&1; then
+        chown mangapilot:mangapilot "${CERT_DIR}" -R
     fi
 
     # 安装acme.sh（使用官方安装脚本）

@@ -33,9 +33,9 @@ import {
   writeRemoteUserConfig,
 } from '@/utils/themeSettingsPersistence'
 
-export const THEME_CUSTOMIZER_STORAGE_KEY = 'moviepilot-theme-customizer'
-export const THEME_CUSTOMIZER_CHANGE_EVENT = 'moviepilot-theme-customizer-change'
-export const THEME_CUSTOMIZER_OPEN_EVENT = 'moviepilot-theme-customizer-open'
+export const THEME_CUSTOMIZER_STORAGE_KEY = 'mangapilot-theme-customizer'
+export const THEME_CUSTOMIZER_CHANGE_EVENT = 'mangapilot-theme-customizer-change'
+export const THEME_CUSTOMIZER_OPEN_EVENT = 'mangapilot-theme-customizer-open'
 
 export const themeCustomizerPrimaryColors = [
   { name: 'Purple', value: '#8D51F9' },

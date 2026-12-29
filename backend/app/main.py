@@ -1,5 +1,5 @@
 """
-启动和停止 MoviePilot 的 Uvicorn 服务进程。
+启动和停止 MangaPilot 的 Uvicorn 服务进程。
 """
 
 import os
@@ -52,14 +52,14 @@ from uvicorn import Config
 from app.adapters.system.host import SystemUtils
 from app.adapters.system.stdio import configure_rotating_stdio
 
-stdio_log_file = os.getenv("MOVIEPILOT_STDIO_LOG_FILE")
+stdio_log_file = os.getenv("MANGAPILOT_STDIO_LOG_FILE")
 if stdio_log_file:
     # 本地 CLI 会把 stdout/stderr 切到滚动日志，避免无限追加单独的大文件。
     configure_rotating_stdio(
         log_file=Path(stdio_log_file),
-        max_bytes=max(int(os.getenv("MOVIEPILOT_STDIO_LOG_MAX_BYTES", "0") or 0), 1),
+        max_bytes=max(int(os.getenv("MANGAPILOT_STDIO_LOG_MAX_BYTES", "0") or 0), 1),
         backup_count=max(
-            int(os.getenv("MOVIEPILOT_STDIO_LOG_BACKUP_COUNT", "0") or 0),
+            int(os.getenv("MANGAPILOT_STDIO_LOG_BACKUP_COUNT", "0") or 0),
             0,
         ),
     )
@@ -78,7 +78,7 @@ from app.runtime.topology import (
 setproctitle.setproctitle(get_runtime_setting('PROJECT_NAME'))
 
 
-class MoviePilotServer(uvicorn.Server):
+class MangaPilotServer(uvicorn.Server):
     """
     在 Uvicorn 开始优雅退出前发布应用协作停止标志
     """
@@ -95,14 +95,14 @@ class MoviePilotServer(uvicorn.Server):
 
 
 APP_FACTORY = "app.factory:create_app"
-Server: Optional[MoviePilotServer] = None
+Server: Optional[MangaPilotServer] = None
 
 
-def create_server() -> MoviePilotServer:
+def create_server() -> MangaPilotServer:
     """
     创建不带 reload/multiprocess supervisor 的单进程生产服务器。
     """
-    server = MoviePilotServer(
+    server = MangaPilotServer(
         Config(
             app,
             host=get_runtime_setting('HOST'),
@@ -221,7 +221,7 @@ def run_application() -> None:
     """
     validate_process_topology(
         workers=get_runtime_setting('API_WORKERS'),
-        safe_mode=get_runtime_setting('MOVIEPILOT_SAFE_MODE'),
+        safe_mode=get_runtime_setting('MANGAPILOT_SAFE_MODE'),
     )
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)

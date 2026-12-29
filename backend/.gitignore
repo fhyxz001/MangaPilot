@@ -23,7 +23,7 @@ app/config/
 .artifacts/
 .runtime/
 public/
-.moviepilot.env
+.mangapilot.env
 *.pyc
 *.log
 .coverage
@@ -32,7 +32,7 @@ coverage.json
 htmlcov/
 .vscode
 venv
-moviepilot-site-capture-*.zip
+mangapilot-site-capture-*.zip
 
 # Pylint 检查报告与缓存
 pylint-report.json

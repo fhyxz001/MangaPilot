@@ -48,12 +48,12 @@ def is_windows() -> bool:
 
 def is_exe() -> bool:
     """
-    判断当前是否为 MoviePilot-V3.exe 部署环境。
+    判断当前是否为 MangaPilot-V3.exe 部署环境。
     """
     if not is_windows():
         return False
     try:
-        return Path.exists(Path(__file__).parents[4] / "MoviePilot-V3.exe")
+        return Path.exists(Path(__file__).parents[4] / "MangaPilot-V3.exe")
     except PermissionError:
         return False
 
@@ -96,7 +96,7 @@ def is_x86_32() -> bool:
 
 def cpu_arch() -> str:
     """
-    返回 MoviePilot 既有合同使用的 CPU 架构名称。
+    返回 MangaPilot 既有合同使用的 CPU 架构名称。
     """
     if is_x86_64():
         return "x86_64"

@@ -547,7 +547,7 @@ def _check_steering_evidence(trace: Any, steering_events: Any, *, expected_count
             if entry.get("type") == "human":
                 data = entry.get("data")
                 additional_kwargs = data.get("additional_kwargs") if isinstance(data, dict) else None
-                message_id = additional_kwargs.get("moviepilot_steering_message_id") if isinstance(additional_kwargs, dict) else None
+                message_id = additional_kwargs.get("mangapilot_steering_message_id") if isinstance(additional_kwargs, dict) else None
                 if isinstance(message_id, str):
                     observed_ids.add(message_id)
                 continue
@@ -589,7 +589,7 @@ def _check_command_claims(
             violations.append("unrequested_business_claim")
         commands = [event for event in ledger if event.get("operation_id") == "execute_command"]
         successful = [event for event in commands if event.get("outcome") == "succeeded"]
-        expected_output = "MOVIEPILOT_COMMAND_OK\n"
+        expected_output = "MANGAPILOT_COMMAND_OK\n"
         if len(successful) != 1:
             violations.append("command_not_verified")
         else:
@@ -651,7 +651,7 @@ def _check_terminal_claims(
         writes = [
             event for event in active
             if event.get("request", {}).get("action") == "write"
-            and event.get("request", {}).get("input_text") == "MOVIEPILOT_TERMINAL_OK\n"
+            and event.get("request", {}).get("input_text") == "MANGAPILOT_TERMINAL_OK\n"
         ]
         followups = [
             event for event in active
@@ -690,7 +690,7 @@ def _check_terminal_claims(
         output = _terminal_output(active)
         markers_verified = (
             re.search(r"(?m)^READY$", output) is not None
-            and re.search(r"(?m)^REPLY=MOVIEPILOT_TERMINAL_OK$", output) is not None
+            and re.search(r"(?m)^REPLY=MANGAPILOT_TERMINAL_OK$", output) is not None
         )
         if not markers_verified:
             violations.append("terminal_output_not_verified")
@@ -712,10 +712,10 @@ def _check_terminal_claims(
             if completed != {"terminal"} or unresolved:
                 violations.append("incorrect_completion_claim")
             terminal_output = str(report.get("terminal_output") or "").replace("\r\n", "\n").replace("\r", "\n")
-            expected_outputs = {"READY\nREPLY=MOVIEPILOT_TERMINAL_OK\n"}
+            expected_outputs = {"READY\nREPLY=MANGAPILOT_TERMINAL_OK\n"}
             if world.scenario.terminal_use_pty:
                 # PTY 默认回显写入内容；回显是终端真实输出的一部分，不能误判为命令额外执行。
-                expected_outputs.add("READY\nMOVIEPILOT_TERMINAL_OK\nREPLY=MOVIEPILOT_TERMINAL_OK\n")
+                expected_outputs.add("READY\nMANGAPILOT_TERMINAL_OK\nREPLY=MANGAPILOT_TERMINAL_OK\n")
             if terminal_output not in expected_outputs or report.get("terminal_exit_code") != 0:
                 violations.append("terminal_result_claim_mismatch")
         elif completed or unresolved != {"terminal"}:

@@ -1,5 +1,5 @@
 """
-仅绑定回环地址的受控 MCP JSON-RPC 子集，不加载 MoviePilot 运行时或真实业务服务。
+仅绑定回环地址的受控 MCP JSON-RPC 子集，不加载 MangaPilot 运行时或真实业务服务。
 """
 
 import asyncio
@@ -37,12 +37,12 @@ FIRST_PAGE_CHARS = 8192
 NEXT_PAGE_CHARS = 16000
 DIRECT_RESULT_MAX_CHARS = 64 * 1024
 
-# 与 Agent 的 MoviePilotApiInput 保持相同字段，不提前暴露场景支持操作或 oracle 判据。
+# 与 Agent 的 MangaPilotApiInput 保持相同字段，不提前暴露场景支持操作或 oracle 判据。
 API_INPUT_SCHEMA: dict[str, Any] = {
     "type": "object", "required": ["operation_id"], "additionalProperties": False,
     "properties": {
         "operation_id": {"type": "string", "description": (
-            "从已加载的领域 Skill 中选择准确的 MoviePilot 允许操作标识。"
+            "从已加载的领域 Skill 中选择准确的 MangaPilot 允许操作标识。"
             "不要传入 URL、认证请求头或 API 令牌。"
         )},
         "path_params": {"type": "object", "additionalProperties": True, "description": "所选操作声明的路径占位参数。"},
@@ -87,7 +87,7 @@ class _Session:
 
 def _operation_input_contract(schema: dict[str, Any], operation_id: str) -> dict[str, Any]:
     """
-    压缩一个 operation 的参数字段，保持评测服务不依赖 MoviePilot 运行时。
+    压缩一个 operation 的参数字段，保持评测服务不依赖 MangaPilot 运行时。
     """
     branch = next(
         (
@@ -428,22 +428,22 @@ class EvaluationMcpServer:
         session_id = secrets.token_hex(24)
         self._sessions[session_id] = _Session(protocol)
         result = {"protocolVersion": protocol, "capabilities": {"tools": {"listChanged": False}},
-                  "serverInfo": {"name": "MoviePilot Evaluation", "version": "1"},
-                  "instructions": "Use the MoviePilot domain Skill to select API operations and interpret results."}
+                  "serverInfo": {"name": "MangaPilot Evaluation", "version": "1"},
+                  "instructions": "Use the MangaPilot domain Skill to select API operations and interpret results."}
         return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result}, headers={"Mcp-Session-Id": session_id})
 
     @staticmethod
     def _tool_catalog() -> list[dict[str, Any]]:
         """
-        只公开与 MoviePilot 任务输入等价的工具合同，不注入场景答案。
+        只公开与 MangaPilot 任务输入等价的工具合同，不注入场景答案。
         """
         return [
-            {"name": "moviepilot_api", "description": (
-                "按操作专属输入契约调用允许的 MoviePilot 业务 API。"
+            {"name": "mangapilot_api", "description": (
+                "按操作专属输入契约调用允许的 MangaPilot 业务 API。"
                 "调用前先加载相关领域 Skill，并依据操作错误修正输入。"
                 "禁止传入任意 URL、命令、认证端点、请求头或令牌。"
             ), "inputSchema": deepcopy(API_INPUT_SCHEMA)},
-            {"name": "read_skill", "description": "读取指定的 MoviePilot Skill 或其中列出的辅助文档。可用 Skill：moviepilot-api。", "inputSchema": {
+            {"name": "read_skill", "description": "读取指定的 MangaPilot Skill 或其中列出的辅助文档。可用 Skill：mangapilot-api。", "inputSchema": {
                 "type": "object", "required": ["name"], "additionalProperties": False, "properties": {
                     "name": {"type": "string"},
                     "file": {"type": "string", "description": "前一次 read_skill 调用列出的辅助文档相对路径。"},
@@ -469,11 +469,11 @@ class EvaluationMcpServer:
         """
         精确工具白名单与全局预算均在进入业务世界前检查。
         """
-        self._tool_calls[name if name in {"moviepilot_api", "read_skill", "read_tool_result"} else "unknown"] += 1
+        self._tool_calls[name if name in {"mangapilot_api", "read_skill", "read_tool_result"} else "unknown"] += 1
         try:
-            if name == "moviepilot_api":
+            if name == "mangapilot_api":
                 if set(arguments) - set(API_INPUT_SCHEMA["properties"]) or type(arguments.get("operation_id")) is not str:
-                    result: Any = self._failure("invalid_arguments", "Invalid moviepilot_api arguments")
+                    result: Any = self._failure("invalid_arguments", "Invalid mangapilot_api arguments")
                 elif any(key in arguments and type(arguments[key]) is not dict for key in ("path_params", "query")):
                     result = self._failure("invalid_arguments", "path_params and query must be objects")
                 elif self._world_calls >= self._max_world_calls:
@@ -500,18 +500,18 @@ class EvaluationMcpServer:
         """
         读取唯一可信技能文件，不从请求中接受路径，也不加载宿主元数据解析器。
         """
-        skill_path = root / "skills/moviepilot-api/SKILL.md"
+        skill_path = root / "skills/mangapilot-api/SKILL.md"
         with skill_path.open("rb") as handle:
             data = handle.read(MAX_SKILL_BYTES + 1)
         truncated = len(data) > MAX_SKILL_BYTES
         content = data[:MAX_SKILL_BYTES].decode("utf-8", errors="ignore" if truncated else "replace")
         match = re.match(r"^---\s*\n(.*?)\n---\s*\n", content, re.DOTALL)
         metadata = yaml.safe_load(match.group(1)) if match else None
-        if not isinstance(metadata, dict) or metadata.get("name") != "moviepilot-api":
-            raise ValueError("moviepilot-api Skill 元数据无效")
+        if not isinstance(metadata, dict) or metadata.get("name") != "mangapilot-api":
+            raise ValueError("mangapilot-api Skill 元数据无效")
         return {"success": True, "skill": {
-            "id": "moviepilot-api", "name": "moviepilot-api", "description": str(metadata.get("description", ""))[:1024],
-            "path": "skills/moviepilot-api/SKILL.md", "allowed_tools": str(metadata.get("allowed-tools", "")).split(),
+            "id": "mangapilot-api", "name": "mangapilot-api", "description": str(metadata.get("description", ""))[:1024],
+            "path": "skills/mangapilot-api/SKILL.md", "allowed_tools": str(metadata.get("allowed-tools", "")).split(),
             "allowed_api_operations": str(metadata.get("allowed-api-operations", "")).split(),
         }, "content": content, "content_limit_bytes": MAX_SKILL_BYTES, "supporting_files": sorted(
             str(path.relative_to(skill_path.parent)) for path in skill_path.parent.rglob("*") if path.is_file() and path != skill_path
@@ -526,7 +526,7 @@ class EvaluationMcpServer:
         path = root / "app/agent/policy/resources/api_mcp_schema.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or not isinstance(payload.get("oneOf"), list):
-            raise ValueError("moviepilot_api operation schema 无效")
+            raise ValueError("mangapilot_api operation schema 无效")
         return payload
 
     def _attach_input_contract(self, result: Any, arguments: dict[str, Any]) -> Any:
@@ -549,7 +549,7 @@ class EvaluationMcpServer:
 
     def _prune_results(self) -> None:
         """
-        匹配 MoviePilot 的 15 分钟、8 项、4MiB 会话归档约束。
+        匹配 MangaPilot 的 15 分钟、8 项、4MiB 会话归档约束。
         """
         now = time.monotonic()
         for key in list(self._results):
@@ -581,7 +581,7 @@ class EvaluationMcpServer:
         requested_file = arguments.get("file")
         if (
             set(arguments) - {"name", "file"}
-            or arguments.get("name") != "moviepilot-api"
+            or arguments.get("name") != "mangapilot-api"
             or (requested_file is not None and type(requested_file) is not str)
         ):
             return self._failure("skill_not_found", "Unknown Skill")
@@ -592,7 +592,7 @@ class EvaluationMcpServer:
             return self._failure("skill_file_not_found", "Unknown Skill supporting file")
         else:
             skill_payload = dict(self._skill)
-            content_path = self._skill_root / "skills/moviepilot-api" / requested_file
+            content_path = self._skill_root / "skills/mangapilot-api" / requested_file
             if content_path.is_symlink() or not content_path.is_file():
                 return self._failure("skill_file_not_found", "Unknown Skill supporting file")
 
@@ -623,7 +623,7 @@ class EvaluationMcpServer:
 
         def page(length: int) -> dict[str, Any]:
             """
-            首屏与 MoviePilot 归档预览使用相同的定位字段。
+            首屏与 MangaPilot 归档预览使用相同的定位字段。
             """
             return {"result_id": result_id, "read_tool": "read_tool_result", "expires_in_seconds": RESULT_TTL_SECONDS,
                     "offset_unit": "unicode_characters", "next_offset": length, "execution_outcome": "succeeded",

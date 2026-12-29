@@ -593,7 +593,7 @@ def _build_github_proxy_rules(
                 "https://github.com/",
                 *((f"{github_proxy}https://github.com/",) if github_proxy else ()),
             ),
-            expected_text="MoviePilot",
+            expected_text="MangaPilot",
             invalid_message=("Github加速代理已失效，请检查配置" if github_proxy else "无效响应"),
             proxy_name="Github加速代理" if github_proxy else None,
             headers=headers,
@@ -630,7 +630,7 @@ def _build_github_proxy_rules(
                 "https://raw.githubusercontent.com/",
                 *((f"{github_proxy}https://raw.githubusercontent.com/",) if github_proxy else ()),
             ),
-            expected_text="MoviePilot",
+            expected_text="MangaPilot",
             invalid_message=("Github加速代理已失效，请检查配置" if github_proxy else "无效响应"),
             proxy_name="Github加速代理" if github_proxy else None,
             headers=headers,
@@ -644,7 +644,7 @@ def _build_fixed_service_rules(
     github_proxy: str,
 ) -> list[NetworkTestRule]:
     """
-    保留插件市场和 MoviePilot 等非模块固定服务目标。
+    保留插件市场和 MangaPilot 等非模块固定服务目标。
     """
     rules: list[NetworkTestRule] = []
     plugin_repo_url = "https://github.com/jxxghp/MoviePilot-Plugins"
@@ -667,9 +667,9 @@ def _build_fixed_service_rules(
 
     services = (
         (
-            "moviepilot_server",
+            "mangapilot_server",
             "MP_SERVER_HOST",
-            "MoviePilot 中心服务",
+            "MangaPilot 中心服务",
             "https://movie-pilot.org",
         ),
         (

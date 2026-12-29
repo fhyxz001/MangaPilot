@@ -1,0 +1,693 @@
+"""
+Bangumi 漫画元数据刮削客户端。
+
+封装 Bangumi Open API（api.bgm.tv）：
+- 书籍/漫画条目检索（v0 搜索，失败时回退旧版搜索接口）
+- 条目详情与制作人员（persons）查询
+- infobox / 标签 / 评分 / 册数 / 话数 / 连载状态归一化
+- 标题相似度评分（供自动刮削筛选最佳候选）
+- 封面下载并缓存到本地封面目录（避免依赖外链与防盗链）
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import threading
+import time
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import quote
+
+import httpx
+
+from app.application.manga.settings import get_cover_cache_dir
+from app.runtime.log import logger
+from app.runtime.settings import get_runtime_setting
+
+DEFAULT_API_BASE = "https://api.bgm.tv"
+USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
+_SUBJECT_TYPE_BOOK = 1
+_DEFAULT_MIN_INTERVAL = 0.35
+_PROXY_IMAGE_PATH = "/api/v1/manga/proxy-image"
+_ALLOWED_COVER_HOSTS = frozenset({
+    "lain.bgm.tv",
+    "cover.bangumi.tv",
+    "api.bgm.tv",
+    "bgm.tv",
+})
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_VOLUME_SUFFIX_RE = re.compile(
+    r"(?:\s*[\(（]\s*\d+\s*[\)）]|\s*第?\s*\d+\s*[卷册冊話话集]|\s+(?:vol\.?|volume)\s*\d+)\s*$",
+    re.I,
+)
+_YEAR_RE = re.compile(r"(19\d{2}|20\d{2})")
+
+_ALIAS_KEYS = frozenset({"别名", "別名", "英文名", "罗马字", "罗马音", "其他名", "其他"})
+_AUTHOR_KEYS = frozenset({"作者", "作画", "原作", "著者", "漫画家", "漫画", "绘者", "繪者", "插图", "插畫", "画师", "畫師"})
+_CIRCLE_KEYS = frozenset({"社团", "社團", "制作", "同人", "出品"})
+_STATUS_KEYS = frozenset({"连载状态", "連載狀態", "状态", "狀態"})
+_PUBLISHER_KEYS = frozenset({"出版社"})
+_MAGAZINE_KEYS = frozenset({"连载杂志", "連載雜誌"})
+_VOLUME_COUNT_KEYS = frozenset({"册数", "冊數", "卷数", "巻数"})
+_CHAPTER_COUNT_KEYS = frozenset({"话数", "話數", "章节数"})
+_START_KEYS = frozenset({"开始", "開始", "连载开始", "发售日", "出版日"})
+_END_KEYS = frozenset({"结束", "結束", "完结日", "完結日"})
+_PERSON_AUTHOR_RELATIONS = ("作者", "作画", "原作", "著者", "漫画", "绘", "繪", "插画", "插畫")
+_PERSON_IGNORE_RELATIONS = ("连载杂志", "連載雜誌", "出版社")
+
+_rate_lock = threading.Lock()
+_last_request_at = 0.0
+
+
+class BangumiError(RuntimeError):
+    """Bangumi 接口调用或数据解析失败。"""
+
+
+class BangumiNotFound(BangumiError):
+    """Bangumi 条目不存在。"""
+
+
+def _throttle(min_interval: float) -> None:
+    """全局限速，避免触发 Bangumi API 频率限制。"""
+    global _last_request_at
+    if min_interval <= 0:
+        return
+    with _rate_lock:
+        wait = min_interval - (time.monotonic() - _last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        _last_request_at = time.monotonic()
+
+
+def get_bangumi_api_key() -> str:
+    """读取系统设置中的 Bangumi 开发者 API Key。"""
+    try:
+        return str(get_runtime_setting("BANGUMI_API_KEY", "") or "").strip()
+    except Exception:
+        return ""
+
+def _resolve_api_base() -> str:
+    """读取系统级 Bangumi 代理配置，未启用或未配置时使用官方地址。"""
+    try:
+        if bool(get_runtime_setting("BANGUMI_PROXY_ENABLE", False)):
+            domain = str(get_runtime_setting("BANGUMI_API_DOMAIN", "") or "").strip()
+            if domain:
+                return domain.rstrip("/")
+    except Exception:
+        pass
+    return DEFAULT_API_BASE
+
+
+def _strip_html(text: Any) -> str:
+    if not text:
+        return ""
+    return _HTML_TAG_RE.sub("", str(text)).strip()
+
+
+def _stringify(value: Any) -> str:
+    """把 infobox 中各种形态的值转为去空白字符串。"""
+    if value is None:
+        return ""
+    if isinstance(value, dict):
+        return _stringify(value.get("v") or value.get("value") or "")
+    if isinstance(value, (list, tuple)):
+        parts = [_stringify(v) for v in value]
+        return "、".join(p for p in parts if p)
+    return str(value).replace("\u3000", " ").strip()
+
+
+def _to_int(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value) if value > 0 else None
+    match = re.search(r"\d+", str(value))
+    if not match:
+        return None
+    number = int(match.group(0))
+    return number if number > 0 else None
+
+
+def _dedupe(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(v for v in values if v and str(v).strip()))
+
+
+def _extract_infobox(
+    infobox: Any,
+) -> tuple[dict[str, list[str]], list[str]]:
+    """
+    将 Bangumi infobox 整理为 {key: [values]}，并提取各版本/别名名称。
+
+    条目可能包含「版本:东立版」等嵌套对象列表，其中「版本名」会作为别名返回。
+    """
+    fields: dict[str, list[str]] = {}
+    extra_aliases: list[str] = []
+    if not isinstance(infobox, list):
+        return fields, extra_aliases
+    for box in infobox:
+        if not isinstance(box, dict):
+            continue
+        key = str(box.get("key") or "").strip()
+        if not key:
+            continue
+        value = box.get("value")
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    sub_key = str(item.get("k") or "").strip()
+                    sub_val = _stringify(item.get("v"))
+                    if not sub_val:
+                        continue
+                    if sub_key in {"版本名", "中文名"} or sub_key in _ALIAS_KEYS:
+                        extra_aliases.append(sub_val)
+                    elif sub_key in _AUTHOR_KEYS:
+                        fields.setdefault("作者", []).append(sub_val)
+                    elif sub_key in _PUBLISHER_KEYS or sub_key in _MAGAZINE_KEYS:
+                        fields.setdefault(sub_key, []).append(sub_val)
+                else:
+                    text = _stringify(item)
+                    if text:
+                        fields.setdefault(key, []).append(text)
+        else:
+            text = _stringify(value)
+            if text:
+                fields.setdefault(key, []).append(text)
+    return fields, extra_aliases
+
+
+def _first_field(fields: dict[str, list[str]], keys: frozenset[str]) -> str:
+    for key in keys:
+        for value in fields.get(key, []):
+            if value:
+                return value
+    return ""
+
+
+def _all_fields(fields: dict[str, list[str]], keys: frozenset[str]) -> list[str]:
+    values: list[str] = []
+    for key in keys:
+        values.extend(fields.get(key, []))
+    return values
+
+
+def _normalize_status(raw: Any) -> str:
+    text = str(raw or "").strip().lower()
+    if not text:
+        return "unknown"
+    if any(word in text for word in ("未完结", "未完結", "连载中", "連載中", "连载", "連載", "releasing", "ongoing", "serializing")):
+        return "ongoing"
+    if any(word in text for word in ("已完结", "已完結", "完结", "完結", "completed", "finished", "complete")):
+        return "completed"
+    if any(word in text for word in ("休刊", "休载", "休載", "暂停", "hiatus")):
+        return "hiatus"
+    if any(word in text for word in ("腰斩", "腰斬", "停刊", "cancelled", "canceled", "discontinued")):
+        return "cancelled"
+    return "unknown"
+
+
+def _resolve_status(
+    subject: dict[str, Any],
+    fields: dict[str, list[str]],
+    tags: list[str],
+) -> str:
+    raw_status = _all_fields(fields, _STATUS_KEYS)
+    for raw in raw_status:
+        normalized = _normalize_status(raw)
+        if normalized != "unknown":
+            return normalized
+
+    # 结束日期非空通常代表已完结；只有开始日期且未结束则视为连载中
+    ended = any(str(v).strip() for v in _all_fields(fields, _END_KEYS))
+    started = any(str(v).strip() for v in _all_fields(fields, _START_KEYS))
+    if ended:
+        return "completed"
+
+    for tag in tags:
+        normalized = _normalize_status(tag)
+        if normalized != "unknown":
+            return normalized
+
+    if started:
+        return "ongoing"
+    return "unknown"
+
+
+def _extract_year(subject: dict[str, Any], fields: dict[str, list[str]]) -> Optional[int]:
+    for candidate in (
+        subject.get("date"),
+        _first_field(fields, _START_KEYS),
+        _first_field(fields, _END_KEYS),
+    ):
+        if not candidate:
+            continue
+        match = _YEAR_RE.search(str(candidate))
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _parse_rating(subject: dict[str, Any]) -> tuple[Optional[float], Optional[int], Optional[int]]:
+    rating = subject.get("rating") if isinstance(subject.get("rating"), dict) else {}
+    score = rating.get("score")
+    rank = rating.get("rank")
+    total = rating.get("total")
+    try:
+        score_val = float(score) if score not in (None, "", 0, "0") else None
+    except (TypeError, ValueError):
+        score_val = None
+    try:
+        rank_val = int(rank) if rank not in (None, "", 0, "0") else None
+    except (TypeError, ValueError):
+        rank_val = None
+    try:
+        total_val = int(total) if total not in (None, "", 0, "0") else None
+    except (TypeError, ValueError):
+        total_val = None
+    return score_val, rank_val, total_val
+
+
+def _normalize_cover(url: Any) -> Optional[str]:
+    if not url:
+        return None
+    text = str(url).strip()
+    if text.startswith("//"):
+        text = "https:" + text
+    elif text.startswith("http://"):
+        text = "https://" + text[len("http://"):]
+    if not text.startswith(("http://", "https://")):
+        return None
+    return text
+
+
+def _proxy_cover_url(url: Optional[str]) -> Optional[str]:
+    if not url:
+        return None
+    return f"{_PROXY_IMAGE_PATH}?url={quote(url, safe='')}"
+
+
+def subject_to_candidate(
+    subject: dict[str, Any],
+    persons: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """将 Bangumi 条目详情（v0 subject 结构）归一化为内部候选结构。"""
+    subject_id = subject.get("id")
+    name_ja = str(subject.get("name") or "").strip()
+    name_zh = str(subject.get("name_cn") or "").strip()
+    fields, extra_aliases = _extract_infobox(subject.get("infobox"))
+    if not name_zh:
+        name_zh = _first_field(fields, frozenset({"中文名"}))
+
+    alias_values = [
+        *_all_fields(fields, _ALIAS_KEYS),
+        *extra_aliases,
+    ]
+
+    authors = _all_fields(fields, _AUTHOR_KEYS)
+    for person in persons or []:
+        if not isinstance(person, dict):
+            continue
+        person_name = str(person.get("name") or "").strip()
+        if not person_name:
+            continue
+        relation = str(person.get("relation") or "").strip()
+        career = [str(c).lower() for c in (person.get("career") or [])]
+        if any(ignore in relation for ignore in _PERSON_IGNORE_RELATIONS):
+            continue
+        if any(key in relation for key in _PERSON_AUTHOR_RELATIONS) or "mangaka" in career:
+            authors.append(person_name)
+
+    circles = _all_fields(fields, _CIRCLE_KEYS)
+    publisher = _first_field(fields, _PUBLISHER_KEYS) or _first_field(fields, _MAGAZINE_KEYS)
+
+    raw_tags = subject.get("tags") if isinstance(subject.get("tags"), list) else []
+    sorted_tags = sorted(
+        (t for t in raw_tags if isinstance(t, dict) and t.get("name")),
+        key=lambda t: (-int(t.get("count") or 0), str(t.get("name"))),
+    )
+    tags = _dedupe([str(t["name"]).strip() for t in sorted_tags])[:20]
+
+    title_en = _first_field(fields, frozenset({"英文名"}))
+    if not title_en:
+        # 从别名中挑出纯拉丁字符的英文名
+        for value in [name_ja, *alias_values, name_zh]:
+            if value and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\s'&:.,!?+\-]+", value):
+                title_en = value
+                break
+
+    aliases = _dedupe([
+        name_zh,
+        name_ja,
+        title_en or "",
+        *alias_values,
+    ])
+
+    images = subject.get("images") if isinstance(subject.get("images"), dict) else {}
+    raw_cover = _normalize_cover(
+        images.get("large")
+        or images.get("common")
+        or images.get("medium")
+        or images.get("small")
+        or subject.get("image")
+    )
+
+    volumes = _to_int(subject.get("volumes")) or _to_int(_first_field(fields, _VOLUME_COUNT_KEYS))
+    chapters = _to_int(subject.get("eps")) or _to_int(_first_field(fields, _CHAPTER_COUNT_KEYS))
+    score, rank, total = _parse_rating(subject)
+    status = _resolve_status(subject, fields, tags)
+    summary = _strip_html(subject.get("summary")).replace("\r\n", "\n")
+
+    return {
+        "source": "bangumi",
+        "id": str(subject_id) if subject_id is not None else "",
+        "title": name_zh or name_ja or str(subject.get("name") or ""),
+        "title_zh": name_zh or None,
+        "title_ja": name_ja or None,
+        "title_en": title_en or None,
+        "aliases": aliases,
+        "authors": _dedupe(authors),
+        "circles": _dedupe(circles),
+        "tags": tags,
+        "status": status,
+        "publisher": publisher or None,
+        "year": _extract_year(subject, fields),
+        "summary": summary,
+        "rating": score,
+        "rating_rank": rank,
+        "rating_total": total,
+        "volumes": volumes,
+        "chapters": chapters,
+        "cover_url": _proxy_cover_url(raw_cover),
+        "remote_cover_url": raw_cover,
+        "language": "ja",
+        "url": f"https://bgm.tv/subject/{subject_id}" if subject_id is not None else None,
+    }
+
+
+def _normalize_title_for_match(value: Any) -> str:
+    text = str(value or "").lower().strip()
+    text = re.sub(r"[\s\u3000·・\-_—–:：!！?？,，。.、'\"“”‘’()（）\[\]【】《》<>]+", "", text)
+    return text
+
+
+def title_match_score(query: str, candidate: dict[str, Any]) -> float:
+    """计算检索词与候选条目的标题匹配度（0~1），用于排序与自动刮削阈值判断。"""
+    normalized_query = _normalize_title_for_match(query)
+    if not normalized_query:
+        return 0.0
+    titles = [
+        candidate.get("title"),
+        candidate.get("title_zh"),
+        candidate.get("title_ja"),
+        candidate.get("title_en"),
+        *(candidate.get("aliases") or []),
+    ]
+    best = 0.0
+    for raw in titles:
+        title = _normalize_title_for_match(raw)
+        if not title:
+            continue
+        if title == normalized_query:
+            score = 1.0
+        elif len(normalized_query) >= 2 and (normalized_query in title or title in normalized_query):
+            shorter = min(len(title), len(normalized_query))
+            longer = max(len(title), len(normalized_query))
+            score = 0.78 + 0.12 * (shorter / longer)
+        else:
+            score = SequenceMatcher(None, normalized_query, title).ratio() * 0.85
+        if score > best:
+            best = score
+
+    # 单行本/单卷候选优先度低于系列条目
+    for key in ("title_ja", "title"):
+        if _VOLUME_SUFFIX_RE.search(str(candidate.get(key) or "")):
+            best -= 0.12
+            break
+    return round(max(0.0, min(1.0, best)), 4)
+
+
+class BangumiClient:
+    """带限速与重试的 Bangumi API 同步客户端。"""
+
+    def __init__(
+        self,
+        token: str = "",
+        *,
+        base_url: str = "",
+        timeout: float = 15.0,
+        min_interval: float = _DEFAULT_MIN_INTERVAL,
+    ) -> None:
+        self.token = str(token or "").strip() or get_bangumi_api_key()
+        self.base_url = (str(base_url or "").strip() or _resolve_api_base()).rstrip("/")
+        self.timeout = timeout
+        self.min_interval = min_interval
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        self._http = httpx.Client(
+            timeout=timeout,
+            headers=headers,
+            follow_redirects=True,
+        )
+
+    def __enter__(self) -> "BangumiClient":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        try:
+            self._http.close()
+        except Exception:
+            pass
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        url = f"{self.base_url}{path}"
+        last_error: Optional[Exception] = None
+        for attempt in range(3):
+            _throttle(self.min_interval)
+            try:
+                response = self._http.request(method, url, **kwargs)
+            except httpx.HTTPError as error:
+                last_error = error
+                if attempt < 2:
+                    time.sleep(0.6 * (attempt + 1))
+                    continue
+                raise BangumiError(f"无法连接 Bangumi：{error}") from error
+
+            status = response.status_code
+            if status == 404:
+                raise BangumiNotFound("Bangumi 条目不存在")
+            if status == 429 or status >= 500:
+                last_error = BangumiError(f"Bangumi 接口返回 HTTP {status}")
+                if attempt < 2:
+                    retry_after = response.headers.get("Retry-After") or ""
+                    delay = 0.8 * (attempt + 1)
+                    try:
+                        if retry_after.strip():
+                            delay = min(max(float(retry_after.strip()), 0.2), 5.0)
+                    except ValueError:
+                        pass
+                    time.sleep(delay)
+                    continue
+                raise last_error
+            if status >= 400:
+                detail = ""
+                try:
+                    body = response.json()
+                    if isinstance(body, dict):
+                        detail = str(body.get("description") or body.get("title") or body.get("message") or "")
+                except Exception:
+                    detail = response.text[:160]
+                if status in (400, 401, 403):
+                    raise BangumiError(f"Bangumi 请求被拒绝（HTTP {status}）{('：' + detail) if detail else ''}")
+                raise BangumiError(f"Bangumi 接口返回 HTTP {status}{('：' + detail) if detail else ''}")
+
+            try:
+                return response.json()
+            except ValueError as error:
+                raise BangumiError("Bangumi 返回了无法解析的数据") from error
+        raise BangumiError(str(last_error or "Bangumi 请求失败"))
+
+    def search_subjects(self, keyword: str, *, limit: int = 10) -> list[dict[str, Any]]:
+        """检索 Bangumi 书籍/漫画条目，优先 v0 接口，失败时回退旧版搜索。"""
+        query = str(keyword or "").strip()
+        if not query:
+            return []
+        page_size = max(1, min(int(limit), 20))
+        payload = {
+            "keyword": query,
+            "sort": "match",
+            "filter": {"type": [_SUBJECT_TYPE_BOOK]},
+        }
+        try:
+            data = self._request(
+                "POST",
+                "/v0/search/subjects",
+                json=payload,
+                params={"limit": page_size},
+            )
+            items = (data or {}).get("data") if isinstance(data, dict) else None
+            return [item for item in (items or []) if isinstance(item, dict)]
+        except BangumiNotFound:
+            raise
+        except BangumiError as v0_error:
+            logger.warning(f"Bangumi v0 检索 '{query}' 失败，尝试旧版接口：{v0_error}")
+            try:
+                return self._legacy_search(query, limit=page_size)
+            except BangumiError:
+                raise v0_error
+
+    def _legacy_search(self, keyword: str, *, limit: int) -> list[dict[str, Any]]:
+        data = self._request(
+            "GET",
+            f"/search/subject/{quote(keyword, safe='')}",
+            params={"type": _SUBJECT_TYPE_BOOK, "responseGroup": "small", "max_results": limit},
+        )
+        raw_items = (data or {}).get("list") if isinstance(data, dict) else None
+        results: list[dict[str, Any]] = []
+        for item in raw_items or []:
+            if not isinstance(item, dict):
+                continue
+            results.append({
+                "id": item.get("id"),
+                "name": item.get("name") or "",
+                "name_cn": item.get("name_cn") or "",
+                "summary": item.get("summary") or "",
+                "date": item.get("air_date") or "",
+                "images": item.get("images") or {},
+                "image": item.get("image"),
+            })
+        return results
+
+    def get_subject(self, subject_id: Any) -> dict[str, Any]:
+        sid = str(subject_id).strip()
+        if not sid.isdigit():
+            raise BangumiError("Bangumi 条目 ID 必须为数字")
+        data = self._request("GET", f"/v0/subjects/{sid}")
+        if not isinstance(data, dict):
+            raise BangumiError("Bangumi 条目详情格式异常")
+        return data
+
+    def get_persons(self, subject_id: Any) -> list[dict[str, Any]]:
+        sid = str(subject_id).strip()
+        if not sid.isdigit():
+            return []
+        try:
+            data = self._request("GET", f"/v0/subjects/{sid}/persons")
+            return [item for item in (data or []) if isinstance(item, dict)]
+        except BangumiError as error:
+            logger.debug(f"获取 Bangumi 条目 {sid} 制作人员失败（忽略）：{error}")
+            return []
+
+
+def search_bangumi_candidates(
+    query: str,
+    *,
+    limit: int = 8,
+    token: str = "",
+) -> list[dict[str, Any]]:
+    """检索 Bangumi 漫画候选并按标题匹配度排序。"""
+    page_size = max(1, min(int(limit), 20))
+    with BangumiClient(token=token) as client:
+        hits = client.search_subjects(query, limit=page_size)
+        candidates: list[dict[str, Any]] = []
+        for index, hit in enumerate(hits):
+            subject = hit
+            # 旧版接口或精简响应缺少 infobox/评分时补充详情
+            if index < page_size and ("infobox" not in hit or "rating" not in hit):
+                try:
+                    subject = client.get_subject(hit.get("id"))
+                except BangumiError as error:
+                    logger.debug(f"补充 Bangumi 条目 {hit.get('id')} 详情失败：{error}")
+                    subject = hit
+            candidate = subject_to_candidate(subject)
+            if candidate.get("id"):
+                candidates.append(candidate)
+    candidates.sort(
+        key=lambda c: (
+            title_match_score(query, c),
+            float(c.get("rating") or 0.0),
+            int(c.get("rating_total") or 0),
+        ),
+        reverse=True,
+    )
+    return candidates[:limit]
+
+
+def fetch_bangumi_candidate(subject_id: Any, *, token: str = "") -> dict[str, Any]:
+    """按 Bangumi 条目 ID 拉取完整详情并转换为候选结构。"""
+    with BangumiClient(token=token) as client:
+        subject = client.get_subject(subject_id)
+        persons = client.get_persons(subject_id)
+    return subject_to_candidate(subject, persons)
+
+
+def download_cover_to_cache(
+    series_id: int,
+    cover_url: Optional[str],
+    *,
+    token: str = "",
+    timeout: float = 20.0,
+) -> Optional[str]:
+    """
+    下载 Bangumi 封面到本地封面缓存目录，返回缓存文件名。
+
+    仅允许 Bangumi 图片域名，写入采用临时文件 + 原子替换，避免半截文件。
+    """
+    url = _normalize_cover(cover_url)
+    if not url:
+        return None
+    parsed = httpx.URL(url)
+    if parsed.scheme != "https" or (parsed.host or "").lower() not in _ALLOWED_COVER_HOSTS:
+        raise BangumiError(f"不支持的封面地址：{url}")
+    token = str(token or "").strip() or get_bangumi_api_key()
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Referer": "https://bgm.tv/",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    response = httpx.get(url, headers=headers, follow_redirects=True, timeout=timeout)
+    if response.status_code >= 400:
+        raise BangumiError(f"下载封面失败：HTTP {response.status_code}")
+    final_host = (response.url.host or "").lower()
+    if final_host not in _ALLOWED_COVER_HOSTS:
+        raise BangumiError("封面下载重定向目标不在允许域名内")
+    content_type = (response.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
+    if not content_type.startswith("image/"):
+        raise BangumiError("封面响应不是图片")
+    content = response.content
+    if not content:
+        raise BangumiError("封面内容为空")
+
+    ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(content_type, ".jpg")
+    digest = hashlib.sha1(url.encode("utf-8", errors="ignore")).hexdigest()[:8]
+    filename = f"bangumi-{int(series_id)}-{digest}{ext}"
+    target_dir = get_cover_cache_dir()
+    target = target_dir / filename
+    temp = target.with_suffix(target.suffix + ".tmp")
+    temp.write_bytes(content)
+    temp.replace(target)
+    return filename
+
+
+def remove_cached_cover(filename: Optional[str]) -> None:
+    """删除本地缓存的刮削封面（仅处理 bangumi- 前缀文件）。"""
+    if not filename or not filename.startswith("bangumi-"):
+        return
+    try:
+        path = get_cover_cache_dir() / Path(filename).name
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass

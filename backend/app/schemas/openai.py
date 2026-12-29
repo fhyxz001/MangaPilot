@@ -17,7 +17,7 @@ class OpenAIModelInfo(BaseModel):
     id: str = Field(description="模型标识，供生成请求选择模型")
     object: str = Field(default="model", description="响应对象类型标识")
     created: int = Field(description="创建时间的 Unix 时间戳")
-    owned_by: str = Field(default="moviepilot", description="模型所属组织")
+    owned_by: str = Field(default="mangapilot", description="模型所属组织")
 
 
 class OpenAIModelListResponse(BaseModel):

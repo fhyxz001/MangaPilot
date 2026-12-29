@@ -1,10 +1,10 @@
-# MoviePilot 模块联邦问题排查指南
+# MangaPilot 模块联邦问题排查指南
 
-本文档提供了针对 MoviePilot 项目中使用模块联邦时可能遇到的常见问题及解决方案。
+本文档提供了针对 MangaPilot 项目中使用模块联邦时可能遇到的常见问题及解决方案。
 
 ## 远程组件注册机制
 
-MoviePilot 使用自动注册机制来加载远程组件：
+MangaPilot 使用自动注册机制来加载远程组件：
 
 1. 对于使用 Vue 渲染模式的插件，自动注册其远程组件
 2. 每个远程组件根据插件 ID 唯一标识，确保不会冲突
@@ -104,7 +104,7 @@ localStorage.setItem('debug', 'vite:*')
 
 ## 其他资源
 
-- [MoviePilot 插件组件示例](../examples/plugin-component/)
+- [MangaPilot 插件组件示例](../examples/plugin-component/)
 - [Module Federation for Vite 文档](https://github.com/module-federation/vite)
 - [Vite 官方文档](https://vitejs.dev/guide/build.html)
 - [从 OriginJS 迁移到 @module-federation/vite](https://github.com/module-federation/vite/blob/main/docs/MIGRATING_FROM_ORIGINJS.md)

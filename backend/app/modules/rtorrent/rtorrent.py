@@ -540,7 +540,7 @@ class Rtorrent:
         """
         删除指定种子任务，并按选项删除下载文件。
 
-        先将rTorrent内容路径映射到MoviePilot本地文件系统，文件清理成功后才移除任务。
+        先将rTorrent内容路径映射到MangaPilot本地文件系统，文件清理成功后才移除任务。
         清理失败或映射为远程存储时保留任务，以便用户核对和重试。
 
         :param delete_file: 是否同时删除下载文件

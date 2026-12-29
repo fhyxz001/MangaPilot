@@ -120,7 +120,7 @@
 |---|---|
 | Rust extension | `moviepilot_rust` — optional compiled accelerator for core processing paths |
 | Install | Installed from the `moviepilot-rust` PyPI package with normal Python dependencies |
-| Source | Maintained in the separate `MoviePilot-Rust` repository |
+| Source | Maintained in the separate `MangaPilot-Rust` repository |
 | Toggle | Can be disabled/re-enabled at runtime via frontend Advanced Settings → Lab |
 
 ---
@@ -132,7 +132,7 @@
 | pytest | Test runner | `uv run --locked --no-sync pytest tests/application/plugin/test_admission.py` |
 | pylint | Static analysis | `uv run --locked --no-sync pylint app/` |
 | uv | Lock and environment consistency | `uv lock --check && uv sync --locked --offline --inexact --no-dev --check` |
-| pip-audit | Locked dependency vulnerability scan | `uv export --quiet --locked --no-dev --no-emit-project -o /tmp/moviepilot-audit-requirements.txt && uvx --from pip-audit pip-audit --require-hashes --disable-pip --strict --progress-spinner off -r /tmp/moviepilot-audit-requirements.txt` |
+| pip-audit | Locked dependency vulnerability scan | `uv export --quiet --locked --no-dev --no-emit-project -o /tmp/mangapilot-audit-requirements.txt && uvx --from pip-audit pip-audit --require-hashes --disable-pip --strict --progress-spinner off -r /tmp/mangapilot-audit-requirements.txt` |
 
 ---
 
@@ -141,7 +141,7 @@
 | Method | Detail |
 |---|---|
 | Docker | Primary deployment; image bundles backend + frontend static files + resources |
-| Local CLI | `moviepilot` CLI for source-based install; see `docs/cli.md` |
+| Local CLI | `mangapilot` CLI for source-based install; see `docs/cli.md` |
 | Frontend | Vue/TypeScript SPA served from `public/`; source in `MoviePilot-Frontend` repo |
 | Frontend proxy | Local Node `service.js` proxies `/api` and `/cookiecloud` to the backend |
 

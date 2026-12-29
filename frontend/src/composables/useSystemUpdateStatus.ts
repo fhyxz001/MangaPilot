@@ -2,7 +2,7 @@ import type { SystemUpdateStatus, SystemUpdateType } from '@/api/types'
 import api from '@/api'
 
 /** 头像菜单向全局升级提示发送的升级动作事件。 */
-export const SYSTEM_UPDATE_MENU_EVENT = 'moviepilot:system-update-menu'
+export const SYSTEM_UPDATE_MENU_EVENT = 'mangapilot:system-update-menu'
 
 const status = ref<SystemUpdateStatus | null>(null)
 const checking = ref(false)

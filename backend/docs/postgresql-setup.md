@@ -1,6 +1,6 @@
 # PostgreSQL 数据库配置指南
 
-MoviePilot 现在支持 PostgreSQL 数据库，您可以根据需要选择使用 SQLite 或 PostgreSQL。
+MangaPilot 现在支持 PostgreSQL 数据库，您可以根据需要选择使用 SQLite 或 PostgreSQL。
 
 ## 配置选项
 
@@ -28,13 +28,13 @@ DB_POSTGRESQL_HOST=localhost
 DB_POSTGRESQL_PORT=5432
 
 # PostgreSQL 数据库名
-DB_POSTGRESQL_DATABASE=moviepilot
+DB_POSTGRESQL_DATABASE=mangapilot
 
 # PostgreSQL 用户名
-DB_POSTGRESQL_USERNAME=moviepilot
+DB_POSTGRESQL_USERNAME=mangapilot
 
 # PostgreSQL 密码
-DB_POSTGRESQL_PASSWORD=moviepilot
+DB_POSTGRESQL_PASSWORD=mangapilot
 
 # PostgreSQL 连接池大小
 DB_POSTGRESQL_POOL_SIZE=20
@@ -51,9 +51,9 @@ DB_POSTGRESQL_MAX_OVERFLOW=30
 DB_TYPE=postgresql
 DB_POSTGRESQL_HOST=/var/run/postgresql
 DB_POSTGRESQL_PORT=
-DB_POSTGRESQL_DATABASE=moviepilot
-DB_POSTGRESQL_USERNAME=moviepilot
-DB_POSTGRESQL_PASSWORD=moviepilot
+DB_POSTGRESQL_DATABASE=mangapilot
+DB_POSTGRESQL_USERNAME=mangapilot
+DB_POSTGRESQL_PASSWORD=mangapilot
 ```
 
 如需显式指定 socket 端口，也可以保留 `DB_POSTGRESQL_PORT`，程序会生成带 `host=/path/to/socket` 查询参数的 PostgreSQL URL。
@@ -70,7 +70,7 @@ DB_POSTGRESQL_PASSWORD=moviepilot
 DB_TYPE=postgresql
 DB_POSTGRESQL_HOST=your-postgresql-host
 DB_POSTGRESQL_PORT=5432
-DB_POSTGRESQL_DATABASE=moviepilot
+DB_POSTGRESQL_DATABASE=mangapilot
 DB_POSTGRESQL_USERNAME=your-username
 DB_POSTGRESQL_PASSWORD=your-password
 ```
@@ -79,11 +79,11 @@ DB_POSTGRESQL_PASSWORD=your-password
 
 ### 从 SQLite 迁移到 PostgreSQL（以在 Windows 下操作为例）
 
-1. 关闭 SQLite 的 WAL 模式（如果此前已经开启），并关闭 MoviePilot
+1. 关闭 SQLite 的 WAL 模式（如果此前已经开启），并关闭 MangaPilot
 2. 备份现有的 SQLite 数据库文件（`config/user.db`）
 3. 按照上述要求修改配置为 PostgreSQL
-4. 注意，由于 SQLite 与 PostgreSQL 对部分字段的类型（例如`json`类型）定义不同，请勿通过`user.db`在迁移阶段直接在空数据库的基础上创建表结构，而应按照下一条要求通过 MoviePilot 的初始化自动创建正确的表结构，只有在这种情况下迁移工具才能正确处理数据类型
-5. 启动应用，让 MoviePilot 自动创建表结构，确认创建完成后关闭 MoviePilot
+4. 注意，由于 SQLite 与 PostgreSQL 对部分字段的类型（例如`json`类型）定义不同，请勿通过`user.db`在迁移阶段直接在空数据库的基础上创建表结构，而应按照下一条要求通过 MangaPilot 的初始化自动创建正确的表结构，只有在这种情况下迁移工具才能正确处理数据类型
+5. 启动应用，让 MangaPilot 自动创建表结构，确认创建完成后关闭 MangaPilot
 6. 使用如下 SQL 语句清理所有初始化完成的表数据，只保留表结构，避免默认的初始化数据干扰迁移
 ```sql
 TRUNCATE TABLE agentchat, agenttask, alembic_version, downloadfailure, downloadfiles, downloadhistory, mediaserveritem, message, passkey, plugindata, site, siteicon, sitestatistic, siteuserdata, subscribe, subscribehistory, systemconfig, transferhistory, "user", userconfig, workflow RESTART IDENTITY CASCADE;
@@ -93,7 +93,7 @@ TRUNCATE TABLE agentchat, agenttask, alembic_version, downloadfailure, downloadf
 ```
 LOAD DATABASE
      FROM sqlite:///X:/path/to/user.db
-     INTO postgresql://moviepilot:your-password@host:5432/moviepilot
+     INTO postgresql://mangapilot:your-password@host:5432/mangapilot
 
 WITH
      data only,
@@ -113,7 +113,7 @@ CAST
 10. 修正 Alembic 版本号：`UPDATE alembic_version SET version_num = 'd58298a0879f';`
 11. 由于 SQLite 与 PostgreSQL 的自增序列原理不同，直接导入会出现冲突，需手动更新自增序列，执行：
 ```sql
--- MoviePilot PostgreSQL 自增序列修复脚本
+-- MangaPilot PostgreSQL 自增序列修复脚本
 -- 用途：修复从 SQLite 迁移到 PostgreSQL 后的自增 ID 冲突
 -- 问题背景：
 --   SQLite 的 AUTOINCREMENT 不依赖独立序列对象，数据行带着具体 id 值进入 PostgreSQL。
@@ -201,12 +201,12 @@ FROM pg_sequences
 WHERE schemaname = 'public'
 ORDER BY sequencename;
 ```
-12. 启动 MoviePilot，如果迁移成功，你应当在日志中看到类似下面的信息：
+12. 启动 MangaPilot，如果迁移成功，你应当在日志中看到类似下面的信息：
 ```
-INFO:    [moviepilot] 5b3355c964bb_2_2_0.py - 发现 21 个表需要检查序列
-INFO:    [moviepilot] a946dae52526_2_2_1.py - 开始PostgreSQL数据库userid字段迁移...
-INFO:    [moviepilot] a946dae52526_2_2_1.py - PostgreSQL数据库userid字段迁移完成
-INFO:    [moviepilot] 41ef1dd7467c_2_2_2.py - SystemConfig 表去重操作已完成。
+INFO:    [mangapilot] 5b3355c964bb_2_2_0.py - 发现 21 个表需要检查序列
+INFO:    [mangapilot] a946dae52526_2_2_1.py - 开始PostgreSQL数据库userid字段迁移...
+INFO:    [mangapilot] a946dae52526_2_2_1.py - PostgreSQL数据库userid字段迁移完成
+INFO:    [mangapilot] 41ef1dd7467c_2_2_2.py - SystemConfig 表去重操作已完成。
 INFO:     Started server process [129]
 ```
 
@@ -232,22 +232,22 @@ tar -czf postgresql_backup_$(date +%Y%m%d_%H%M%S).tar.gz config/postgresql/
 #### 2. 数据库级备份
 ```bash
 # 进入容器
-docker exec -it moviepilot bash
+docker exec -it mangapilot bash
 
 # 使用pg_dump备份
-pg_dump -h localhost -U moviepilot -d moviepilot > /config/moviepilot_backup.sql
+pg_dump -h localhost -U mangapilot -d mangapilot > /config/mangapilot_backup.sql
 
 # 或使用pg_dumpall备份所有数据库
-pg_dumpall -h localhost -U moviepilot > /config/all_databases_backup.sql
+pg_dumpall -h localhost -U mangapilot > /config/all_databases_backup.sql
 ```
 
 #### 3. 恢复数据
 ```bash
 # 恢复单个数据库
-psql -h localhost -U moviepilot -d moviepilot < /config/moviepilot_backup.sql
+psql -h localhost -U mangapilot -d mangapilot < /config/mangapilot_backup.sql
 
 # 恢复所有数据库
-psql -h localhost -U moviepilot < /config/all_databases_backup.sql
+psql -h localhost -U mangapilot < /config/all_databases_backup.sql
 ```
 
 ## 性能优化
@@ -294,7 +294,7 @@ PostgreSQL 相关日志可以在以下位置查看：
 
 ## 注意事项
 
-1. **兼容性**：PostgreSQL 支持从 MoviePilot v2.0 开始
+1. **兼容性**：PostgreSQL 支持从 MangaPilot v2.0 开始
 2. **备份**：建议定期备份数据库
 3. **版本**：建议使用 PostgreSQL 12 或更高版本
 4. **字符集**：确保使用 UTF-8 字符集

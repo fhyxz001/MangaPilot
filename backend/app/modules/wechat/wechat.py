@@ -328,7 +328,7 @@ class WeChat:
         :param link: 图文跳转链接
         :return: 不含访问令牌的请求体
         """
-        title = title or next((line.strip() for line in (text or "").splitlines() if line.strip()), "MoviePilot")
+        title = title or next((line.strip() for line in (text or "").splitlines() if line.strip()), "MangaPilot")
         return {
             "touser": target, "msgtype": "news", "agentid": self._appid,
             "news": {"articles": [{
@@ -986,7 +986,7 @@ class WeChat:
                 digest = file_digest(stream, "sha256").hexdigest()
         except OSError:
             digest = None
-        with TemporaryDirectory(prefix="moviepilot-wechat-voice-") as folder:
+        with TemporaryDirectory(prefix="mangapilot-wechat-voice-") as folder:
             converted = self._convert_voice_to_amr(voice_path, Path(folder) / "voice.amr") if digest is not None else None
             if digest is not None and converted is None and fallback is not None:
                 return fallback() is True

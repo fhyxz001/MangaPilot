@@ -84,13 +84,13 @@ jobs:
       - name: Probe loaded native dependency update
         env:
           AUTO_UPDATE_RESOURCE: 'false'
-          CONFIG_DIR: ${{ runner.temp }}/moviepilot-native-update-config
-          MOVIEPILOT_SAFE_MODE: 'true'
-          SUPERUSER_PASSWORD: moviepilot-ci-only
+          CONFIG_DIR: ${{ runner.temp }}/mangapilot-native-update-config
+          MANGAPILOT_SAFE_MODE: 'true'
+          SUPERUSER_PASSWORD: mangapilot-ci-only
         run: >-
           uv run --locked --no-sync python
           -m scripts.probe_native_dependency_update
-          --output ${{ runner.temp }}/moviepilot-native-update-${{ matrix.artifact-suffix }}.json
+          --output ${{ runner.temp }}/mangapilot-native-update-${{ matrix.artifact-suffix }}.json
           --expected-system ${{ matrix.expected-system }}
           --expected-machine ${{ matrix.expected-machine }}
           --expected-python-platform-suffix ${{ matrix.expected-python-platform-suffix }}
@@ -100,5 +100,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: native-dependency-update-${{ matrix.artifact-suffix }}
-          path: ${{ runner.temp }}/moviepilot-native-update-${{ matrix.artifact-suffix }}.json
+          path: ${{ runner.temp }}/mangapilot-native-update-${{ matrix.artifact-suffix }}.json
           if-no-files-found: error

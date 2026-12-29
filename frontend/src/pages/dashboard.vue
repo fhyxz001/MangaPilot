@@ -32,7 +32,7 @@ function readStored<T extends string>(key: string, allowed: readonly T[], fallba
   return fallback
 }
 
-const viewMode = ref<'3d' | 'classic'>('classic')
+const viewMode = ref<'3d' | 'classic'>('3d')
 const isTheater = ref(false)
 const isStagePaused = ref(false)
 
@@ -72,9 +72,9 @@ const hoveredStatusMeta = computed(() => {
 })
 
 const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string }> = [
-  { value: 'gallery', label: '画廊横列', icon: 'mdi-view-carousel-outline' },
-  { value: 'spine', label: '书脊波浪', icon: 'mdi-bookshelf' },
-  { value: 'arc', label: '弧形陈列', icon: 'mdi-panorama-horizontal-outline' },
+  { value: 'gallery', label: '展廊', icon: 'mdi-view-carousel-outline' },
+  { value: 'spine', label: '书脊', icon: 'mdi-bookshelf' },
+  { value: 'arc', label: '弧形', icon: 'mdi-panorama-horizontal-outline' },
 ]
 
 const waveOptions: Array<{ value: WavePreset; label: string }> = [
@@ -223,6 +223,85 @@ onBeforeUnmount(() => {
           @select="handleSelectBook"
           @accent-change="handleAccentChange"
         />
+      </div>
+
+      <!-- 极简底部悬浮控制条 -->
+      <div class="shelf-floating-bar">
+        <div class="shelf-floating-bar__info">
+          <Transition name="spotlight-swap" mode="out-in">
+            <button
+              v-if="hoveredBook"
+              :key="hoveredBook.id"
+              type="button"
+              class="shelf-caption-pill shelf-caption-pill--active"
+              @click="handleSelectBook(hoveredBook)"
+            >
+              <span class="shelf-caption-dot" />
+              <span class="shelf-caption-vol">{{ hoveredBook.volumeLabel }}</span>
+              <span class="shelf-caption-title">{{ hoveredBook.title }}</span>
+              <span class="shelf-caption-author">{{ hoveredBook.author }}</span>
+              <span v-if="hoveredBook.rating" class="shelf-caption-rating">★ {{ hoveredBook.rating.toFixed(1) }}</span>
+            </button>
+            <div v-else key="idle" class="shelf-caption-pill">
+              <VIcon icon="mdi-gesture-swipe-horizontal" size="15" />
+              <span>左键拖拽无限书列 · 悬停翻阅 · 点击查看</span>
+            </div>
+          </Transition>
+        </div>
+
+        <div class="shelf-floating-bar__controls">
+          <div class="dock-segment" role="group" aria-label="书架布局">
+            <button
+              v-for="opt in layoutOptions"
+              :key="opt.value"
+              type="button"
+              class="dock-btn dock-btn--compact"
+              :class="{ 'is-active': layoutMode === opt.value }"
+              @click="layoutMode = opt.value"
+            >
+              <VIcon :icon="opt.icon" size="14" />
+              <span>{{ opt.label }}</span>
+            </button>
+          </div>
+
+          <button
+            v-if="hasRealLibrary"
+            type="button"
+            class="hud-icon-btn"
+            :title="usingLibrary ? '切换到典藏示例' : '切换到我的书架'"
+            @click="toggleSource"
+          >
+            <VIcon :icon="usingLibrary ? 'mdi-auto-fix' : 'mdi-book-multiple-outline'" size="16" />
+          </button>
+
+          <button
+            type="button"
+            class="hud-icon-btn"
+            :title="stageMood === 'alabaster' ? '切换暗夜胡桃木' : '切换暖白橡木'"
+            @click="toggleMood"
+          >
+            <VIcon :icon="stageMood === 'alabaster' ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" size="16" />
+          </button>
+
+          <button
+            type="button"
+            class="hud-icon-btn"
+            title="全屏沉浸模式 (F)"
+            @click="toggleTheater"
+          >
+            <VIcon :icon="isTheater ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" size="16" />
+          </button>
+
+          <button type="button" class="hud-pill" @click="openLibrary">
+            <VIcon icon="mdi-bookshelf" size="14" />
+            <span>书架</span>
+          </button>
+
+          <button type="button" class="hud-pill" @click="viewMode = 'classic'">
+            <VIcon icon="mdi-view-dashboard-outline" size="14" />
+            <span>看板</span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -663,6 +742,87 @@ onBeforeUnmount(() => {
 .classic-back-btn:hover {
   background: rgba(var(--v-theme-primary), 0.24);
   transform: translateY(-1px);
+}
+
+.shelf-floating-bar {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  inset-block-end: 0;
+  inset-inline: 0;
+  padding: 1rem 1.25rem;
+  pointer-events: none;
+}
+
+.shelf-floating-bar__info,
+.shelf-floating-bar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.shelf-caption-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--hud-border);
+  border-radius: 999px;
+  background: var(--hud-surface);
+  backdrop-filter: blur(18px);
+  color: var(--hud-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 8px 14px;
+  transition:
+    border-color 0.25s ease,
+    transform 0.2s ease,
+    color 0.2s ease;
+}
+
+.shelf-caption-pill--active {
+  border-color: color-mix(in srgb, var(--stage-accent) 46%, var(--hud-border));
+  color: var(--hud-fg);
+  cursor: pointer;
+}
+
+.shelf-caption-pill--active:hover {
+  transform: translateY(-1px);
+}
+
+.shelf-caption-dot {
+  border-radius: 999px;
+  background: var(--stage-accent);
+  block-size: 7px;
+  inline-size: 7px;
+}
+
+.shelf-caption-vol {
+  color: var(--stage-accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.shelf-caption-title {
+  color: var(--hud-fg);
+  font-weight: 800;
+}
+
+.shelf-caption-author {
+  color: var(--hud-muted);
+  font-size: 0.74rem;
+}
+
+.shelf-caption-rating {
+  color: #f59e0b;
+  font-size: 0.74rem;
+  font-weight: 800;
 }
 
 .spotlight-swap-enter-active,

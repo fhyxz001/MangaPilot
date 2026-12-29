@@ -13,33 +13,33 @@ allowed-tools: execute_command
 
 # Media Server Operation
 
-Use `scripts/mp-mediaserver.py`. The helper reads MoviePilot's local server
+Use `scripts/mp-mediaserver.py`. The helper reads MangaPilot's local server
 configuration and credentials itself. Never request, print, or pass a host,
 username, password, API key, token, Cookie, or arbitrary URL.
 
-Run the bundled copy from the MoviePilot program directory with its project
+Run the bundled copy from the MangaPilot program directory with its project
 runtime, for example:
 
 ```bash
-cd <MOVIEPILOT_ROOT>
+cd <MANGAPILOT_ROOT>
 python skills/mediaserver-operation/scripts/mp-mediaserver.py instances
 ```
 
-The Agent command environment routes `python` to the project-specific `moviepilot-python`
+The Agent command environment routes `python` to the project-specific `mangapilot-python`
 entry when available and falls back to the project or Docker `VENV_PATH` Python otherwise.
 Media-server connections may depend on macOS local-network permissions, so use the provided
 `python` command for every operation.
 
-The runtime sets `MOVIEPILOT_ROOT` for copied skills. If you run a copied
+The runtime sets `MANGAPILOT_ROOT` for copied skills. If you run a copied
 script directly from `<CONFIG_PATH>/agent/skills/`, set that variable to the
 program directory first; otherwise the helper returns a clear relocation
-error. Do not use a system `python3` when it does not meet MoviePilot's
+error. Do not use a system `python3` when it does not meet MangaPilot's
 required Python version.
 
 ## Boundary
 
-- Keep `library.exists` in `moviepilot-api` for canonical duplicate checks. It
-  aggregates configured servers and applies MoviePilot media identity and music
+- Keep `library.exists` in `mangapilot-api` for canonical duplicate checks. It
+  aggregates configured servers and applies MangaPilot media identity and music
   matching rules.
 - Use this Skill for server-native exploration, diagnostics, playback state,
   library browsing, scans, and metadata refreshes.
@@ -51,9 +51,9 @@ required Python version.
   account/server/item scope after playback; bound-credential failures do not
   fall back to an administrator. These fields do not extend this skill's
   provider-native action arguments.
-- A provider result is not automatically a MoviePilot transfer, subscription,
-  or history fact. Use the appropriate MoviePilot API for those workflows.
-- Native App playback manifests select a stream source in the MoviePilot REST API:
+- A provider result is not automatically a MangaPilot transfer, subscription,
+  or history fact. Use the appropriate MangaPilot API for those workflows.
+- Native App playback manifests select a stream source in the MangaPilot REST API:
   media-server items prefer the server's original stream and fall back to a readable
   local file when unsupported; single-file tickets from file management and media
   organization always read locally. This does not change this skill's playback
@@ -119,7 +119,7 @@ and cap at 200.
 ## External MCP Contract
 
 External MCP clients do not receive this `SKILL.md` and cannot use the hidden
-`execute_command` tool. MoviePilot therefore exposes a separate admin-only MCP
+`execute_command` tool. MangaPilot therefore exposes a separate admin-only MCP
 tool named `mediaserver_operation`. Its `tools/list` `inputSchema` contains one
 `oneOf` branch for every action below, including the function description,
 supported providers, effect, field types, required/default values, enums,
@@ -254,7 +254,7 @@ A field name ending in `*` is required. Put every action parameter in the `argum
 
 ### `metadata.refresh`
 刷新匹配条目的服务端元数据。 Effect: `external_side_effect`. Providers: `emby, jellyfin, plex, zspace, ugreen, trimemedia`.
-- `items*` (object[]): 待刷新的条目。每项支持 title 字符串、year 字符串或整数、type 精确 MoviePilot 媒体类型值、category 字符串及 target_path 字符串。
+- `items*` (object[]): 待刷新的条目。每项支持 title 字符串、year 字符串或整数、type 精确 MangaPilot 媒体类型值、category 字符串及 target_path 字符串。
 
 ### `playback.sessions`
 读取正在进行的播放会话。 Effect: `safe_read`. Providers: `emby, jellyfin, plex`.
@@ -285,7 +285,7 @@ A field name ending in `*` is required. Put every action parameter in the `argum
   smallest relevant library query.
 - If a provider does not advertise an action, report it as unsupported. Never
   fall back to raw HTTP, arbitrary SDK methods, or credentials copied from
-  MoviePilot settings.
+  MangaPilot settings.
 
 ## Query Content Projection
 
@@ -328,7 +328,7 @@ For SMB libraries with on-demand conversion enabled, an original source may
 include `compatible_source_id`. Select the matching entry in `media_sources`
 for adaptive playback. Never derive a source ID from a filename or suffix.
 
-`MoviePilot Local` is the optional user-scoped library exposed through the native media REST API. It has no external provider credential or administrative provider command. Do not suggest binding a third-party account for it. For setup or access questions, refer to `docs/local-media-library.md` and check the member's folder assignment without requesting tokens or exposing private paths.
+`MangaPilot Local` is the optional user-scoped library exposed through the native media REST API. It has no external provider credential or administrative provider command. Do not suggest binding a third-party account for it. For setup or access questions, refer to `docs/local-media-library.md` and check the member's folder assignment without requesting tokens or exposing private paths.
 
 
 ## Native playback on TrimeMedia

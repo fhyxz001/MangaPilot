@@ -106,7 +106,7 @@ def build_no_token_result(payload: dict[str, Any], logs: str) -> dict[str, Any]:
         "repo": payload["target_repo"],
         "prefill_url": prefill_url,
         "message": (
-            "MoviePilot 未配置可写入的 GitHub Token，无法自动提交 Issue。"
+            "MangaPilot 未配置可写入的 GitHub Token，无法自动提交 Issue。"
             "请把 prefill_url 原样发给用户，由用户在浏览器或 GitHub App 中确认提交。"
         ),
     }
@@ -297,7 +297,7 @@ def parse_args() -> argparse.Namespace:
     """
     解析命令行参数。
     """
-    parser = argparse.ArgumentParser(description="提交 MoviePilot 反馈 Issue")
+    parser = argparse.ArgumentParser(description="提交 MangaPilot 反馈 Issue")
     parser.add_argument("--payload-file", required=True, help="prepare 脚本生成的 payload JSON 文件")
     parser.add_argument(
         "--username",

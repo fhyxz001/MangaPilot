@@ -80,7 +80,7 @@ export default defineComponent({
       const maxWidth = attrs.maxWidth ?? attrs['max-width']
       const resolvedFullscreen = resolveFullscreen(attrs.fullscreen, maxWidth, attrs.width, display.width.value)
 
-      const nativeSheet = nativeChromeActive.value && window.MoviePilotNative?.sheetsVersion === 1
+      const nativeSheet = nativeChromeActive.value && window.MangaPilotNative?.sheetsVersion === 1
       return h(
         VuetifyDialog,
         {

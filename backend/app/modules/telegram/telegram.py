@@ -321,7 +321,7 @@ class Telegram:
                 return
             self._polling_thread = threading.Thread(
                 target=self._run_polling,
-                name="MoviePilot-TelegramPolling",
+                name="MangaPilot-TelegramPolling",
                 daemon=True,
             )
             self._polling_thread.start()
@@ -1120,7 +1120,7 @@ class Telegram:
 
             thread = threading.Thread(
                 target=typing_worker,
-                name=f"MoviePilot-TelegramTyping-{chat_id_str}"[:120],
+                name=f"MangaPilot-TelegramTyping-{chat_id_str}"[:120],
                 daemon=True,
             )
             with self._typing_lock:

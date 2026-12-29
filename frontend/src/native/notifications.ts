@@ -2,7 +2,7 @@ import type { NativeTransport } from './protocol'
 
 /** 使用现有登录态撤销当前安装的 APNs 及其配对网页，不新增认证或通用 API 桥。 */
 export function revokeNativeNotificationBinding(token: string | null) {
-  const installation = (window.MoviePilotNative as NativeTransport | undefined)?.notificationInstallation
+  const installation = (window.MangaPilotNative as NativeTransport | undefined)?.notificationInstallation
   if (!token || !installation || !/^[a-zA-Z0-9_-]{16,64}$/.test(installation)) return
   const base = new URL(import.meta.env.VITE_API_BASE_URL, document.baseURI)
   if (base.origin !== location.origin) return

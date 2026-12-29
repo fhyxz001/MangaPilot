@@ -1,5 +1,5 @@
 """
-MoviePilot 主程序与站点资源的后台检查、下载和待安装状态管理。
+MangaPilot 主程序与站点资源的后台检查、下载和待安装状态管理。
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
     )
     _VERSION_PATTERN = re.compile(r"^v3\.\d+\.\d+(?:[-.](?:alpha|beta|rc)\d*)?$", re.I)
     # 镜像构建时写入的系统基线（ISO 日期），记录镜像系统软件包刷新到的安全基线。
-    _SYSTEM_BASELINE_FILE = Path("/etc/moviepilot/system-baseline")
+    _SYSTEM_BASELINE_FILE = Path("/etc/mangapilot/system-baseline")
     # 基线机制引入前的下限：没有基线文件的旧镜像按此值比较，因此只有目标版本把
     # MIN_SYSTEM_BASELINE 提高到该日期之后才会拦截旧镜像。
     _LEGACY_SYSTEM_BASELINE = "2026-01-01"
@@ -118,7 +118,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
         """
         返回跨重启保留更新制品的暂存根目录。
         """
-        return Path(get_runtime_setting("TEMP_PATH")) / "moviepilot-update"
+        return Path(get_runtime_setting("TEMP_PATH")) / "mangapilot-update"
 
     @property
     def _state_file(self) -> Path:
@@ -445,7 +445,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
                 state = self._persist_state(self._sync_aggregate(state))
             else:
                 state = self._sync_aggregate(state)
-            state["auto_update"] = get_runtime_setting("MOVIEPILOT_AUTO_UPDATE") is True
+            state["auto_update"] = get_runtime_setting("MANGAPILOT_AUTO_UPDATE") is True
             state["auto_update_resource"] = get_runtime_setting("AUTO_UPDATE_RESOURCE") is True
             state["supports_batch_update"] = True
             return SystemUpdateStatus.model_validate(state)
@@ -522,7 +522,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
         按实时开关分别检查主程序和资源，避免热重载前的排队任务越过关闭设置。
         """
         for target, setting in (
-            (_APPLICATION, "MOVIEPILOT_AUTO_UPDATE"),
+            (_APPLICATION, "MANGAPILOT_AUTO_UPDATE"),
             (_RESOURCES, "AUTO_UPDATE_RESOURCE"),
         ):
             if get_runtime_setting(setting) is True:
@@ -615,9 +615,9 @@ class SystemUpdateManager(metaclass=SingletonClass):
             can_install=False,
         )
         if has_update:
-            logger.info(f"发现 MoviePilot 主程序更新：{current_version} -> {version}")
+            logger.info(f"发现 MangaPilot 主程序更新：{current_version} -> {version}")
         else:
-            logger.info(f"MoviePilot 主程序已是最新版本：{current_version}")
+            logger.info(f"MangaPilot 主程序已是最新版本：{current_version}")
 
     def _check_resources(self, *, ready_version: str | None = None) -> None:
         """
@@ -1305,7 +1305,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
         if previous_app.exists() or previous_public.exists():
             raise RuntimeError("存在未完成的 Docker 更新事务")
 
-        with TemporaryDirectory(prefix=".moviepilot-update-", dir=str(app_dir.parent)) as temp:
+        with TemporaryDirectory(prefix=".mangapilot-update-", dir=str(app_dir.parent)) as temp:
             temporary_root = Path(temp)
             stage_app, stage_public = self._prepare_docker_application(
                 prepared,
@@ -1372,7 +1372,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
         resource_dir = self._resource_source_dir(self._docker_app_dir)
         resource_dir.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(
-            prefix=".moviepilot-resource-update-", dir=str(resource_dir.parent)
+            prefix=".mangapilot-resource-update-", dir=str(resource_dir.parent)
         ) as temp:
             stage_dir = Path(temp) / "site"
             if resource_dir.is_dir():
@@ -1462,7 +1462,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
         """
         exe 部署下模拟主程序下载，直接写入准备清单并反馈完成。
         """
-        if get_runtime_setting("MOVIEPILOT_AUTO_UPDATE") is not True:
+        if get_runtime_setting("MANGAPILOT_AUTO_UPDATE") is not True:
             raise RuntimeError("请先在高级设置里启用自动检查版本更新")
         target_item = self._get_item(self._read_state(), _APPLICATION)
         version = str(target_item.get("version") or "")
@@ -1559,7 +1559,7 @@ class SystemUpdateManager(metaclass=SingletonClass):
             can_update=False,
             can_install=True,
         )
-        logger.info(f"MoviePilot {version} 更新包已下载完成，等待用户确认重启")
+        logger.info(f"MangaPilot {version} 更新包已下载完成，等待用户确认重启")
 
     def _download_resources(self) -> None:
         """

@@ -2,7 +2,7 @@
 漫画 REST API 端点（挂载于 `/api/v1/manga`）：
 - 配置与概览统计
 - 书架扫描（增量/全量、进度、坏包、重复、缺失清理、封面服务）
-- 系列与卷/话 CRUD、手动纠错匹配、多源刮削、ComicInfo.xml 在线读写与批量回写
+- 系列与卷/话 CRUD、手动纠错匹配、Bangumi 刮削、ComicInfo.xml 在线读写与批量回写
 - 单项转换 CBZ
 - qBittorrent 下载完成自动整理入库与手动路径入库
 """
@@ -17,13 +17,15 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, HTTPException, Query
-from fastapi.responses import FileResponse, Response as FastAPIResponse
+from fastapi.responses import FileResponse
+from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
 
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.response import ResponseAPIRouter
 from app.application.manga.archive import convert_to_cbz
+from app.application.manga.bangumi import BangumiError, BangumiNotFound
 from app.application.manga.comicinfo import comicinfo_from_series_and_item
 from app.application.manga.ingest import (
     get_ingest_status,
@@ -33,9 +35,11 @@ from app.application.manga.ingest import (
 )
 from app.application.manga.metadata import (
     apply_candidate_to_series,
+    get_bangumi_subject_candidate,
+    get_scrape_status,
     read_item_comicinfo,
-    scrape_unmatched_series,
     search_metadata_candidates,
+    start_scrape_background,
     sync_series_comicinfo,
     write_item_comicinfo,
 )
@@ -177,6 +181,7 @@ class IngestRunRequest(BaseModel):
 
 class ScrapeAllRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=200)
+    force: bool = False
 
 
 # ==================== 设置与统计 ====================
@@ -235,6 +240,7 @@ def get_stats(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse
                 "ingest_completed": int(ingest_completed),
                 "scan": get_scan_status(),
                 "ingest": get_ingest_status(),
+                "scrape": get_scrape_status(),
             },
         )
     finally:
@@ -257,11 +263,10 @@ def get_cover(filename: str) -> FileResponse:
 
 
 _ALLOWED_PROXY_HOSTS = frozenset({
-    "uploads.mangadex.org",
     "lain.bgm.tv",
     "cover.bangumi.tv",
     "api.bgm.tv",
-    "s4.anilist.co",
+    "bgm.tv",
 })
 
 
@@ -347,50 +352,53 @@ def list_series(
     count: int = Query(default=30, ge=1, le=200),
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
+    """
+    组合筛选书架系列，按非缺失文件汇总数量和大小。
+
+    :param q: 书名、简介、别名、作者、社团或标签关键词
+    :param status: 连载状态，all 表示不限
+    :param tag: 标签关键词
+    :param author: 作者或社团关键词
+    :param only_issues: 仅显示包含损坏或重复文件的系列
+    :param sort: 标题、年份、评分或最近更新时间
+    :param page: 页码，从 1 开始
+    :param count: 每页系列数
+    :param _: 管理员依赖
+    :return: 当前页的系列、文件统计及匹配总数
+    """
     session = SessionFactory()
     try:
         stmt = select(MangaSeries)
-        if q and q.strip():
-            like = f"%{q.strip()}%"
-            stmt = stmt.where(
-                or_(
-                    MangaSeries.title.ilike(like),
-                    MangaSeries.title_zh.ilike(like),
-                    MangaSeries.title_ja.ilike(like),
-                    MangaSeries.title_en.ilike(like),
-                    MangaSeries.summary.ilike(like),
-                )
-            )
         if status and status != "all":
             stmt = stmt.where(MangaSeries.status == status)
 
-        rows = session.execute(stmt).scalars().all()
-
-        # 聚合各系列条目统计
-        item_rows = session.execute(
-            select(MangaItem).where(MangaItem.missing.is_(False))
-        ).scalars().all()
-        stats_map: dict[int, dict[str, int]] = {}
-        for item in item_rows:
-            if item.series_id is None:
-                continue
-            bucket = stats_map.setdefault(
-                item.series_id,
-                {"item_count": 0, "corrupt_count": 0, "duplicate_count": 0, "total_size": 0},
+        # 条目只在数据库内聚合，避免每次搜索都反序列化全库的 ComicInfo。
+        totals = (
+            select(
+                MangaItem.series_id,
+                func.count().label("item_count"),
+                func.count().filter(MangaItem.is_corrupt.is_(True)).label("corrupt_count"),
+                func.count().filter(MangaItem.is_duplicate.is_(True)).label("duplicate_count"),
+                func.sum(MangaItem.file_size).label("total_size"),
             )
-            bucket["item_count"] += 1
-            if item.is_corrupt:
-                bucket["corrupt_count"] += 1
-            if item.is_duplicate:
-                bucket["duplicate_count"] += 1
-            bucket["total_size"] += int(item.file_size or 0)
+            .where(MangaItem.missing.is_(False), MangaItem.series_id.is_not(None))
+            .group_by(MangaItem.series_id)
+        )
+        stats_map = {row["series_id"]: dict(row) for row in session.execute(totals).mappings()}
 
-        # JSON 字段在应用层兼容 SQLite / PostgreSQL 过滤
+        # SQLite 与 PostgreSQL 的 JSON 编码不同，统一在同一轮筛选中匹配文本与数组。
         filtered: list[MangaSeries] = []
         tag_kw = (tag or "").strip().lower()
         author_kw = (author or "").strip().lower()
         q_kw = (q or "").strip().lower()
-        for r in rows:
+        for r in session.scalars(stmt):
+            if q_kw:
+                fields = (
+                    r.title, r.title_zh, r.title_ja, r.title_en, r.summary,
+                    *(r.aliases or []), *(r.authors or []), *(r.circles or []), *(r.tags or []),
+                )
+                if not any(q_kw in str(value).lower() for value in fields if value):
+                    continue
             if tag_kw and not any(tag_kw in str(t).lower() for t in (r.tags or [])):
                 continue
             if author_kw and not any(author_kw in str(a).lower() for a in [*(r.authors or []), *(r.circles or [])]):
@@ -400,17 +408,6 @@ def list_series(
                 if not st.get("corrupt_count") and not st.get("duplicate_count"):
                     continue
             filtered.append(r)
-
-        # 若带 q 且前面 SQL 没覆盖别名/作者，补充一次宽松匹配
-        if q_kw and not filtered:
-            all_rows = session.execute(select(MangaSeries)).scalars().all()
-            for r in all_rows:
-                haystack = [
-                    r.title, r.title_zh or "", r.title_ja or "", r.title_en or "",
-                    *(r.aliases or []), *(r.authors or []), *(r.circles or []), *(r.tags or []),
-                ]
-                if any(q_kw in str(h).lower() for h in haystack):
-                    filtered.append(r)
 
         if sort == "title":
             filtered.sort(key=lambda r: (r.title or "").lower())
@@ -697,15 +694,33 @@ def api_convert_item_cbz(
 # ==================== 元数据刮削 ====================
 
 
-@router.get("/metadata/search", summary="在线检索漫画元数据候选（Bangumi/MangaDex/AniList）")
+@router.get("/metadata/search", summary="在线检索 Bangumi 漫画元数据候选")
 def api_search_metadata(
     q: str = Query(..., min_length=1),
-    sources: Optional[str] = Query(default=None, description="逗号分隔，例如 bangumi,mangadex,anilist"),
+    limit: int = Query(default=8, ge=1, le=20),
+    sources: Optional[str] = Query(default=None, description="兼容旧参数，当前仅支持 bangumi"),
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
     src_list = [s.strip() for s in sources.split(",") if s.strip()] if sources else None
-    candidates, errors = search_metadata_candidates(q.strip(), sources=src_list)
+    candidates, errors = search_metadata_candidates(q.strip(), sources=src_list, limit_per_source=limit)
     return _SchemaResponse(success=True, data={"candidates": candidates, "errors": errors})
+
+
+@router.get("/metadata/subject/{subject_id}", summary="按 Bangumi 条目 ID 获取漫画元数据候选")
+def api_get_bangumi_subject(
+    subject_id: str,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    sid = subject_id.strip()
+    if not sid.isdigit():
+        raise HTTPException(status_code=400, detail="Bangumi 条目 ID 必须为数字")
+    try:
+        candidate = get_bangumi_subject_candidate(sid)
+        return _SchemaResponse(success=True, data={"candidate": candidate})
+    except BangumiNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except BangumiError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
 
 @router.post("/series/{series_id}/metadata/match", summary="手动绑定元数据源结果并可选回写 ComicInfo.xml")
@@ -742,17 +757,22 @@ def api_sync_series_comicinfo(
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
-@router.post("/metadata/scrape-all", summary="批量自动刮削未锁定/未匹配的系列")
+@router.post("/metadata/scrape-all", summary="后台批量自动刮削未锁定/未匹配的系列")
 def api_scrape_all(
     payload: ScrapeAllRequest,
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
-    res = scrape_unmatched_series(limit=payload.limit)
+    status = start_scrape_background(limit=payload.limit, force=payload.force)
     return _SchemaResponse(
         success=True,
-        message=f"处理 {res['processed']} 个系列：匹配 {res['matched']}，未命中 {res['missed']}",
-        data=res,
+        message="已启动后台刮削任务" if status.get("running") else "刮削任务正在运行中",
+        data=status,
     )
+
+
+@router.get("/metadata/scrape/status", summary="查询后台批量刮削进度")
+def api_scrape_status(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    return _SchemaResponse(success=True, data=get_scrape_status())
 
 
 # ==================== 下载与整理入库 ====================

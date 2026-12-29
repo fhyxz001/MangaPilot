@@ -1,4 +1,4 @@
-# MoviePilot
+# MangaPilot
 
 [简体中文](README.md) | English
 
@@ -16,7 +16,7 @@ Redesigned from parts of [NAStool](https://github.com/NAStool/nas-tools), with a
 
 # For learning and personal communication only. Please do not promote this project on platforms in mainland China.
 
-Release channel: https://t.me/moviepilot_channel
+Release channel: https://t.me/mangapilot_channel
 
 ## Key Features
 
@@ -32,25 +32,25 @@ Docker is the recommended deployment model. V3 uses the dedicated `jxxghp/moviep
 - Official wiki: https://wiki.movie-pilot.org
 - PostgreSQL setup: [docs/postgresql-setup.md](docs/postgresql-setup.md)
 
-MoviePilot can also be installed and managed from source with the local CLI:
+MangaPilot can also be installed and managed from source with the local CLI:
 
 ```shell
 curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootstrap-local.sh | bash
 ```
 
-After installation, use the `moviepilot` command for initialization, service management, updates, and configuration. See [docs/cli.md](docs/cli.md) for the full command reference.
+After installation, use the `mangapilot` command for initialization, service management, updates, and configuration. See [docs/cli.md](docs/cli.md) for the full command reference.
 
 ## Agent
 
-1. MoviePilot includes a built-in AI Agent. After model configuration, it can call system tools through natural language to help with search, subscriptions, downloads, organization, diagnostics, and other management tasks.
-2. Other agents can import the repository `skills/` directory to gain MoviePilot operation capabilities. Environments that support the `skills` CLI can use:
+1. MangaPilot includes a built-in AI Agent. After model configuration, it can call system tools through natural language to help with search, subscriptions, downloads, organization, diagnostics, and other management tasks.
+2. Other agents can import the repository `skills/` directory to gain MangaPilot operation capabilities. Environments that support the `skills` CLI can use:
 
    ```shell
    npx skills add https://github.com/jxxghp/MoviePilot
    ```
 
-   Built-in skills live in [skills/](skills/). For custom skill authoring, see [skills/create-moviepilot-skill/SKILL.md](skills/create-moviepilot-skill/SKILL.md).
-3. Other MCP clients can call MoviePilot tools through `/api/v1/mcp`. Authentication, client configuration, and tool APIs are documented in [docs/mcp-api.md](docs/mcp-api.md).
+   Built-in skills live in [skills/](skills/). For custom skill authoring, see [skills/create-mangapilot-skill/SKILL.md](skills/create-mangapilot-skill/SKILL.md).
+3. Other MCP clients can call MangaPilot tools through `/api/v1/mcp`. Authentication, client configuration, and tool APIs are documented in [docs/mcp-api.md](docs/mcp-api.md).
 
 ## Development
 
@@ -71,9 +71,9 @@ Before contributing, read the repository rules and local environment guide, keep
 - [MoviePilot-Resources](https://github.com/jxxghp/MoviePilot-Resources)
 - [MoviePilot-Plugins](https://github.com/jxxghp/MoviePilot-Plugins)
 - [MoviePilot-Server](https://github.com/jxxghp/MoviePilot-Server)
-- [MoviePilot-Rust](https://github.com/jxxghp/MoviePilot-Rust)
+- [MangaPilot-Rust](https://github.com/jxxghp/MoviePilot-Rust)
 - [MoviePilot-Wiki](https://github.com/jxxghp/MoviePilot-Wiki)
-- [MoviePilot-App](https://github.com/jxxghp/MoviePilot-App)
+- [MangaPilot-App](https://github.com/jxxghp/MoviePilot-App)
 
 ## Disclaimer
 

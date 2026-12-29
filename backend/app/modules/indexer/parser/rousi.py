@@ -115,7 +115,7 @@ class RousiSiteUserInfo(SiteParserBase):
     def _parse_site_page(self, html_text: SitePage) -> None:
         """
         配置 API 请求地址和请求头。
-        使用 PeerGo MoviePilot 兼容的 /profile 接口获取用户信息。
+        使用 PeerGo MangaPilot 兼容的 /profile 接口获取用户信息。
         """
         self._base_url = f"https://{site_rules.extract_domain(self._site_url)}"
         self._user_basic_page = "api/v1/profile"

@@ -121,7 +121,7 @@ class FakePage:
         确认页面使用本地数据地址后返回固定探针标题。
         """
         assert self.url.startswith("data:text/html,")
-        return "MoviePilot Browser Probe"
+        return "MangaPilot Browser Probe"
 
     def close(self) -> None:
         """
@@ -150,7 +150,7 @@ def test_default_cli_and_paths_keep_idle_contract(tmp_path: Path) -> None:
     """
     未指定场景时保持既有空载命令和资源路径。
     """
-    harness = load_module("moviepilot_perf_cli", PERF_DIR / "moviepilot_docker_ab.py")
+    harness = load_module("mangapilot_perf_cli", PERF_DIR / "mangapilot_docker_ab.py")
     args = harness.build_parser().parse_args(
         [
             "--campaign",
@@ -181,7 +181,7 @@ def test_browser_scenario_uses_isolated_resource_and_result_names(
     """
     不同激活场景不会覆盖空载样本或彼此复用可写卷。
     """
-    harness = load_module("moviepilot_perf_paths", PERF_DIR / "moviepilot_docker_ab.py")
+    harness = load_module("mangapilot_perf_paths", PERF_DIR / "mangapilot_docker_ab.py")
     args = argparse.Namespace(
         campaign="fake",
         output_dir=tmp_path,
@@ -202,8 +202,8 @@ def test_agent_scenarios_are_explicit_and_keep_idle_prefix_contract() -> None:
     PERF-003 暴露完整哨兵，并把 Schema 基线排除在归零门禁外。
     """
     harness = load_module(
-        "moviepilot_perf_agent_cli",
-        PERF_DIR / "moviepilot_docker_ab.py",
+        "mangapilot_perf_agent_cli",
+        PERF_DIR / "mangapilot_docker_ab.py",
     )
     expected_prefixes = {
         "app.agent.orchestrator",
@@ -246,7 +246,7 @@ def test_non_default_scenario_rejects_before_without_touching_docker(
     旧基线不具备候选公共合同，所有非默认场景只接受 After。
     """
     harness = load_module(
-        "moviepilot_perf_after_only", PERF_DIR / "moviepilot_docker_ab.py"
+        "mangapilot_perf_after_only", PERF_DIR / "mangapilot_docker_ab.py"
     )
     args = argparse.Namespace(scenario=scenario, variant="before")
 
@@ -259,8 +259,8 @@ def test_activation_validation_enforces_headless_and_headed_invariants() -> None
     无显示模式保持无 Xvfb，有显示模式的两次调用只能产生一个 Xvfb。
     """
     harness = load_module(
-        "moviepilot_perf_validation",
-        PERF_DIR / "moviepilot_docker_ab.py",
+        "mangapilot_perf_validation",
+        PERF_DIR / "mangapilot_docker_ab.py",
     )
     headless_marker = {
         "scenario": "browser-headless",
@@ -331,8 +331,8 @@ def test_agent_activation_validation_enforces_lazy_boundaries() -> None:
     禁用态延迟重 Agent 域，首次目录只允许工具域物化。
     """
     harness = load_module(
-        "moviepilot_perf_agent_validation",
-        PERF_DIR / "moviepilot_docker_ab.py",
+        "mangapilot_perf_agent_validation",
+        PERF_DIR / "mangapilot_docker_ab.py",
     )
     zero = {prefix: 0 for prefix in harness.AGENT_HEAVY_MODULE_PREFIXES}
     catalog_loaded = dict(zero)
@@ -459,7 +459,7 @@ def test_sitecustomize_acquires_headed_display_concurrently_in_same_process() ->
     有显示模式探针并发走公开 SDK 冷启动，并只保留一个上下文。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize",
+        "mangapilot_perf_sitecustomize",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     browser_calls: list[tuple[int, bool]] = []
@@ -511,7 +511,7 @@ def test_sitecustomize_headless_uses_one_headless_context() -> None:
     无显示模式探针只启动一个无显示上下文。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_headless",
+        "mangapilot_perf_sitecustomize_headless",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     calls: list[bool] = []
@@ -532,7 +532,7 @@ def test_sitecustomize_router_probe_generates_complete_openapi_without_http() ->
     禁用态探针直接读取主进程应用，不发起 HTTP 或外部请求。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_router",
+        "mangapilot_perf_sitecustomize_router",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     required_paths = [
@@ -559,7 +559,7 @@ def test_sitecustomize_router_probe_generates_complete_openapi_without_http() ->
             返回包含测试要求路由的固定 OpenAPI 文档，不启动 HTTP 服务。
             """
             return {
-                "info": {"title": "MoviePilot", "version": "v3"},
+                "info": {"title": "MangaPilot", "version": "v3"},
                 "paths": {path: {"get": {}} for path in required_paths},
             }
 
@@ -580,7 +580,7 @@ def test_sitecustomize_tool_catalog_probe_records_schema_and_revisions() -> None
     首次目录探针保留工具数、Schema 摘要和双版本标识。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_catalog",
+        "mangapilot_perf_sitecustomize_catalog",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     definitions = [
@@ -652,7 +652,7 @@ def test_sitecustomize_agent_scenario_records_before_and_after_observations(
     Agent 场景在同一目标解释器内记录模块与物化边界。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_agent",
+        "mangapilot_perf_sitecustomize_agent",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     module_observations = iter(
@@ -739,7 +739,7 @@ def test_sitecustomize_serializes_managed_resource_facade(monkeypatch) -> None:
     facade.managed_resource_observations = managed_resource_observations
     monkeypatch.setitem(sys.modules, "app.runtime.resources", facade)
     probe = load_module(
-        "moviepilot_perf_sitecustomize_observation",
+        "mangapilot_perf_sitecustomize_observation",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
 
@@ -756,7 +756,7 @@ def test_sitecustomize_signal_worker_publishes_atomic_marker(tmp_path: Path) -> 
     信号回调只调度目标进程工作线程，并发布带 PID 的完成标记。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_marker",
+        "mangapilot_perf_sitecustomize_marker",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     probe._OUTPUT_DIR = str(tmp_path)
@@ -784,7 +784,7 @@ def test_sitecustomize_signal_worker_dispatches_agent_scenario(tmp_path: Path) -
     SIGUSR2 工作线程对 Agent 场景也在当前 PID 发布完整标记。
     """
     probe = load_module(
-        "moviepilot_perf_sitecustomize_agent_marker",
+        "mangapilot_perf_sitecustomize_agent_marker",
         PERF_DIR / "instrument" / "sitecustomize.py",
     )
     probe._OUTPUT_DIR = str(tmp_path)
@@ -808,7 +808,7 @@ def test_markdown_reports_activation_and_keeps_scenario_medians_separate() -> No
     非默认场景报告包含激活证据，并按场景隔离中位数。
     """
     harness = load_module(
-        "moviepilot_perf_report", PERF_DIR / "moviepilot_docker_ab.py"
+        "mangapilot_perf_report", PERF_DIR / "mangapilot_docker_ab.py"
     )
     process_data = {
         "main_python": {"pss_kib": 400 * 1024, "uss_kib": 390 * 1024, "threads": 8},
@@ -883,8 +883,8 @@ def test_markdown_reports_agent_observation_revision_and_sentinel() -> None:
     Agent 场景报告展示物化边界、版本标识与定时哨兵峰值。
     """
     harness = load_module(
-        "moviepilot_perf_agent_report",
-        PERF_DIR / "moviepilot_docker_ab.py",
+        "mangapilot_perf_agent_report",
+        PERF_DIR / "mangapilot_docker_ab.py",
     )
     zero = {prefix: 0 for prefix in harness.AGENT_HEAVY_MODULE_PREFIXES}
     loaded = dict(zero)

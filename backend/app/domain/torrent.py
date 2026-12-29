@@ -502,7 +502,7 @@ def _decide_pending_task(
         return _reject(
             ExistingTaskRejection.PAUSED,
             "任务已暂停，目标文件尚未下载完成；MP 不恢复也不改动暂停的任务，本次改用其他资源。"
-            "如需继续使用该任务，请先在下载器或 MoviePilot 下载管理中恢复，或手动指定该种子下载",
+            "如需继续使用该任务，请先在下载器或 MangaPilot 下载管理中恢复，或手动指定该种子下载",
         )
     return _reject(ExistingTaskRejection.STATE_UNAVAILABLE, "读取任务运行状态失败，未改动该任务，稍后重试")
 
@@ -561,7 +561,7 @@ def decide_existing_task(
     if cancelled_primary:
         return _reject(
             ExistingTaskRejection.FILES_CANCELLED,
-            f"目标文件 {'、'.join(cancelled_primary)} 曾由 MoviePilot 选中，现已在下载器中被取消选择，"
+            f"目标文件 {'、'.join(cancelled_primary)} 曾由 MangaPilot 选中，现已在下载器中被取消选择，"
             "MP 不会重新选中，本次改用其他资源；如确实需要，请手动指定该种子下载",
         )
     # 追加范围：目标中尚未选中、且不是被别人取消的文件。被取消的只可能是非主文件（字幕等附属文件，主文件已在

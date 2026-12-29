@@ -35,7 +35,7 @@ export interface CommunityProfile {
   refreshing?: boolean
 }
 
-export const COMMUNITY_AUTH_CHANGED_EVENT = 'moviepilot:github-auth-changed'
+export const COMMUNITY_AUTH_CHANGED_EVENT = 'mangapilot:github-auth-changed'
 
 /** 授权成功、手动换 Token 或解绑时先撤销持久快照，再通知当前页面重新核验。 */
 export function notifyCommunityAuthChanged(): void {

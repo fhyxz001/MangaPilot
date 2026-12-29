@@ -9,7 +9,7 @@ function cachePrefix(): string {
   return `community-profile:v1:${endpoint}:`
 }
 
-/** 同一实例按 MoviePilot 用户隔离快照，不保存任何登录凭据或 GitHub Token。 */
+/** 同一实例按 MangaPilot 用户隔离快照，不保存任何登录凭据或 GitHub Token。 */
 export function communityProfileCacheKey(identity: string): string {
   return cachePrefix() + identity
 }

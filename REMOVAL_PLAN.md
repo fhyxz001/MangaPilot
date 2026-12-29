@@ -1,6 +1,6 @@
 # MangaPilot 第一批去除计划
 
-> 目标：MoviePilot v3 → 漫画版 MangaPilot。第一步去掉：作者认证、插件、订阅、电影、电视剧、音乐、工作流、日历、媒体整理。
+> 目标：MangaPilot v3 → 漫画版 MangaPilot。第一步去掉：作者认证、插件、订阅、电影、电视剧、音乐、工作流、日历、媒体整理。
 > 基线 HEAD：backend `0c67650d6bacf1623ac8bc3c9e86fccb2d3a2dfa`（v3），frontend `0ce86b6045f13f6af695f3490b41af65e7fbee35`（v3）。不 commit、不 push，改动留工作区，可用 git checkout 回滚。
 > 后端约 1305 个 .py / 54 万行，分层 `api → application → chain/domain` + `startup/composition` 组合根 + `runtime/extensions`（宿主模块/插件双运行时）。**先摘路由/调度/组合根，再删业务，最后删模型**，直接删目录必爆 import。
 
@@ -11,7 +11,7 @@
 - **认证**：默认管理员桩。后端在依赖函数内部短路（485 处 Depends 不逐个改）：`verify_token` 返回固定管理员 payload，`get_current_user` 返回固定管理员（id=1, name=admin, is_superuser=True, 全权限），权限工厂全部放行；只保留 `GET /user/current`。前端 auth/user store 改桩（superUser=true 全权限），去守卫/登录页/初始化页，401 不再跳登录。**无鉴权，只能本机/内网部署。**
 - **灰区先摘路由、代码保留待决定**：Agent/MCP/LLM（后端 `app/agent/`、`agent/mcp/mcpkey/openai/anthropic/llm` endpoint，前端 agent 组件/store、设置页 Agent 区块）。其对已删功能的 import 可能悬空，列遗留问题。
 - **前端连带删**：`/user` 用户管理、`/apps` 应用中心、年度报告（去认证后无存在意义）。
-- **数据库**：漫画版视为新产品，重置 Alembic 基线（清空 `database/versions/` 历史迁移，保留 env 脚手架），不兼容旧 MoviePilot 库。删 model 同步删 `db/models/__init__.py:_MODEL_EXPORTS`、`oper/`、`adapters/`。
+- **数据库**：漫画版视为新产品，重置 Alembic 基线（清空 `database/versions/` 历史迁移，保留 env 脚手架），不兼容旧 MangaPilot 库。删 model 同步删 `db/models/__init__.py:_MODEL_EXPORTS`、`oper/`、`adapters/`。
 
 ## 后端去除映射
 
@@ -72,7 +72,7 @@
 
 ### 插件
 - 删页面/组件：`pages/plugin/`、`views/plugin/`、Plugin* 卡片与 14 个 Plugin*Dialog、`components/plugin-sdk/`、`layouts/default/components/QuickAccess.vue`、`components/render/`（确认无保留引用后）。
-- 删运行时：`src/sdk/`、`src/plugin-shell/`+`plugin-shell.html`+`vite.plugin-shell.config.ts`、`utils/federation*.ts`、`pluginStyleGuard/pluginSidebarNav`、`stores/{pluginRuntime,pluginSidebarNav}`、`composables/usePlugin*.ts`+`useRecentPlugins/useRetryableRemoteComponent`、`api/plugin*.ts`、`api/index.ts` 的 pluginApi/window.MoviePilotAPI、`main.ts` 登录后 loadRemoteComponents、`App.vue` 插件预加载、DefaultLayout 插件侧栏追加、DashboardElement 远程组件加载。
+- 删运行时：`src/sdk/`、`src/plugin-shell/`+`plugin-shell.html`+`vite.plugin-shell.config.ts`、`utils/federation*.ts`、`pluginStyleGuard/pluginSidebarNav`、`stores/{pluginRuntime,pluginSidebarNav}`、`composables/usePlugin*.ts`+`useRecentPlugins/useRetryableRemoteComponent`、`api/plugin*.ts`、`api/index.ts` 的 pluginApi/window.MangaPilotAPI、`main.ts` 登录后 loadRemoteComponents、`App.vue` 插件预加载、DefaultLayout 插件侧栏追加、DashboardElement 远程组件加载。
 - 构建层：`vite.config.ts` 去 federation 插件 + 清 manualChunks 写死的已删路径；`package.json` 去 predev/prebuild 插件钩子与 `@module-federation/*` 依赖。`utils/pluginIcon.ts` 被 AccountSettingNotification 引用，摘引用后删。
 
 ### 订阅（含日历）

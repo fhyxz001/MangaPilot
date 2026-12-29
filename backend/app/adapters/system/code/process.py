@@ -41,7 +41,7 @@ class ParentWatch:
         """
         if os.name != 'nt':
             self.read_fd, self.write_fd = os.pipe()
-            environment['MOVIEPILOT_KERNEL_PARENT_DEATH_FD'] = str(self.read_fd)
+            environment['MANGAPILOT_KERNEL_PARENT_DEATH_FD'] = str(self.read_fd)
             return {'pass_fds': (self.read_fd,), 'start_new_session': True}
         return self._windows(environment)
 
@@ -64,7 +64,7 @@ class ParentWatch:
         if not self.handle:
             raise OSError('无法建立 Python 内核父进程看护')
         self.close_handle = kernel32.CloseHandle
-        environment['MOVIEPILOT_KERNEL_PARENT_PROCESS_HANDLE'] = str(int(self.handle))
+        environment['MANGAPILOT_KERNEL_PARENT_PROCESS_HANDLE'] = str(int(self.handle))
         startup = getattr(subprocess, 'STARTUPINFO')()
         startup.lpAttributeList = {'handle_list': [int(self.handle)]}
         return {'startupinfo': startup, 'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW')}

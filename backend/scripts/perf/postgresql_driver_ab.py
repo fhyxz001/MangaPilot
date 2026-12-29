@@ -1,5 +1,5 @@
 """
-比较标准与自由线程 MoviePilot 镜像的 PostgreSQL 同步驱动。
+比较标准与自由线程 MangaPilot 镜像的 PostgreSQL 同步驱动。
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ def require_docker_client():
     连接本机 Docker Engine。
     """
     if docker is None:
-        raise HarnessInvalid("缺少 docker Python SDK，请使用 MoviePilot 工作区环境执行")
+        raise HarnessInvalid("缺少 docker Python SDK，请使用 MangaPilot 工作区环境执行")
     try:
         client = docker.from_env()
         client.ping()
@@ -136,7 +136,7 @@ def require_docker_client():
 
 def image_identity(client, reference: str) -> dict[str, Any]:
     """
-    读取不可变镜像身份与 MoviePilot 源码标签。
+    读取不可变镜像身份与 MangaPilot 源码标签。
     """
     image_id = reference.rsplit("@", 1)[-1]
     try:
@@ -148,7 +148,7 @@ def image_identity(client, reference: str) -> dict[str, Any]:
             raise HarnessInvalid(f"本地不存在镜像 {reference}：{error}") from error
     attrs = image.attrs or {}
     labels = (attrs.get("Config") or {}).get("Labels") or {}
-    revision = labels.get("org.moviepilot.source-revision") or labels.get(
+    revision = labels.get("org.mangapilot.source-revision") or labels.get(
         "org.opencontainers.image.revision"
     )
     version = labels.get("org.opencontainers.image.version")

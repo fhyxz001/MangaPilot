@@ -80,7 +80,7 @@ def compiler_command(output: Path) -> list[str]:
         if not available:
             raise RuntimeError(
                 "未找到 C 编译器：Debian/Ubuntu 安装 build-essential；macOS 执行 xcode-select --install；"
-                "Windows 使用 MSVC 开发者终端或 MinGW，再运行 moviepilot install cjk"
+                "Windows 使用 MSVC 开发者终端或 MinGW，再运行 mangapilot install cjk"
             )
         compiler = [available]
     source = str(SOURCE / "fts5_cjk.c")
@@ -133,12 +133,12 @@ def main() -> int:
     """
     解析安装或只读检查选项，并向终端输出能力验收结果。
 
-    默认安装到当前解释器前缀下的 lib/moviepilot；--output 可指定路径，--check 只验证现有扩展。
+    默认安装到当前解释器前缀下的 lib/mangapilot；--output 可指定路径，--check 只验证现有扩展。
 
     :return: 成功返回 0，安装或检查失败返回 1；参数解析错误由 argparse 处理
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path(sys.prefix) / "lib/moviepilot" / LIBRARY)
+    parser.add_argument("--output", type=Path, default=Path(sys.prefix) / "lib/mangapilot" / LIBRARY)
     parser.add_argument("--check", action="store_true", help="只检查已安装扩展，不编译或修改文件")
     args = parser.parse_args()
     extension = args.output.expanduser().absolute()

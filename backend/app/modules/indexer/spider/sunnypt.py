@@ -17,7 +17,7 @@ from app.schemas.types import MediaType
 
 class SunnyPTSpider:
     """
-    SunnyPT MoviePilot API 索引器。
+    SunnyPT MangaPilot API 索引器。
     """
 
     _size = 100
@@ -203,9 +203,9 @@ class SunnyPTSpider:
     @staticmethod
     def _media_type_value(media_type: Optional[MediaType]) -> Optional[str]:
         """
-        将 MoviePilot 媒体类型转换为 SunnyPT API 枚举。
+        将 MangaPilot 媒体类型转换为 SunnyPT API 枚举。
 
-        :param media_type: MoviePilot 媒体类型
+        :param media_type: MangaPilot 媒体类型
         :return: movie、tv、music 或 None
         """
         if media_type == MediaType.MOVIE:
@@ -228,9 +228,9 @@ class SunnyPTSpider:
         构造 SunnyPT 种子搜索参数。
 
         :param keyword: 搜索关键字或完整 IMDb ID
-        :param media_type: MoviePilot 媒体类型
+        :param media_type: MangaPilot 媒体类型
         :param category: 用户显式选择的分类 ID
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :param category_map: SunnyPT 分类接口返回的映射
         :return: SunnyPT API 查询参数
         """
@@ -254,10 +254,10 @@ class SunnyPTSpider:
 
     def _parse_result(self, results: List[dict[str, Any]]) -> List[dict[str, Any]]:
         """
-        将 SunnyPT API 种子数据转换为 MoviePilot 标准字段。
+        将 SunnyPT API 种子数据转换为 MangaPilot 标准字段。
 
         :param results: SunnyPT 种子接口 data.items 数组
-        :return: MoviePilot 标准种子字典列表
+        :return: MangaPilot 标准种子字典列表
         """
         torrents = []
         for result in results or []:
@@ -327,9 +327,9 @@ class SunnyPTSpider:
         同步搜索 SunnyPT 种子。
 
         :param keyword: 搜索关键字或完整 IMDb ID
-        :param mtype: MoviePilot 媒体类型
+        :param mtype: MangaPilot 媒体类型
         :param cat: 用户显式选择的分类 ID
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :return: 是否失败及标准种子列表
         """
         if not self._api_key:
@@ -355,9 +355,9 @@ class SunnyPTSpider:
         异步搜索 SunnyPT 种子。
 
         :param keyword: 搜索关键字或完整 IMDb ID
-        :param mtype: MoviePilot 媒体类型
+        :param mtype: MangaPilot 媒体类型
         :param cat: 用户显式选择的分类 ID
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :return: 是否失败及标准种子列表
         """
         if not self._api_key:

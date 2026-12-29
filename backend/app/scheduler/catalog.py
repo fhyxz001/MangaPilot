@@ -8,7 +8,7 @@ import pytz
 from apscheduler.executors.pool import BasePoolExecutor
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from app.adapters.external.server import MoviePilotServerHelper
+from app.adapters.external.server import MangaPilotServerHelper
 from app.adapters.system.update import system_update_manager
 from app.application.configuration import (
     SchedulerRuntimeConfig,
@@ -120,7 +120,7 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
                 JobSpec("sitedata_refresh", "站点数据刷新", services.refresh_site_data, "site"),
                 JobSpec("full_gc", "主动内存回收", self.full_gc, "runtime"),
                 JobSpec("agent_heartbeat", "智能体定时任务", self.agent_heartbeat, "agent"),
-                JobSpec("usage_report", "安装版本统计上报", MoviePilotServerHelper.report_usage, "server"),
+                JobSpec("usage_report", "安装版本统计上报", MangaPilotServerHelper.report_usage, "server"),
                 *(
                     [JobSpec("system_update_check", "检查系统更新", system_update_manager.check_scheduled, "system")]
                     if config.update_check_enabled
@@ -134,8 +134,8 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
         self._scheduler = BackgroundScheduler(
             timezone=config.timezone,
             executors={
-                "default": _SchedulerThreadPoolExecutor(config.scheduler_workers, "moviepilot-scheduler"),
-                "agent": _SchedulerThreadPoolExecutor(_AGENT_SCHEDULER_WORKERS, "moviepilot-scheduler-agent"),
+                "default": _SchedulerThreadPoolExecutor(config.scheduler_workers, "mangapilot-scheduler"),
+                "agent": _SchedulerThreadPoolExecutor(_AGENT_SCHEDULER_WORKERS, "mangapilot-scheduler-agent"),
             },
             job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": None},
         )

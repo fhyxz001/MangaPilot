@@ -2,7 +2,7 @@
 
 ## System Purpose
 
-MoviePilot is a self-hosted media automation platform targeting Chinese-language users. It automates the full lifecycle of media acquisition and organization:
+MangaPilot is a self-hosted media automation platform targeting Chinese-language users. It automates the full lifecycle of media acquisition and organization:
 
 1. **Discovery** — monitors RSS feeds, subscription lists, and recommendation sources for new media releases.
 2. **Search** — queries configured torrent indexers to locate suitable torrents for subscribed media.
@@ -22,7 +22,7 @@ MoviePilot is a self-hosted media automation platform targeting Chinese-language
 | Path | Content |
 |---|---|
 | `app/` | FastAPI backend application |
-| `moviepilot` | Local CLI entrypoint (install, init, start, stop, update, agent) |
+| `mangapilot` | Local CLI entrypoint (install, init, start, stop, update, agent) |
 | `app/api/endpoints/` | HTTP endpoint handlers |
 | `app/chain/` | Business orchestration layer |
 | `app/modules/` | Pluggable backend integrations (downloaders, media servers, etc.) |
@@ -49,7 +49,7 @@ MoviePilot is a self-hosted media automation platform targeting Chinese-language
 
 * **Frontend source code** — lives in the separate `MoviePilot-Frontend` repository (Vue/TypeScript). Only the built `dist/` artifact is consumed here.
 * **Plugin source code** — plugins are installed into `app/plugins/` at runtime from external sources; they are not part of this repository.
-* **User config and runtime data** — `config/`, `.moviepilot.env`, `*.db` files are local runtime state. Do not modify or commit them unless explicitly requested.
+* **User config and runtime data** — `config/`, `.mangapilot.env`, `*.db` files are local runtime state. Do not modify or commit them unless explicitly requested.
 
 ---
 
@@ -61,7 +61,7 @@ The standard deployment method. A Docker image bundles the backend, frontend sta
 
 ### Local CLI
 
-An alternative for users running from source. The `moviepilot` CLI handles installation, initialization, service management, and updates. See `docs/cli.md` for the full command reference.
+An alternative for users running from source. The `mangapilot` CLI handles installation, initialization, service management, and updates. See `docs/cli.md` for the full command reference.
 
 ---
 
@@ -82,7 +82,7 @@ An alternative for users running from source. The `moviepilot` CLI handles insta
 
 | Term | Meaning |
 |---|---|
-| Subscribe | A tracked media item (movie or TV series) that MoviePilot will automatically search and download |
+| Subscribe | A tracked media item (movie or TV series) that MangaPilot will automatically search and download |
 | Transfer | The process of moving or hard-linking downloaded files into the organized media library |
 | Chain | A business orchestration class that coordinates multiple modules for a use case |
 | Module | A pluggable backend integration loaded by the module manager |

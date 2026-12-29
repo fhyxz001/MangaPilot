@@ -8,13 +8,13 @@ from typing import Any
 
 CODE_REPORT = '''import json
 from collections import Counter
-from moviepilot_tools import moviepilot_api
+from mangapilot_tools import mangapilot_api
 
 def pages(operation):
     """Read all pages and fail before claiming a partial result as complete."""
     rows = []
     for page in range(1, 20):
-        response = moviepilot_api(operation, query={"page": page, "count": 20})
+        response = mangapilot_api(operation, query={"page": page, "count": 20})
         assert response["success"], response
         rows.extend(response["data"])
         if len(rows) >= response["collection"]["total_count"]:
@@ -25,7 +25,7 @@ subscriptions = pages("subscription.list")
 sites = pages("site.list")
 downloads = pages("download.tasks.active")
 transfers = pages("transfer.queue")
-search = moviepilot_api("search.results")
+search = mangapilot_api("search.results")
 assert search["success"], search
 resources = [item["torrent_info"] for item in search["data"]["results"]]
 best = min(resources, key=lambda row: (row["downloadvolumefactor"], -row["seeders"], row["site"]))

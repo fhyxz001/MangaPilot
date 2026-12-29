@@ -33,7 +33,7 @@ interface Address {
   btndisable: boolean
 }
 
-/** 根据目标网址和图标标识解析本地品牌图标；MoviePilot 自有域名统一显示主 Logo。 */
+/** 根据目标网址和图标标识解析本地品牌图标；MangaPilot 自有域名统一显示主 Logo。 */
 function resolveTargetImage(icon: string, address: string) {
   try {
     const hostname = new URL(address).hostname.toLowerCase()

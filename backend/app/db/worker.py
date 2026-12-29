@@ -121,7 +121,7 @@ class DatabaseWorker:
         self._loop = asyncio.get_running_loop()
         self._executor = IdleCacheReleasingThreadPoolExecutor(
             max_workers=self._max_workers,
-            thread_name_prefix="moviepilot-db",
+            thread_name_prefix="mangapilot-db",
         )
         self._closing = False
         if self._interactive_worker is not None:

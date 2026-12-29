@@ -1,19 +1,32 @@
 """
-漫画元数据刮削服务：支持 Bangumi / MangaDex / AniList 多源检索、
-中日英别名/作者/社团/标签/连载状态归一化、手动纠错匹配以及 ComicInfo.xml 回写。
+漫画元数据刮削服务（Bangumi 单源）。
+
+能力：
+- 通过 Bangumi API 检索候选条目并归一化标题/别名/作者/社团/标签/连载状态/册数/话数/评分
+- 手动匹配时按条目 ID 重新拉取详情，下载封面缓存到本地并回写 ComicInfo.xml
+- 批量自动刮削未匹配系列（标题相似度阈值过滤、后台线程执行并暴露进度）
+- 手动/在线读取与写入 ComicInfo.xml
 """
 
 from __future__ import annotations
 
-import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import quote
 
-import httpx
 from sqlalchemy import select
 
+from app.application.manga.bangumi import (
+    BangumiError,
+    BangumiNotFound,
+    download_cover_to_cache,
+    get_bangumi_api_key,
+    fetch_bangumi_candidate,
+    remove_cached_cover,
+    search_bangumi_candidates,
+    title_match_score,
+)
 from app.application.manga.comicinfo import (
     comicinfo_from_series_and_item,
     read_comicinfo,
@@ -24,291 +37,95 @@ from app.db.models.manga import MangaItem, MangaSeries
 from app.db.session import SessionFactory
 from app.runtime.log import logger
 
-_USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-_BANGUMI_VOLUME_SUFFIX_RE = re.compile(r"(?:\s*\(\d+\)|\s+第?\s*\d+\s*[卷册冊話话]|\s+(?:vol\.?|volume)\s*\d+)\s*$", re.I)
+# 自动刮削接受的最低标题匹配度（宁可漏配留给手动纠错，也不误配）
+AUTO_MATCH_THRESHOLD = 0.82
+
+_scrape_lock = threading.Lock()
+_scrape_state: dict[str, Any] = {
+    "running": False,
+    "started_at": None,
+    "finished_at": None,
+    "total": 0,
+    "processed": 0,
+    "matched": 0,
+    "missed": 0,
+    "current_title": "",
+    "error": None,
+    "details": [],
+}
 
 
-def _strip_html(text: Optional[str]) -> str:
-    if not text:
-        return ""
-    return _HTML_TAG_RE.sub("", text).strip()
+def get_scrape_status() -> dict[str, Any]:
+    """返回当前或最近一次后台刮削任务状态快照。"""
+    with _scrape_lock:
+        snapshot = dict(_scrape_state)
+        snapshot["details"] = list(_scrape_state.get("details") or [])
+        return snapshot
 
 
-def _normalize_status(raw: Optional[str]) -> str:
-    if not raw:
-        return "unknown"
-    text = str(raw).strip().lower()
-    if text in {"ongoing", "releasing", "serializing", "连载中", "連載中"}:
-        return "ongoing"
-    if text in {"completed", "finished", "complete", "完结", "完結", "已完结"}:
-        return "completed"
-    if text in {"hiatus", "on hiatus", "休刊", "暂停"}:
-        return "hiatus"
-    if text in {"cancelled", "canceled", "discontinued", "腰斩", "停刊"}:
-        return "cancelled"
-    return "unknown"
-
-
-def _extract_year(date_str: Optional[str]) -> Optional[int]:
-    if not date_str:
-        return None
-    m = re.search(r"(19\d{2}|20\d{2})", str(date_str))
-    return int(m.group(1)) if m else None
-
-
-def _search_bangumi(query: str, *, limit: int = 8, token: str = "") -> list[dict[str, Any]]:
-    headers = {"User-Agent": _USER_AGENT, "Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    results: list[dict[str, Any]] = []
-    with httpx.Client(timeout=15.0, headers=headers, follow_redirects=True) as client:
-        resp = client.post(
-            "https://api.bgm.tv/v0/search/subjects",
-            json={"keyword": query, "filter": {"type": [1]}},  # type 1 = Book/Manga
-            params={"limit": min(max(limit * 3, 12), 20)},
-        )
-        resp.raise_for_status()
-        items = (resp.json() or {}).get("data") or []
-        for item in items:
-            sid = item.get("id")
-            name_ja = item.get("name") or ""
-            name_zh = item.get("name_cn") or ""
-            aliases: list[str] = []
-            authors: list[str] = []
-            circles: list[str] = []
-            publisher = ""
-            status = "unknown"
-            for box in item.get("infobox") or []:
-                key = str(box.get("key") or "")
-                val = box.get("value")
-                vals = [v.get("v") if isinstance(v, dict) else str(v) for v in val] if isinstance(val, list) else [str(val)]
-                vals = [v.strip() for v in vals if v and str(v).strip()]
-                if key in {"别名", "別名", "英文名"}:
-                    aliases.extend(vals)
-                elif key in {"作者", "作画", "原作", "著者"}:
-                    authors.extend(vals)
-                elif key in {"社团", "社團", "制作"}:
-                    circles.extend(vals)
-                elif key in {"出版社", "连载杂志", "連載雜誌"} and not publisher and vals:
-                    publisher = vals[0]
-                elif key in {"连载状态", "状态", "发售日"}:
-                    st = _normalize_status(" ".join(vals))
-                    if st != "unknown":
-                        status = st
-            tags = [t.get("name") for t in (item.get("tags") or []) if t.get("name")][:20]
-            rating_obj = item.get("rating") or {}
-            rating = rating_obj.get("score")
-            results.append({
-                "source": "bangumi",
-                "id": str(sid),
-                "title": name_zh or name_ja,
-                "title_zh": name_zh or None,
-                "title_ja": name_ja or None,
-                "title_en": None,
-                "aliases": list(dict.fromkeys([a for a in [name_zh, name_ja, *aliases] if a])),
-                "authors": list(dict.fromkeys(authors)),
-                "circles": list(dict.fromkeys(circles)),
-                "tags": tags,
-                "status": status,
-                "publisher": publisher or None,
-                "year": _extract_year(item.get("date")),
-                "summary": item.get("summary") or "",
-                "rating": float(rating) if rating else None,
-                "cover_url": ((item.get("images") or {}).get("large") or (item.get("images") or {}).get("common")),
-                "language": "ja",
-            })
-    # 优先将系列条目（无单行本卷号后缀、或标题更贴合查询）排在单卷之前
-    q_lower = query.strip().lower()
-    results.sort(
-        key=lambda r: (
-            1 if _BANGUMI_VOLUME_SUFFIX_RE.search(r.get("title_ja") or r.get("title") or "") else 0,
-            0 if q_lower in (r.get("title_zh") or "").lower() or q_lower in (r.get("title_ja") or "").lower() else 1,
-            len(r.get("title") or ""),
-        )
-    )
-    return results[:limit]
-
-
-def _search_mangadex(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
-    headers = {"User-Agent": _USER_AGENT}
-    results: list[dict[str, Any]] = []
-    with httpx.Client(timeout=15.0, headers=headers, follow_redirects=True) as client:
-        resp = client.get(
-            "https://api.mangadex.org/manga",
-            params={
-                "title": query,
-                "limit": limit,
-                "includes[]": ["author", "artist", "cover_art"],
-                "contentRating[]": ["safe", "suggestive", "erotica"],
-            },
-        )
-        resp.raise_for_status()
-        for item in (resp.json() or {}).get("data") or []:
-            attr = item.get("attributes") or {}
-            titles = attr.get("title") or {}
-            title_en = titles.get("en") or titles.get("ja-ro")
-            title_ja = titles.get("ja")
-            title_zh = titles.get("zh") or titles.get("zh-hk") or titles.get("zh-ro")
-            aliases: list[str] = []
-            for alt in attr.get("altTitles") or []:
-                for lang, val in alt.items():
-                    if not val:
-                        continue
-                    aliases.append(val)
-                    if lang in {"zh", "zh-hk", "zh-hans", "zh-hant"} and not title_zh:
-                        title_zh = val
-                    elif lang == "ja" and not title_ja:
-                        title_ja = val
-                    elif lang == "en" and not title_en:
-                        title_en = val
-            authors: list[str] = []
-            cover_file = None
-            for rel in item.get("relationships") or []:
-                rtype = rel.get("type")
-                rattr = rel.get("attributes") or {}
-                if rtype in {"author", "artist"} and rattr.get("name"):
-                    authors.append(rattr["name"])
-                elif rtype == "cover_art" and rattr.get("fileName"):
-                    cover_file = rattr["fileName"]
-            desc = attr.get("description") or {}
-            summary = desc.get("zh") or desc.get("zh-hk") or desc.get("en") or desc.get("ja") or ""
-            tags = [
-                ((t.get("attributes") or {}).get("name") or {}).get("en")
-                for t in (attr.get("tags") or [])
-            ]
-            tags = [t for t in tags if t][:20]
-            cover_url = (
-                f"/api/v1/manga/proxy-image?url={quote(f'https://uploads.mangadex.org/covers/{item['id']}/{cover_file}.256.jpg', safe='')}"
-                if cover_file
-                else None
-            )
-            results.append({
-                "source": "mangadex",
-                "id": str(item.get("id")),
-                "title": title_zh or title_en or title_ja or query,
-                "title_zh": title_zh or None,
-                "title_ja": title_ja or None,
-                "title_en": title_en or None,
-                "aliases": list(dict.fromkeys([a for a in [title_zh, title_ja, title_en, *aliases] if a])),
-                "authors": list(dict.fromkeys(authors)),
-                "circles": [],
-                "tags": tags,
-                "status": _normalize_status(attr.get("status")),
-                "publisher": None,
-                "year": attr.get("year"),
-                "summary": summary,
-                "rating": None,
-                "cover_url": cover_url,
-                "language": attr.get("originalLanguage") or "ja",
-            })
-    return results
-
-
-def _search_anilist(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
-    gql = """
-    query ($search: String, $perPage: Int) {
-      Page(perPage: $perPage) {
-        media(search: $search, type: MANGA) {
-          id
-          title { romaji english native }
-          synonyms
-          status
-          description(asHtml: false)
-          genres
-          tags { name }
-          averageScore
-          startDate { year }
-          coverImage { large medium }
-          staff(perPage: 10) {
-            nodes { name { full native } }
-          }
-        }
-      }
-    }
-    """
-    headers = {"User-Agent": _USER_AGENT, "Content-Type": "application/json"}
-    results: list[dict[str, Any]] = []
-    with httpx.Client(timeout=15.0, headers=headers, follow_redirects=True) as client:
-        resp = client.post(
-            "https://graphql.anilist.co",
-            json={"query": gql, "variables": {"search": query, "perPage": limit}},
-        )
-        resp.raise_for_status()
-        media_list = (((resp.json() or {}).get("data") or {}).get("Page") or {}).get("media") or []
-        for m in media_list:
-            t = m.get("title") or {}
-            title_en = t.get("english") or t.get("romaji")
-            title_ja = t.get("native")
-            syns = m.get("synonyms") or []
-            authors = []
-            for node in (m.get("staff") or {}).get("nodes") or []:
-                nm = (node.get("name") or {}).get("native") or (node.get("name") or {}).get("full")
-                if nm:
-                    authors.append(nm)
-            tags = list(dict.fromkeys([
-                *(m.get("genres") or []),
-                *[tg.get("name") for tg in (m.get("tags") or []) if tg.get("name")],
-            ]))[:20]
-            score = m.get("averageScore")
-            results.append({
-                "source": "anilist",
-                "id": str(m.get("id")),
-                "title": title_en or title_ja or query,
-                "title_zh": None,
-                "title_ja": title_ja or None,
-                "title_en": title_en or None,
-                "aliases": list(dict.fromkeys([a for a in [t.get("romaji"), title_en, title_ja, *syns] if a])),
-                "authors": list(dict.fromkeys(authors)),
-                "circles": [],
-                "tags": tags,
-                "status": _normalize_status(m.get("status")),
-                "publisher": None,
-                "year": (m.get("startDate") or {}).get("year"),
-                "summary": _strip_html(m.get("description")),
-                "rating": round(float(score) / 10.0, 2) if score else None,
-                "cover_url": ((m.get("coverImage") or {}).get("large") or (m.get("coverImage") or {}).get("medium")),
-                "language": "ja",
-            })
-    # 优先将系列条目（无单行本卷号后缀、或标题更贴合查询）排在单卷之前
-    q_lower = query.strip().lower()
-    results.sort(
-        key=lambda r: (
-            1 if _BANGUMI_VOLUME_SUFFIX_RE.search(r.get("title_ja") or r.get("title") or "") else 0,
-            0 if q_lower in (r.get("title_zh") or "").lower() or q_lower in (r.get("title_ja") or "").lower() else 1,
-            len(r.get("title") or ""),
-        )
-    )
-    return results[:limit]
+def _update_scrape_state(**kwargs: Any) -> None:
+    with _scrape_lock:
+        _scrape_state.update(kwargs)
 
 
 def search_metadata_candidates(
     query: str,
     *,
     sources: Optional[list[str]] = None,
-    limit_per_source: int = 6,
+    limit_per_source: int = 8,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """
-    从多个公开漫画元数据源并发/顺序检索候选结果。
-    返回 (candidates, errors_by_source)。
+    从 Bangumi 检索漫画元数据候选，返回 (candidates, errors_by_source)。
+
+    ``sources`` 仅作兼容保留：显式传入且不包含 bangumi 时返回不支持提示。
     """
+    keyword = str(query or "").strip()
+    if not keyword:
+        return [], {"bangumi": "搜索关键词不能为空"}
+    if sources:
+        keys = {str(s).strip().lower() for s in sources if str(s).strip()}
+        if keys and "bangumi" not in keys:
+            return [], {"bangumi": "当前仅支持 Bangumi 数据源"}
     settings = load_manga_settings()
-    selected = sources or settings.preferred_sources or ["bangumi", "mangadex", "anilist"]
-    candidates: list[dict[str, Any]] = []
-    errors: dict[str, str] = {}
-    for source in selected:
-        key = source.strip().lower()
-        try:
-            if key == "bangumi":
-                candidates.extend(_search_bangumi(query, limit=limit_per_source, token=settings.bangumi_token))
-            elif key == "mangadex":
-                candidates.extend(_search_mangadex(query, limit=limit_per_source))
-            elif key == "anilist":
-                candidates.extend(_search_anilist(query, limit=limit_per_source))
-        except Exception as error:
-            logger.warning(f"刮削源 {key} 查询 '{query}' 失败：{error}")
-            errors[key] = str(error)
-    return candidates, errors
+    try:
+        candidates = search_bangumi_candidates(
+            keyword,
+            limit=max(1, min(int(limit_per_source), 20)),
+            token=get_bangumi_api_key() or settings.bangumi_token,
+        )
+        return candidates, {}
+    except BangumiNotFound:
+        return [], {}
+    except BangumiError as error:
+        logger.warning(f"Bangumi 检索 '{keyword}' 失败：{error}")
+        return [], {"bangumi": str(error)}
+    except Exception as error:
+        logger.warning(f"Bangumi 检索 '{keyword}' 出现异常：{error}")
+        return [], {"bangumi": str(error)}
+
+
+def get_bangumi_subject_candidate(subject_id: str) -> dict[str, Any]:
+    """按 Bangumi 条目 ID 拉取候选，供前端精确匹配使用。"""
+    settings = load_manga_settings()
+    return fetch_bangumi_candidate(subject_id, token=get_bangumi_api_key() or settings.bangumi_token)
+
+
+def _refresh_bangumi_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    """应用前按 Bangumi ID 刷新完整条目详情，失败时回退到前端提交的候选。"""
+    source = str(candidate.get("source") or "bangumi").strip().lower()
+    subject_id = str(candidate.get("id") or "").strip()
+    if source != "bangumi" or not subject_id:
+        return candidate
+    settings = load_manga_settings()
+    try:
+        fresh = fetch_bangumi_candidate(subject_id, token=get_bangumi_api_key() or settings.bangumi_token)
+        # 以 Bangumi 最新详情为准，避免前端候选数据过期
+        return {**candidate, **fresh}
+    except BangumiNotFound:
+        return candidate
+    except Exception as error:
+        logger.warning(f"刷新 Bangumi 条目 {subject_id} 详情失败，使用候选数据：{error}")
+        return candidate
 
 
 def apply_candidate_to_series(
@@ -318,12 +135,16 @@ def apply_candidate_to_series(
     lock: bool = True,
     sync_comicinfo: bool = True,
 ) -> dict[str, Any]:
-    """将选中的元数据源候选应用到系列记录，并可选批量回写 ComicInfo.xml。"""
+    """将选中的 Bangumi 候选应用到系列记录，下载封面并可选批量回写 ComicInfo.xml。"""
+    candidate = _refresh_bangumi_candidate(candidate)
+    settings = load_manga_settings()
     session = SessionFactory()
+    old_cover: Optional[str] = None
     try:
         series = session.get(MangaSeries, series_id)
         if series is None:
             raise ValueError(f"未找到系列 ID={series_id}")
+        old_cover = series.cover_path
 
         if candidate.get("title_zh"):
             series.title_zh = str(candidate["title_zh"])
@@ -342,8 +163,8 @@ def apply_candidate_to_series(
             series.circles = list(dict.fromkeys([str(c) for c in candidate["circles"] if c]))
         if candidate.get("tags"):
             series.tags = list(dict.fromkeys([str(t) for t in candidate["tags"] if t]))
-        status = _normalize_status(candidate.get("status"))
-        if status != "unknown":
+        status = str(candidate.get("status") or "unknown").strip().lower()
+        if status and status != "unknown":
             series.status = status
         if candidate.get("publisher"):
             series.publisher = str(candidate["publisher"])
@@ -372,8 +193,37 @@ def apply_candidate_to_series(
     finally:
         session.close()
 
+    # 封面下载失败不影响元数据入库；新的封面文件名带 URL 摘要，避免浏览器缓存旧图
+    cover_downloaded = False
+    if candidate.get("remote_cover_url") or candidate.get("cover_url"):
+        try:
+            remote_url = candidate.get("remote_cover_url") or candidate.get("cover_url")
+            filename = download_cover_to_cache(
+                series_id,
+                str(remote_url),
+                token=get_bangumi_api_key() or settings.bangumi_token,
+            )
+            if filename:
+                session = SessionFactory()
+                try:
+                    series = session.get(MangaSeries, series_id)
+                    if series is not None:
+                        series.cover_path = filename
+                        session.commit()
+                finally:
+                    session.close()
+                if old_cover and old_cover != filename and old_cover.startswith("bangumi-"):
+                    remove_cached_cover(old_cover)
+                cover_downloaded = True
+        except Exception as error:
+            logger.warning(f"系列 {series_id} 封面缓存失败：{error}")
+
     sync_result = sync_series_comicinfo(series_id) if sync_comicinfo else None
-    return {"series_id": series_id, "synced": sync_result}
+    return {
+        "series_id": series_id,
+        "synced": sync_result,
+        "cover_downloaded": cover_downloaded,
+    }
 
 
 def sync_series_comicinfo(series_id: int) -> dict[str, Any]:
@@ -422,34 +272,95 @@ def sync_series_comicinfo(series_id: int) -> dict[str, Any]:
     return {"ok": ok_count, "failed": fail_count, "messages": messages[:20]}
 
 
-def scrape_unmatched_series(*, limit: int = 20) -> dict[str, Any]:
-    """批量自动刮削未锁定且缺少外部 metadata_id 的系列。"""
-    settings = load_manga_settings()
+def _select_scrape_targets(limit: int, force: bool) -> list[tuple[int, str, list[str]]]:
+    """查询待刮削系列，返回 (id, 主标题, 可用检索标题列表)。"""
     session = SessionFactory()
     try:
         rows = session.execute(
             select(MangaSeries)
             .where(MangaSeries.metadata_locked.is_(False))
-            .limit(max(1, min(limit, 200)))
+            .order_by(MangaSeries.id.asc())
         ).scalars().all()
-        targets = [
-            (r.id, r.title)
-            for r in rows
-            if not r.metadata_id or r.metadata_source in {None, "comicinfo"}
-        ]
+        targets: list[tuple[int, str, list[str]]] = []
+        for row in rows:
+            if not force and row.metadata_id and row.metadata_source not in {None, "comicinfo"}:
+                continue
+            queries = list(dict.fromkeys(
+                str(title).strip()
+                for title in (row.title, row.title_zh, row.title_ja)
+                if title and str(title).strip()
+            ))
+            if not queries:
+                continue
+            targets.append((row.id, row.title, queries))
+            if len(targets) >= max(1, min(limit, 200)):
+                break
+        return targets
     finally:
         session.close()
 
+
+def scrape_unmatched_series(*, limit: int = 20, force: bool = False) -> dict[str, Any]:
+    """
+    批量自动刮削未锁定系列。
+
+    - 默认仅处理未匹配（无 metadata_id 或来源为 comicinfo）的系列
+    - force=True 时刷新全部未锁定系列（包括已绑定 Bangumi 的系列）
+    - 按标题相似度选择最佳候选，低于阈值记为未命中，避免误匹配
+    """
+    settings = load_manga_settings()
+    targets = _select_scrape_targets(limit, force)
     matched = 0
     missed = 0
     details: list[dict[str, Any]] = []
-    for sid, title in targets:
-        candidates, errors = search_metadata_candidates(title, limit_per_source=2)
+    _update_scrape_state(
+        total=len(targets),
+        processed=0,
+        matched=0,
+        missed=0,
+        details=[],
+        current_title="",
+    )
+
+    for index, (sid, display_title, queries) in enumerate(targets, start=1):
+        _update_scrape_state(current_title=display_title)
+        candidates: list[dict[str, Any]] = []
+        errors: dict[str, str] = {}
+        for query in queries:
+            candidates, errors = search_metadata_candidates(query, limit_per_source=5)
+            if candidates:
+                break
         if not candidates:
             missed += 1
-            details.append({"series_id": sid, "title": title, "status": "missed", "errors": errors})
+            details.append({
+                "series_id": sid,
+                "title": display_title,
+                "status": "missed",
+                "errors": errors,
+            })
+            _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
             continue
-        best = candidates[0]
+
+        scored = sorted(
+            candidates,
+            key=lambda c: title_match_score(display_title, c),
+            reverse=True,
+        )
+        best = scored[0]
+        score = max(title_match_score(query, best) for query in queries)
+        if score < AUTO_MATCH_THRESHOLD:
+            missed += 1
+            details.append({
+                "series_id": sid,
+                "title": display_title,
+                "status": "low_confidence",
+                "score": score,
+                "matched_title": best.get("title"),
+                "source": best.get("source"),
+            })
+            _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
+            continue
+
         try:
             apply_candidate_to_series(
                 sid,
@@ -460,15 +371,74 @@ def scrape_unmatched_series(*, limit: int = 20) -> dict[str, Any]:
             matched += 1
             details.append({
                 "series_id": sid,
-                "title": title,
+                "title": display_title,
                 "status": "matched",
                 "source": best.get("source"),
+                "metadata_id": best.get("id"),
                 "matched_title": best.get("title"),
+                "score": score,
             })
         except Exception as error:
             missed += 1
-            details.append({"series_id": sid, "title": title, "status": "error", "message": str(error)})
-    return {"processed": len(targets), "matched": matched, "missed": missed, "details": details}
+            details.append({
+                "series_id": sid,
+                "title": display_title,
+                "status": "error",
+                "message": str(error),
+            })
+        _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
+
+    finish_details = details
+    return {
+        "processed": len(targets),
+        "matched": matched,
+        "missed": missed,
+        "details": finish_details,
+    }
+
+
+def start_scrape_background(*, limit: int = 20, force: bool = False) -> dict[str, Any]:
+    """在后台线程启动批量刮削，立即返回当前进度快照。"""
+    with _scrape_lock:
+        if _scrape_state.get("running"):
+            snapshot = dict(_scrape_state)
+            snapshot["details"] = list(_scrape_state.get("details") or [])
+            return snapshot
+        _scrape_state.update({
+            "running": True,
+            "started_at": time.time(),
+            "finished_at": None,
+            "total": 0,
+            "processed": 0,
+            "matched": 0,
+            "missed": 0,
+            "current_title": "",
+            "error": None,
+            "details": [],
+        })
+
+    def _worker() -> None:
+        try:
+            result = scrape_unmatched_series(limit=limit, force=force)
+            _update_scrape_state(
+                total=result["processed"],
+                processed=result["processed"],
+                matched=result["matched"],
+                missed=result["missed"],
+                details=result["details"][-100:],
+            )
+        except Exception as error:
+            logger.error(f"后台批量刮削失败：{error}")
+            _update_scrape_state(error=str(error))
+        finally:
+            _update_scrape_state(
+                running=False,
+                current_title="",
+                finished_at=time.time(),
+            )
+
+    threading.Thread(target=_worker, name="manga-meta-scrape", daemon=True).start()
+    return get_scrape_status()
 
 
 def read_item_comicinfo(item_id: int) -> dict[str, Any]:

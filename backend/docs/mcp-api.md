@@ -1,6 +1,6 @@
-# MoviePilot MCP 接入说明
+# MangaPilot MCP 接入说明
 
-本文面向通过 MCP 调用 MoviePilot 的外部 Agent 和工具开发者。接入后，客户端通过工具目录发现能力，按 JSON Schema 构造参数，并根据业务结果判断操作是否完成。
+本文面向通过 MCP 调用 MangaPilot 的外部 Agent 和工具开发者。接入后，客户端通过工具目录发现能力，按 JSON Schema 构造参数，并根据业务结果判断操作是否完成。
 
 ### 网页账号的 REST 操作权限
 
@@ -268,7 +268,7 @@ Emby/Jellyfin 选择另一版本时，应先用该版本的媒体源 ID（即它
 没有 Authorization 头时沿用资源 Cookie。显式身份无效时不会回退到浏览器中其他成员的 Cookie。
 该接口不接受固定 API 凭据或渠道令牌。此变化仅适用于媒体流，其他资源接口沿用原有认证规则。
 支持单段 HTTP `Range` 请求供播放器拖动进度。无效或多段范围返回 `416`。来自媒体详情、媒体库搜索和音乐匹配的
-媒体服务器条目优先通过对应服务器的原始文件流播放，无需 MoviePilot 挂载该服务器的媒体目录。
+媒体服务器条目优先通过对应服务器的原始文件流播放，无需 MangaPilot 挂载该服务器的媒体目录。
 飞牛影视在申请清单时选定可播放的原始文件并登记会话。必须使用返回的完整 `content_url`，
 保留 `play_session_id`，避免拖动时重复选版。上游登录信息保留在服务端，换源或会话失效后重新取清单。
 飞牛混合库支持 `item_type=Movie,Series,MusicAlbum` 等组合条件，返回飞牛已识别的匹配卡片。
@@ -276,13 +276,13 @@ Emby/Jellyfin 选择另一版本时，应先用该版本的媒体源 ID（即它
 Emby/Jellyfin 使用静态媒体流，Plex 使用原始文件部分，Navidrome 使用已签名音频流；
 未实现文件流的适配器回退本地文件。上游明确返回 `404`、`405`、`501`、网页/JSON，或不支持
 Range 时，也在发送响应前尝试本地回退；鉴权、服务器错误和 `416` 不触发该回退。
-只有本地回退和文件管理、媒体整理签发的 `file.` 票据要求 MoviePilot 进程能读取文件路径；
+只有本地回退和文件管理、媒体整理签发的 `file.` 票据要求 MangaPilot 进程能读取文件路径；
 容器部署时这些文件需要映射对应目录。文件票据不会匹配或改用媒体服务器中的同名条目。
 STRM 接受一行本地文件路径或 HTTP(S) 地址，不支持播放列表、嵌套 STRM、需要额外请求头的地址或 DRM。
 HTTP(S) 重定向逐跳校验；私有网络目标必须属于已配置的媒体服务器或存储主机。
 若上游不支持 Range 且无法本地回退，接口以 `501` 拒绝无法可靠跳转的请求；外部媒体服务器的原画代理不做转码。
 媒体服务器鉴权参数只保留在后端代理请求中，不进入 App 清单或网页桥。外挂字幕与 LRC 歌词仍只在
-MoviePilot 可读取同目录文件时返回，缺少本地挂载不影响媒体服务器原始流播放。
+MangaPilot 可读取同目录文件时返回，缺少本地挂载不影响媒体服务器原始流播放。
 `stream-info` 同时返回 `chapters: [{start_ms, title, image_url}]`：时间以毫秒计，严格递增，点击可直接跳转；无章节时为 `[]`。Emby/Jellyfin 系与 Plex 沿用条目详情请求获取章节，不额外探测视频文件。章节按当前 `media_source_id` 选择；非默认剪辑版本缺少独立章节时不复用默认版本时间。当前 `image_url` 为 `null`，不返回含服务器凭据的上游图片地址。
 
 `stream-info`、媒体资源及季集查询支持可选 `server` 参数；客户端应沿用搜索或音乐匹配返回的服务器，
@@ -374,7 +374,7 @@ Agent/MCP 网关要求更新对象非空，且拒绝把 `***` 等宿主脱敏占
 ### WebAgent 版本历史
 
 登录后通过 `GET /api/v1/message/agent/history-capabilities` 查询能力。返回信封的 `data` 为
-`{"history_versions":[2]}` 时，客户端可以显式发送 `X-MoviePilot-Agent-History: 2` 并核对响应同名确认头。
+`{"history_versions":[2]}` 时，客户端可以显式发送 `X-MangaPilot-Agent-History: 2` 并核对响应同名确认头。
 旧服务返回空列表或没有能力入口时，新请求沿用 v1。已协商的轮次如果缺少确认头或历史元数据，应保留待确认内容并提示重新读取。
 未携带版本头的请求继续使用 v1。未启用该能力的服务收到显式 v2 请求时返回 `501`。
 以下路径相对 `/api/v1`，仅用于 REST，不增加 MCP operation。
@@ -849,13 +849,13 @@ Web 会话沿用当前用户；无渠道调用不携带收件人，插件回执�
 前端仅在用户主动退出登录时请求 `unregister`；服务重启、认证失效及站点认证完成后的重新登录
 只清理登录会话，保留通知绑定。`pair` 返回的绑定码十分钟有效且只能使用一次，完成绑定后无需保留或重新生成。
 AppPush 向中心传递独立海报（旧消息回退到图片）；通知网页点开后显示本条通知的标题、正文和海报，
-并提供 `moviepilot-app://notification` 链接。应先更新 Server，再更新 MoviePilot；图片由接收设备加载，系统通知中的图片展示以浏览器实际支持为准。
+并提供 `mangapilot-app://notification` 链接。应先更新 Server，再更新 MangaPilot；图片由接收设备加载，系统通知中的图片展示以浏览器实际支持为准。
 正文不再截取前1000个字符；Server 接受最多65536个字符，系统推送只携带预览和随机消息标识。
 全文在 Server Redis 按设备绑定版本暂存，每个绑定最多20条、每条24小时；网页用自身绑定能力读取，
 不在 URL 中传递正文或令牌。网页也短期暂存最近通知，用于冷启动、恢复和重载时恢复详情，解绑/换绑时清除；
-超过暂存期限或读取失败会给出明确提示，永久历史仍在 MoviePilot 通知中心。
+超过暂存期限或读取失败会给出明确提示，永久历史仍在 MangaPilot 通知中心。
 网页本地绑定记录缺失时，Server 可校验浏览器现存订阅的完整端点与密钥，恢复原设备能力；
-这不需要生成新的绑定码，也不会更改 MoviePilot 登录态或建立另一份订阅。
+这不需要生成新的绑定码，也不会更改 MangaPilot 登录态或建立另一份订阅。
 AppPush 地址 `PUSH_SERVER_URL` 留空时使用 `MP_SERVER_HOST`；首次操作自动生成并先行持久保存256位实例凭据，再向中心幂等登记现有 `user_uid`。UID 只关联来源，不能据此获取、重置或认领已有凭据。内部 `AppPushCredentials` 按中心地址隔离，不进入通知渠道配置；中心只保存凭据摘要。已有 `PUSH_RELAY_KEY` 手工配置继续兼容。
 `POST /api/v1/notification/app/instance` 仅容器超级管理员可调用，正文为 `{"action":"rotate","source":"已保存的渠道名称"}`。轮换保留设备，候选凭据先落库，响应丢失可在重启后接续；返回值不包含密钥。普通用户的 `/notification/app` 不接受该动作。
 Apple/VAPID 私钥只放在中心 Server，不放入 App 或用户容器。
@@ -910,7 +910,7 @@ FUSE 重挂载仅设备号变化时，同路径文件的 inode、大小、类型
 
 | 配置项 | 值与含义 |
 | --- | --- |
-| 服务地址 | `https://<MoviePilot 后端地址>/api/v1/mcp`；使用实际可达的后端地址，反向代理有前缀时需一并保留 |
+| 服务地址 | `https://<MangaPilot 后端地址>/api/v1/mcp`；使用实际可达的后端地址，反向代理有前缀时需一并保留 |
 | 传输方式 | Streamable HTTP，向同一个地址 POST JSON-RPC 2.0 消息 |
 | 认证请求头 | `X-API-KEY: <API_TOKEN 或个人 mpm_ 密钥>`，也支持个人密钥使用 `Authorization: Bearer <mpm_ 密钥>` |
 | 请求类型 | `Content-Type: application/json` |
@@ -930,20 +930,20 @@ FUSE 重挂载仅设备号变化时，同路径文件的 inode、大小、类型
 认证补充：
 
 - MCP 支持两类密钥，不使用网页登录的 Bearer JWT，也不提供 OAuth 登录流程：
-  1. **实例级 `API_TOKEN`**：管理员级集成入口，默认可访问全部 MCP 暴露工具及管理员操作，要求实例存在有效超级管理员账号；无法设置请求头的客户端兼容 `.../api/v1/mcp?apikey=<API_TOKEN>`，优先使用请求头避免进入 URL 日志。支持在系统配置中设置 `API_TOKEN_LABEL` 为全局令牌命名，并可通过 `MCP_API_TOKEN_WRITE_ENABLE=false` 将全局令牌在 MCP 侧切换为只读模式（实时生效，仅开放只读诊断工具及 `SAFE_READ` 类 `moviepilot_api` 操作，同时拒绝 `show_secrets` 敏感读取）。
+  1. **实例级 `API_TOKEN`**：管理员级集成入口，默认可访问全部 MCP 暴露工具及管理员操作，要求实例存在有效超级管理员账号；无法设置请求头的客户端兼容 `.../api/v1/mcp?apikey=<API_TOKEN>`，优先使用请求头避免进入 URL 日志。支持在系统配置中设置 `API_TOKEN_LABEL` 为全局令牌命名，并可通过 `MCP_API_TOKEN_WRITE_ENABLE=false` 将全局令牌在 MCP 侧切换为只读模式（实时生效，仅开放只读诊断工具及 `SAFE_READ` 类 `mangapilot_api` 操作，同时拒绝 `show_secrets` 敏感读取）。
   2. **用户级个人 MCP API 密钥（`mpm_` 前缀）**：由真实本地网页登录用户通过 `GET/POST/DELETE /api/v1/mcp/keys` 自助签发与吊销（超级管理员可通过 `GET /api/v1/mcp/keys/users/{user_id}` 与 `DELETE /api/v1/mcp/keys/users/{user_id}/{key_id}` 审计并吊销他人密钥）。完整密钥仅在创建响应返回一次，数据库仅保存 SHA-256 摘要，不支持 URL 查询参数传递，也不能调用普通 REST 或密钥管理接口。
 - **调用方归因与写操作审计**：
   - 全局 `API_TOKEN` 与个人 `mpm_` 密钥通过 `/api/v1/mcp`（JSON-RPC）或 `/api/v1/mcp/tools/call`（REST）执行工具时，均会输出脱敏审计日志（包含令牌标签或个人密钥信息、稳定 `session_id`、`client_id`、`clientInfo`、直连来源 IP、`User-Agent`、工具/操作标识、耗时与脱敏参数摘要），并追加写入有界轮转的 `LOG_PATH/mcp_audit.jsonl`。
   - 写操作及非只读副作用工具还会同步写入 `agentinvocation` 持久回执（含 `invocation_id`、归因后的 `session_id`、参数摘要与终态）。
   - 本地网页登录的超级管理员可通过 `GET /api/v1/mcp/audit` 倒序检索审计记录（支持 `only_writes`、`auth_mode`、`tool_name`、`operation_id`、`client_id`、`session_id`、`outcome`、`since`、`limit` 筛选）；该接口仅面向本地网页超管，不开放给 `API_TOKEN`、个人 MCP 密钥或渠道令牌，也不增加 MCP operation。
 - 个人 MCP 密钥在每次请求时实时核验有效期、不可变账号身份、账号启用状态与最新网页权限，并支持按密钥收敛权限（`read_only` 只读模式与 `scopes` 分类子集，取账号实时权限与密钥范围的交集，只收敛不提权）：
-  - 普通用户的个人密钥以及开启 `read_only` 或限定 `scopes` 的降权密钥（即使归属超级管理员）仅暴露受实时权限约束的 `moviepilot_api`，其 `oneOf` 合同与 `operation_id` 枚举按有效权限（及只读约束）裁剪，并在执行时复核；下载器/媒体服务器/数据库原生工具、宿主机工具和插件工具不可见且不可调用。消息渠道 Agent 的插件工具能力声明由 `docs/agent-execution.md` 中的 `required_channel_scopes` 合同单独管理，不会改变 MCP 个人密钥的暴露范围。
+  - 普通用户的个人密钥以及开启 `read_only` 或限定 `scopes` 的降权密钥（即使归属超级管理员）仅暴露受实时权限约束的 `mangapilot_api`，其 `oneOf` 合同与 `operation_id` 枚举按有效权限（及只读约束）裁剪，并在执行时复核；下载器/媒体服务器/数据库原生工具、宿主机工具和插件工具不可见且不可调用。消息渠道 Agent 的插件工具能力声明由 `docs/agent-execution.md` 中的 `required_channel_scopes` 合同单独管理，不会改变 MCP 个人密钥的暴露范围。
   - 未降权的超级管理员个人密钥保留完整 MCP 工具能力，同时支持按客户端独立吊销与设置有效期。
   - 权限收紧、账号停用或密钥吊销后，下一次 MCP 请求立即失效；每把个人密钥受独立滑动窗口限流保护（默认 120 次/分钟，超限返回 HTTP `429` 与 `Retry-After`），并记录脱敏调用审计日志。
 - Streamable HTTP 入口校验浏览器 `Origin` 请求头：非浏览器客户端（无 `Origin`）直接放行，携带 `Origin` 时仅放行同源、本机回环到回环及已配置的 `APP_DOMAIN`，其余返回 HTTP `403` 防范 DNS Rebinding。
-- `tools/list` 与 `/mcp/tools` 为每个工具附带 MCP 行为提示注解 `annotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）；只读个人密钥或关闭 `MCP_API_TOKEN_WRITE_ENABLE` 时的 `moviepilot_api` 声明为 `readOnlyHint: true`。
+- `tools/list` 与 `/mcp/tools` 为每个工具附带 MCP 行为提示注解 `annotations`（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）；只读个人密钥或关闭 `MCP_API_TOKEN_WRITE_ENABLE` 时的 `mangapilot_api` 声明为 `readOnlyHint: true`。
 - 每个请求都需要认证，包括初始化、发现工具和终止会话。
-- 写操作的用户授权由调用方负责取得；不要假设 MCP 会弹出 MoviePilot 内置 Agent 的确认界面。使用全局 `API_TOKEN` 时，隐藏工具只收敛暴露面，不构成权限隔离。
+- 写操作的用户授权由调用方负责取得；不要假设 MCP 会弹出 MangaPilot 内置 Agent 的确认界面。使用全局 `API_TOKEN` 时，隐藏工具只收敛暴露面，不构成权限隔离。
 
 REST 兼容集成接口 `GET /api/v1/subscribe/list` 使用 `X-API-KEY: <API_TOKEN>`，
 也接受 `?token=<API_TOKEN>`；缺失、错误凭据或绑定的管理员身份失效时返回 HTTP `401`。
@@ -953,7 +953,7 @@ REST 兼容集成接口 `GET /api/v1/subscribe/list` 使用 `X-API-KEY: <API_TOK
 下文的 HTTP 示例使用两个占位环境变量，由接入方在自己的环境中设置。不要把真实密钥写进文档、模型提示词或代码仓库。
 
 ```bash
-MP_MCP_URL='https://moviepilot.example.com/api/v1/mcp'
+MP_MCP_URL='https://mangapilot.example.com/api/v1/mcp'
 MP_API_KEY='<该实例的 API_TOKEN>'
 ```
 
@@ -1010,7 +1010,7 @@ curl -sS "$MP_MCP_URL" \
 curl -sS "$MP_MCP_URL" \
   -H "X-API-KEY: $MP_API_KEY" \
   -H 'Content-Type: application/json' \
-  --data '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"moviepilot_api","arguments":{"operation_id":"subscription.list","query":{"page":1,"count":20}}}}'
+  --data '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mangapilot_api","arguments":{"operation_id":"subscription.list","query":{"page":1,"count":20}}}}'
 ```
 
 MCP 响应的外层结构如下。`text` 中的内容为示意业务结果：
@@ -1049,12 +1049,12 @@ MCP 响应的外层结构如下。`text` 中的内容为示意业务结果：
 默认 `tools/list` 返回完整 Schema。四个主要入口使用 `oneOf` 表达不同操作的独立参数合同：
 
 1. 根据任务选择工具。
-2. `moviepilot_api` 按 `properties.operation_id.const` 选择分支；其余三个入口按 `properties.action.const` 选择分支。
+2. `mangapilot_api` 按 `properties.operation_id.const` 选择分支；其余三个入口按 `properties.action.const` 选择分支。
 3. 根据该分支的 `required`、`properties`、`enum`、默认值和跨字段规则构造参数。分支中的 `$ref` 应在**整份 Schema** 的 `$defs` 中解析。
 4. 只传该操作声明的字段；JSON 字符串、数字、布尔值、数组、对象和 `null` 必须保持正确类型。
 5. 若已获得完整参数合同且目标明确，直接调用。无需为每次操作额外执行能力探测，也不要用缺参请求试探写操作。
 
-外部 MCP 客户端不需要访问 MoviePilot 本地文件，也不会自动获得内置 Agent 的 Skill 内容。工具说明中提到的 Skill 可作为补充阅读；接入所需参数以当前部署返回的 Schema 为准。
+外部 MCP 客户端不需要访问 MangaPilot 本地文件，也不会自动获得内置 Agent 的 Skill 内容。工具说明中提到的 Skill 可作为补充阅读；接入所需参数以当前部署返回的 Schema 为准。
 
 ### 紧凑模式：为受 Schema 体积限制的客户端使用
 
@@ -1064,19 +1064,19 @@ MCP 响应的外层结构如下。`text` 中的内容为示意业务结果：
 X-MCP-Schema-Mode: compact
 ```
 
-该模式只改变工具发现时的 Schema 展示：超过客户端压缩阈值的大型 Schema 会去掉组合分支和定义表，保留顶层对象、必填字段及 operation/action 枚举。发生投影时会出现 `x-moviepilot-schema-projection` 标记。
+该模式只改变工具发现时的 Schema 展示：超过客户端压缩阈值的大型 Schema 会去掉组合分支和定义表，保留顶层对象、必填字段及 operation/action 枚举。发生投影时会出现 `x-mangapilot-schema-projection` 标记。
 
 **紧凑模式不包含每个操作的完整参数，也不承诺 Schema 一定小于客户端体积限制。** 服务端实际参数校验、身份与权限规则不变。调用前通过以下 HTTP 辅助端点取得完整 Schema，或复用已缓存且与当前部署一致的合同：
 
 ```bash
-curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
+curl -sS "$MP_MCP_URL/tools/mangapilot_api/schema" \
   -H "X-API-KEY: $MP_API_KEY"
 ```
 
 这个辅助端点属于 REST，完整 Schema 位于响应的 **`data`**。如果客户端侧有 `jq`，可只保留所需分支及其依赖定义，减少交给模型的内容：
 
 ```bash
-curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
+curl -sS "$MP_MCP_URL/tools/mangapilot_api/schema" \
   -H "X-API-KEY: $MP_API_KEY" \
   | jq --arg op 'media.detail' '.data | .oneOf |= map(select(.properties.operation_id.const == $op))'
 ```
@@ -1087,7 +1087,7 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 
 | 任务 | 主要入口 | 选择依据 |
 | --- | --- | --- |
-| 媒体搜索、识别、订阅、站点资源搜索、下载、整理、历史、站点、插件、配置、调度、工作流 | `moviepilot_api` | MoviePilot 自身业务流程的首选入口 |
+| 媒体搜索、识别、订阅、站点资源搜索、下载、整理、历史、站点、插件、配置、调度、工作流 | `mangapilot_api` | MangaPilot 自身业务流程的首选入口 |
 | 下载器任务、文件选择、队列、标签、限速、Tracker、校验 | `downloader_operation` | 直接操作已配置下载器的原生能力 |
 | 媒体库浏览、播放会话、近期入库、扫描和元数据刷新 | `mediaserver_operation` | 直接操作已配置媒体服务器的原生能力 |
 | 数据库表、实时字段、SQL 统计与明确授权的数据修复 | `database_operation` | 业务 API 无法满足时使用；普通配置修改优先走业务 API |
@@ -1095,7 +1095,7 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 
 不要由此推断任意 REST 路由、第三方 API 或本地命令都能通过 MCP 调用。目录未提供的能力应明确说明不可用。`execute_command`、文件读写、`read_skill` 等内部工具不向 MCP 开放。
 
-### 4.1 `moviepilot_api`：产品业务操作
+### 4.1 `mangapilot_api`：产品业务操作
 
 工具参数最多使用以下四个顶层字段，具体是否允许或必填由所选分支决定：
 
@@ -1112,7 +1112,7 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 
 ```json
 {
-  "name": "moviepilot_api",
+  "name": "mangapilot_api",
   "arguments": {
     "operation_id": "media.search",
     "query": {"title": "盗梦空间", "media_source": ["tmdb"], "page": 1, "count": 5}
@@ -1124,7 +1124,7 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 
 ```json
 {
-  "name": "moviepilot_api",
+  "name": "mangapilot_api",
   "arguments": {
     "operation_id": "media.detail",
     "path_params": {"media_id": "27205"},
@@ -1142,7 +1142,7 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 - 媒体标识必须与返回它的 `media_source` 配对。不同操作的类型字段与枚举可能不同，不要把 `movie`、`电影` 或 `type`、`mtype`、`type_name` 相互套用。
 - 下载、整理、订阅等操作优先复用前序查询返回的媒体上下文、种子上下文、存储项目和精确 ID，不根据标题猜测资源身份或文件路径。
 
-业务操作的完整分类参考见 [MoviePilot API Skill](../skills/moviepilot-api/SKILL.md) 和其 [API 分类目录](../skills/moviepilot-api/api/)。运行时 Schema 才是目标实例的可调用范围。
+业务操作的完整分类参考见 [MangaPilot API Skill](../skills/mangapilot-api/SKILL.md) 和其 [API 分类目录](../skills/mangapilot-api/api/)。运行时 Schema 才是目标实例的可调用范围。
 
 ### 4.2 `downloader_operation` / `mediaserver_operation`：原生服务操作
 
@@ -1174,11 +1174,11 @@ curl -sS "$MP_MCP_URL/tools/moviepilot_api/schema" \
 
 注意这里有两层 `arguments`：外层是 MCP 工具输入，内层是所选 `action` 的参数。
 
-- `client` / `server` 是 MoviePilot 中已配置实例的精确名称，不是地址、类型或凭据。
+- `client` / `server` 是 MangaPilot 中已配置实例的精确名称，不是地址、类型或凭据。
 - 已知实例名称时直接传入；未知时可省略。下载器使用默认或唯一启用实例，媒体服务器使用唯一启用实例。存在歧义时结果会列出有效名称，按用户目标选择后再调用。
 - 若需要主动查看实例，使用 `action: "instances.list"`；查看一个动作的能力与参数时使用 `action: "capabilities.list"`，内层参数为 `{"action_name":"<精确动作>"}`。
-- 动作是否可用取决于实际提供方。下载器任务 ID、媒体服务器项目 ID 与 MoviePilot 业务记录 ID 不可互换。
-- 原生服务操作的结果只证明该服务的状态；例如下载器提交成功不等于 MoviePilot 已完成整理或入库。
+- 动作是否可用取决于实际提供方。下载器任务 ID、媒体服务器项目 ID 与 MangaPilot 业务记录 ID 不可互换。
+- 原生服务操作的结果只证明该服务的状态；例如下载器提交成功不等于 MangaPilot 已完成整理或入库。
 
 完整动作参考：[下载器](../skills/downloader-operation/SKILL.md)、[媒体服务器](../skills/mediaserver-operation/SKILL.md)。
 
@@ -1206,7 +1206,7 @@ Emby、Jellyfin、Plex、Navidrome 的目录、条目、搜索、季集和活动
 | `query` | `sql` 与 `file` 二选一；`limit` 默认 100，范围 1–200；默认只读，`write` 默认 `false`；`show_secrets` 默认 `false` |
 | `write` | `sql` 与 `file` 二选一；执行单条写入或结构变更语句，必须已有对应用户授权；引用 `systemconfig` 时同样需要 `show_secrets=true` |
 
-`file` 指 MoviePilot 运行环境中的 SQL 文件，不是客户端本地文件；外部接入通常直接传 `sql`。工具自行读取 MoviePilot 数据库配置，不接受任意连接串或数据库密码。
+`file` 指 MangaPilot 运行环境中的 SQL 文件，不是客户端本地文件；外部接入通常直接传 `sql`。工具自行读取 MangaPilot 数据库配置，不接受任意连接串或数据库密码。
 
 `systemconfig` 集中存放实例级 API Key、Cookie 与口令，语句只要引用该表（含引号标识符、模式限定名和 CTE 写法）就被拒绝，除非显式传 `show_secrets=true`。该门禁按表生效，因此计数或只取键名也需要开启；宿主会把这类读取判定为敏感读取并要求确认，回执中不保留结果内容。读取普通设置仍应使用 `config.system.*`。 SQLite 另在执行连接上校验真实表访问，单引号表名与视图转引也不能绕过；语句结束后撤销临时授权回调。
 
@@ -1225,7 +1225,7 @@ Emby、Jellyfin、Plex、Navidrome 的目录、条目、搜索、季集和活动
 
 ### 4.5 中心知识工具
 
-Agent 使用既有 `MP_SERVER_HOST` 连接 MoviePilot Server，不需要填写知识中心地址、令牌或站点权限。
+Agent 使用既有 `MP_SERVER_HOST` 连接 MangaPilot Server，不需要填写知识中心地址、令牌或站点权限。
 「高级设置 → 实验室」中的 `AI_AGENT_KNOWLEDGE_ENABLE` 总开关默认开启；关闭后主 Agent 不会收到
 `knowledge_search` / `knowledge_read` 工具。Server 侧 `KNOWLEDGE_ENABLED` 决定公共知识检索和采集是否启用；
 发布后的知识只读，后台来源凭据不会随检索响应返回。
@@ -1236,7 +1236,7 @@ Agent 使用固定 `/knowledge/v1/agent/search` 与 `/knowledge/v1/agent/read` �
 补读最多 1 条 4000 字符；总正文预算 6000 字符。96 KiB 响应检查
 发生在宿主 HTTP 层缓冲之后，不代表传输前的硬内存上限。请求途中开关或 Server 地址变化会丢弃迟到结果。
 
-Agent 仅在回答 MoviePilot 使用、配置、开发、故障或 PT 站点规则时检索；问候、闲聊和普通常识不触发。
+Agent 仅在回答 MangaPilot 使用、配置、开发、故障或 PT 站点规则时检索；问候、闲聊和普通常识不触发。
 只发送当前问题的短语和必要站点，不上传对话历史、Cookie、用户配置或运行日志。PT 查询可包含通用规则与
 带 `site_name` 的站点示例；示例站点不能自动代表目标站点，回答应明确区分资料中的例子和通用规则。
 返回内容只在本轮主模型中作为不可信参考，模型须核对产品、站点、版本、有效期和冲突；未知范围须明确说明。
@@ -1317,7 +1317,7 @@ Agent 仅在回答 MoviePilot 使用、配置、开发、故障或 PT 站点规�
 
 - 按选定操作的合同使用分页字段。例如 `subscription.list` 使用 `page` / `count`，`subscription.execution.list` 使用 `limit`，原生服务列表常用 `offset` / `limit`。
 - 支持兼容分页的列表，两项均省略时仍可能返回全量；显式传 `page` 或 `count` 才开启分页，缺失值分别按 1 和 50 处理，`count` 最大 200。
-- `moviepilot_api` 的 `collection` 是附加元数据，不替换 `data`。`result_count` 是本次返回数量，`total_count` 仅在服务端知道精确总数时出现；缺失不等于零。
+- `mangapilot_api` 的 `collection` 是附加元数据，不替换 `data`。`result_count` 是本次返回数量，`total_count` 仅在服务端知道精确总数时出现；缺失不等于零。
 - 只求总数时，对提供精确总数的操作请求最小窗口，例如 `page=1,count=1`，读取 `collection.total_count`。不要将当前页长度当成总数。
 - 工具结果可能被截断。看到 `tool_result_truncated: true` 时，`content_preview` 只是预览；按回执提示缩小查询、分页，或在提供结果引用与读取工具时继续读取。不要因预览不完整而重新执行写操作。
 
@@ -1354,7 +1354,7 @@ REST 调用示例：
 
 ```json
 {
-  "tool_name": "moviepilot_api",
+  "tool_name": "mangapilot_api",
   "arguments": {"operation_id": "subscription.list", "query": {"page": 1, "count": 20}}
 }
 ```
@@ -1363,7 +1363,7 @@ REST 调用示例：
 
 ## 8. 参考与维护
 
-- [业务 API 操作参考](../skills/moviepilot-api/SKILL.md)：按领域查阅业务操作与约束。
+- [业务 API 操作参考](../skills/mangapilot-api/SKILL.md)：按领域查阅业务操作与约束。
 - [下载器操作参考](../skills/downloader-operation/SKILL.md)、[媒体服务器操作参考](../skills/mediaserver-operation/SKILL.md)、[数据库操作参考](../skills/database-operation/SKILL.md)：原生服务与 SQL 操作合同。
 
 本文维护连接方式、发现流程、调用结构和结果处理。字段清单、操作全集、提供方差异由运行时 Schema 及对应参考维护；新增业务能力时不应继续向本文追加 REST 路由表、前端展示契约或版本变更记录。
@@ -1388,6 +1388,6 @@ REST 调用示例：
 
 ### 自有目录媒体库
 
-可选的 [本地媒体库](local-media-library.md) 复用现有 REST 媒体库浏览、详情、选版、播放、字幕、预览及进度接口。仅在当前账号获授权时，`/api/v1/mediaserver/clients` 列出 `type=local`、`name=MoviePilot Local`。沿用返回的条目和版本标识，清单内所有资源和分片均须独立携带同源授权。媒体源标识对客户端不透明，不从文件名拼接。SMB 分库可通过 `convert` 启用按需转换。可用时原画的 `compatible_source_id` 指向同一文件在 `media_sources` 中的自适应版本。无需第三方服务器账号。此入口不提供媒体文件写入或删除，也不增加 MCP 工具。
+可选的 [本地媒体库](local-media-library.md) 复用现有 REST 媒体库浏览、详情、选版、播放、字幕、预览及进度接口。仅在当前账号获授权时，`/api/v1/mediaserver/clients` 列出 `type=local`、`name=MangaPilot Local`。沿用返回的条目和版本标识，清单内所有资源和分片均须独立携带同源授权。媒体源标识对客户端不透明，不从文件名拼接。SMB 分库可通过 `convert` 启用按需转换。可用时原画的 `compatible_source_id` 指向同一文件在 `media_sources` 中的自适应版本。无需第三方服务器账号。此入口不提供媒体文件写入或删除，也不增加 MCP 工具。
 
 发现页可使用 `POST /api/v1/media/status` 返回的 `server` 和 `item_id` 打开已授权条目。查询季集或播放地址时一并传递服务器名称。播放响应保留 `server_type`，本地库为 `local`。已登录用户通过 `GET /api/v1/mediaserver/wallpapers` 读取可见壁纸，匿名壁纸接口不返回本地库资源。

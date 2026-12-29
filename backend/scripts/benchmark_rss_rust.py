@@ -54,7 +54,7 @@ def build_rss_xml(items: int) -> str:
     for index in range(items):
         rows.append(f"""
         <item>
-          <title>MoviePilot Benchmark {index}</title>
+          <title>MangaPilot Benchmark {index}</title>
           <description><![CDATA[Benchmark description {index} <b>tag</b>]]></description>
           <link>https://example.com/details/{index}</link>
           <enclosure url="https://example.com/download/{index}.torrent" length="{1024 + index}" />

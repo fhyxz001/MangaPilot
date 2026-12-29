@@ -31,7 +31,7 @@ _HTTP_FAILURES: dict[int, KnowledgeFailure] = {
 
 class KnowledgeClient:
     """
-    复用宿主网络层，只向 MoviePilot Server 发送有界只读请求。
+    复用宿主网络层，只向 MangaPilot Server 发送有界只读请求。
     """
 
     def __init__(self, transport: Optional["KnowledgeHttpTransport"] = None) -> None:

@@ -1578,7 +1578,7 @@ html[data-theme='plain'][data-glass-color-scheme='light'] :is(.workflow-task-car
 }
 
 // 文本样式：融合明度自适应前景与当前主色，兼顾浅色琥珀等高亮主色与深色主题下的标题辨识度
-.text-moviepilot {
+.text-mangapilot {
   background-clip: text;
   background-image: linear-gradient(
     to bottom right,
@@ -1589,7 +1589,7 @@ html[data-theme='plain'][data-glass-color-scheme='light'] :is(.workflow-task-car
 }
 
 // 登录页与主框架共用的品牌文字效果。
-.moviepilot-wordmark {
+.mangapilot-wordmark {
   background: linear-gradient(135deg, rgb(var(--v-theme-on-surface)) 30%, rgba(var(--v-theme-primary), 1) 100%);
   background-clip: text;
   font-weight: 800;

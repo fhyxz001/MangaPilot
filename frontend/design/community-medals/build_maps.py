@@ -65,7 +65,7 @@ def build(path: Path) -> None:
     mean = ndimage.uniform_filter(blurred, 21)
     spread = np.sqrt(np.maximum(ndimage.uniform_filter(blurred * blurred, 21) - mean * mean, 0))
     to_outside = ndimage.distance_transform_edt(body)
-    # MoviePilot 版：珐琅是有色、带纹理的面板，金属是贵金属色。先从外缘一圈取金属的平均色度，
+    # MangaPilot 版：珐琅是有色、带纹理的面板，金属是贵金属色。先从外缘一圈取金属的平均色度，
     # 再把本体内与金属色度、亮度差得远的大块连通区域当作表盘。
     soft_rgb = np.stack([ndimage.gaussian_filter(rgb[..., c], 5) for c in range(3)], axis=-1)
     lum = soft_rgb.mean(axis=2, keepdims=True) + 1e-4

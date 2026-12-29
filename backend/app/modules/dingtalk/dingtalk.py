@@ -79,7 +79,7 @@ class DingTalk:
         """
         将通知字段转换为钉钉 Markdown 标题和正文。
 
-        :param title: 原始标题；首行用作消息标题，空标题使用 MoviePilot 通知
+        :param title: 原始标题；首行用作消息标题，空标题使用 MangaPilot 通知
         :param text: 可选正文
         :param image: 可选图片地址
         :param link: 可选详情链接
@@ -88,7 +88,7 @@ class DingTalk:
         raw_title = str(title or "").strip()
         title_lines = raw_title.splitlines()
         markdown_title = title_lines[0].strip() if title_lines else ""
-        markdown_title = markdown_title or "MoviePilot 通知"
+        markdown_title = markdown_title or "MangaPilot 通知"
 
         content_parts = []
         if raw_title:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-生成并校验 MoviePilot 后端架构与插件兼容契约基线。
+生成并校验 MangaPilot 后端架构与插件兼容契约基线。
 """
 
 import argparse
@@ -490,7 +490,7 @@ def collect_dependency_baseline() -> dict[str, Any]:
     )
     return {
         "schema_version": 3,
-        "scope": "MoviePilot host app excluding app/plugins",
+        "scope": "MangaPilot host app excluding app/plugins",
         "module_count": len(modules),
         "edge_count": len(edges),
         "edge_sha256": digest,
@@ -1065,7 +1065,7 @@ def collect_runtime_baseline() -> dict[str, Any]:
     return {
         "schema_version": 3,
         "scope": {
-            "repository": "MoviePilot",
+            "repository": "MangaPilot",
             "roots": ["app"],
             "excluded": ["app/plugins"],
         },
@@ -1514,7 +1514,7 @@ def _migrate_runtime_v2_to_v3(value: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": 3,
         "scope": {
-            "repository": "MoviePilot",
+            "repository": "MangaPilot",
             "roots": ["app"],
             "excluded": ["app/plugins"],
         },

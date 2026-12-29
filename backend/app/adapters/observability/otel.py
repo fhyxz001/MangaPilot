@@ -58,13 +58,13 @@ def build_observation_port() -> ObservationPort:
     """
     按环境开关构造指标适配器。
 
-    :return: MOVIEPILOT_OTEL_METRICS 为 1 且可导入 OpenTelemetry 时返回适配器，
+    :return: MANGAPILOT_OTEL_METRICS 为 1 且可导入 OpenTelemetry 时返回适配器，
         否则返回忽略指标的空实现
     """
-    if os.getenv("MOVIEPILOT_OTEL_METRICS") != "1":
+    if os.getenv("MANGAPILOT_OTEL_METRICS") != "1":
         return NoopObservationPort()
     try:
         metrics = importlib.import_module("opentelemetry.metrics")
     except ImportError:
         return NoopObservationPort()
-    return OpenTelemetryObservationPort(metrics.get_meter("moviepilot"))
+    return OpenTelemetryObservationPort(metrics.get_meter("mangapilot"))

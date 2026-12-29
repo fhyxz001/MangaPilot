@@ -301,7 +301,7 @@ function getProcessUptimeSeconds(process: SystemProcess) {
   return uptimeSecondsFromCreateTime(process.create_time) ?? normalizeUptimeSeconds(process.run_time)
 }
 
-/** 从进程列表中挑选 MoviePilot 主进程，找不到时使用运行时间最长的进程兜底。 */
+/** 从进程列表中挑选 MangaPilot 主进程，找不到时使用运行时间最长的进程兜底。 */
 function resolveSystemUptimeSeconds(processes: SystemProcess[]) {
   const availableProcesses = processes
     .map(process => ({
@@ -313,7 +313,7 @@ function resolveSystemUptimeSeconds(processes: SystemProcess[]) {
   if (!availableProcesses.length) return null
 
   const preferredProcesses = availableProcesses.filter(({ process }) =>
-    /moviepilot|python|uvicorn|gunicorn|hypercorn/i.test(process.name ?? ''),
+    /mangapilot|python|uvicorn|gunicorn|hypercorn/i.test(process.name ?? ''),
   )
   const targetProcesses = preferredProcesses.length ? preferredProcesses : availableProcesses
 
@@ -683,12 +683,12 @@ onBeforeUnmount(() => {
                     <dd class="flex text-sm sm:col-span-2 sm:mt-0">
                       <span class="flex-grow break-all">
                         <a
-                          href="https://t.me/moviepilot_channel"
+                          href="https://t.me/mangapilot_channel"
                           target="_blank"
                           rel="noreferrer"
                           class="text-indigo-500 transition duration-300 hover:underline"
                         >
-                          https://t.me/moviepilot_channel
+                          https://t.me/mangapilot_channel
                         </a>
                       </span>
                     </dd>

@@ -87,10 +87,10 @@ uv run --locked --no-sync python scripts/architecture/mypy_ratchet.py
 
 ```bash
 uv export --quiet --locked --no-dev --no-emit-project \
-  --output-file /tmp/moviepilot-audit-requirements.txt
+  --output-file /tmp/mangapilot-audit-requirements.txt
 uvx --from pip-audit pip-audit \
   --require-hashes --disable-pip --strict --progress-spinner off \
-  --requirement /tmp/moviepilot-audit-requirements.txt
+  --requirement /tmp/mangapilot-audit-requirements.txt
 ```
 
 **Rules:**
@@ -102,30 +102,30 @@ uvx --from pip-audit pip-audit \
 ## Local CLI — Service Management
 
 ```bash
-moviepilot start
-moviepilot start --timeout 60
-moviepilot stop
-moviepilot stop --timeout 30 --force
-moviepilot restart
-moviepilot restart --start-timeout 60 --stop-timeout 30
-moviepilot status
-moviepilot version
-moviepilot doctor
-moviepilot doctor --json
-moviepilot doctor --fix
-moviepilot doctor --deep
-moviepilot doctor --json --fix
-moviepilot start --safe
+mangapilot start
+mangapilot start --timeout 60
+mangapilot stop
+mangapilot stop --timeout 30 --force
+mangapilot restart
+mangapilot restart --start-timeout 60 --stop-timeout 30
+mangapilot status
+mangapilot version
+mangapilot doctor
+mangapilot doctor --json
+mangapilot doctor --fix
+mangapilot doctor --deep
+mangapilot doctor --json --fix
+mangapilot start --safe
 ```
 
 ```bash
-moviepilot logs
-moviepilot logs --lines 100
-moviepilot logs --stdio
-moviepilot logs --frontend
-moviepilot logs --follow
-moviepilot logs --frontend --follow
-moviepilot logs --stdio --follow
+mangapilot logs
+mangapilot logs --lines 100
+mangapilot logs --stdio
+mangapilot logs --frontend
+mangapilot logs --follow
+mangapilot logs --frontend --follow
+mangapilot logs --stdio --follow
 ```
 
 ---
@@ -137,33 +137,33 @@ moviepilot logs --stdio --follow
 curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootstrap-local.sh | bash
 
 # 安装后端依赖
-moviepilot install deps
-moviepilot install deps --python python3.12
-moviepilot install deps --venv /path/to/venv
-moviepilot install deps --recreate
+mangapilot install deps
+mangapilot install deps --python python3.12
+mangapilot install deps --venv /path/to/venv
+mangapilot install deps --recreate
 
 # 安装前端发布包
-moviepilot install frontend
-moviepilot install frontend --version latest
-moviepilot install frontend --version v3.0.0
+mangapilot install frontend
+mangapilot install frontend --version latest
+mangapilot install frontend --version v3.0.0
 
 # 安装运行所需的资源文件
-moviepilot install resources
+mangapilot install resources
 
 # 初始化本地配置
-moviepilot init
-moviepilot init --wizard
-moviepilot init --force-token
-moviepilot init --superuser admin --superuser-password 'ChangeMe123!'
+mangapilot init
+mangapilot init --wizard
+mangapilot init --force-token
+mangapilot init --superuser admin --superuser-password 'ChangeMe123!'
 
 # 完成依赖、资源和配置的一体化安装
-moviepilot setup
-moviepilot setup --wizard
-moviepilot setup --recreate
-moviepilot setup --superuser admin --superuser-password 'ChangeMe123!'
+mangapilot setup
+mangapilot setup --wizard
+mangapilot setup --recreate
+mangapilot setup --superuser admin --superuser-password 'ChangeMe123!'
 
 # 卸载本地安装
-moviepilot uninstall
+mangapilot uninstall
 ```
 
 ---
@@ -171,29 +171,29 @@ moviepilot uninstall
 ## Local CLI — Update
 
 ```bash
-moviepilot update backend
-moviepilot update backend --ref latest
-moviepilot update backend --ref v3.0.0
+mangapilot update backend
+mangapilot update backend --ref latest
+mangapilot update backend --ref v3.0.0
 
-moviepilot update frontend
-moviepilot update frontend --frontend-version latest
+mangapilot update frontend
+mangapilot update frontend --frontend-version latest
 
-moviepilot update all
-moviepilot update all --ref latest --frontend-version latest
-moviepilot update all --skip-resources
+mangapilot update all
+mangapilot update all --ref latest --frontend-version latest
+mangapilot update all --skip-resources
 ```
 
-`MOVIEPILOT_AUTO_UPDATE` is a boolean (default `false`): `true` enables the background Release check and version reminders, and `false` disables application checks and reminders. `AUTO_UPDATE_RESOURCE` independently enables resource checks and reminders; the scheduled service exists when either switch is enabled and checks only enabled targets. The scheduler hot-reloads this switch. `MOVIEPILOT_UPDATE_DEV` is an independent boolean (default `false`) that enables development-branch updates during `start/restart`. Legacy `dev`/`release` values of `MOVIEPILOT_AUTO_UPDATE` normalize to `true`; legacy `dev` also preserves Dev tracking when the new switch is not explicitly configured.
+`MANGAPILOT_AUTO_UPDATE` is a boolean (default `false`): `true` enables the background Release check and version reminders, and `false` disables application checks and reminders. `AUTO_UPDATE_RESOURCE` independently enables resource checks and reminders; the scheduled service exists when either switch is enabled and checks only enabled targets. The scheduler hot-reloads this switch. `MANGAPILOT_UPDATE_DEV` is an independent boolean (default `false`) that enables development-branch updates during `start/restart`. Legacy `dev`/`release` values of `MANGAPILOT_AUTO_UPDATE` normalize to `true`; legacy `dev` also preserves Dev tracking when the new switch is not explicitly configured.
 
 ---
 
 ## Local CLI — Startup on Boot
 
 ```bash
-moviepilot startup status
-moviepilot startup enable
-moviepilot startup disable
-moviepilot startup enable --venv /path/to/venv
+mangapilot startup status
+mangapilot startup enable
+mangapilot startup disable
+mangapilot startup enable --venv /path/to/venv
 ```
 
 ---
@@ -201,16 +201,16 @@ moviepilot startup enable --venv /path/to/venv
 ## Local CLI — Configuration
 
 ```bash
-moviepilot config path
-moviepilot config list
-moviepilot config list --show-secrets
-moviepilot config get PORT
-moviepilot config set PORT 3001
-moviepilot config keys
-moviepilot config keys DB_
-moviepilot config keys --show-current
-moviepilot config describe PORT
-moviepilot config describe API_TOKEN --show-secrets
+mangapilot config path
+mangapilot config list
+mangapilot config list --show-secrets
+mangapilot config get PORT
+mangapilot config set PORT 3001
+mangapilot config keys
+mangapilot config keys DB_
+mangapilot config keys --show-current
+mangapilot config describe PORT
+mangapilot config describe API_TOKEN --show-secrets
 ```
 
 ---
@@ -219,24 +219,24 @@ moviepilot config describe API_TOKEN --show-secrets
 
 ```bash
 # 列出全部 MCP 工具
-moviepilot tool list
+mangapilot tool list
 
 # 查看工具参数
-moviepilot tool show moviepilot_api
-moviepilot tool show agent_task
+mangapilot tool show mangapilot_api
+mangapilot tool show agent_task
 
 # 直接调用工具
-moviepilot tool run moviepilot_api operation_id=scheduler.list
-moviepilot tool run moviepilot_api operation_id=media.search 'query={"title":"流浪地球","type":"media"}'
+mangapilot tool run mangapilot_api operation_id=scheduler.list
+mangapilot tool run mangapilot_api operation_id=media.search 'query={"title":"流浪地球","type":"media"}'
 
 # 列出定时任务
-moviepilot scheduler list
+mangapilot scheduler list
 
 # 立即执行指定定时任务
-moviepilot scheduler run subscribe_refresh
+mangapilot scheduler run subscribe_refresh
 ```
 
-**Tool catalog rule:** MoviePilot business operations use `moviepilot_api` with a
+**Tool catalog rule:** MangaPilot business operations use `mangapilot_api` with a
 fixed `operation_id`; old business tool names are not registered. Structured
 `query`, `body`, arrays, and booleans are passed as JSON values in `key=value`
 arguments. Media operations use the complete `media_source` + `media_id` pair
@@ -250,10 +250,10 @@ parameter because its schema and implementation are single-source.
 ## Local CLI — Agent
 
 ```bash
-moviepilot agent "Help me analyze the last search failure"
-moviepilot agent --user-id admin "Check the current downloader configuration"
-moviepilot agent --session cli-debug-1 "Why was the last transfer not triggered?"
-moviepilot agent --new-session "Summarize any obvious problems with the current system config"
+mangapilot agent "Help me analyze the last search failure"
+mangapilot agent --user-id admin "Check the current downloader configuration"
+mangapilot agent --session cli-debug-1 "Why was the last transfer not triggered?"
+mangapilot agent --new-session "Summarize any obvious problems with the current system config"
 ```
 
 **Prerequisites:** `AI_AGENT_ENABLE` must be set to true, and LLM provider settings (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`) must be configured.
@@ -263,8 +263,8 @@ moviepilot agent --new-session "Summarize any obvious problems with the current 
 ## Docker CLI — Doctor
 
 ```bash
-docker exec -it <container> moviepilot doctor
-docker exec -it <container> moviepilot doctor --json
+docker exec -it <container> mangapilot doctor
+docker exec -it <container> mangapilot doctor --json
 docker run --rm --entrypoint python -v <config-dir>:/config <image> -m app.cli doctor
 ```
 
@@ -273,17 +273,17 @@ docker run --rm --entrypoint python -v <config-dir>:/config <image> -m app.cli d
 ## Local CLI — Help Discovery
 
 ```bash
-moviepilot --help
-moviepilot help
-moviepilot commands
-moviepilot help install
-moviepilot help init
-moviepilot help setup
-moviepilot help update
-moviepilot help agent
-moviepilot help config
-moviepilot help tool
-moviepilot help scheduler
+mangapilot --help
+mangapilot help
+mangapilot commands
+mangapilot help install
+mangapilot help init
+mangapilot help setup
+mangapilot help update
+mangapilot help agent
+mangapilot help config
+mangapilot help tool
+mangapilot help scheduler
 ```
 
 ---

@@ -1,12 +1,12 @@
-# 把成员的 Emby 观看记录迁入 MoviePilot 自有库
+# 把成员的 Emby 观看记录迁入 MangaPilot 自有库
 
-这个离线命令支持使用 SQLite 或 PostgreSQL 的 V3 自有库。它读取一名成员授权导出的 JSON，把已看状态或续播位置写入该成员的 MoviePilot 用户配置。它不会登录 Emby、删除源记录或修改视频、NFO 及其他成员的历史。
+这个离线命令支持使用 SQLite 或 PostgreSQL 的 V3 自有库。它读取一名成员授权导出的 JSON，把已看状态或续播位置写入该成员的 MangaPilot 用户配置。它不会登录 Emby、删除源记录或修改视频、NFO 及其他成员的历史。
 
 ## 准备
 
-1. 确认接收人是已启用的 MoviePilot 本地账号。检查该成员有权浏览目标目录，电影和剧集已经入库，服务器能通过本地 `ffprobe` 读取时长。
+1. 确认接收人是已启用的 MangaPilot 本地账号。检查该成员有权浏览目标目录，电影和剧集已经入库，服务器能通过本地 `ffprobe` 读取时长。
 2. 为一名 Emby 成员导出 `Users/{UserId}/Items` 的电影和单集数据。保留 `Items` 数组或直接保存数组，分页时把同一成员各页的条目合并。请勿包含令牌、请求头或完整播放 URL。输入和计划文件分别限 64 MiB，较大的库按作品分批。
-3. 进入部署环境的 MoviePilot 后端源码根目录，激活项目虚拟环境，使用与服务端相同的视频挂载点。停止连接该实例的 MoviePilot 服务，备份配置目录和数据库。使用 PostgreSQL 时保持数据库服务运行。MoviePilot 会缓存用户配置，离线写入后需要重新启动服务。
+3. 进入部署环境的 MangaPilot 后端源码根目录，激活项目虚拟环境，使用与服务端相同的视频挂载点。停止连接该实例的 MangaPilot 服务，备份配置目录和数据库。使用 PostgreSQL 时保持数据库服务运行。MangaPilot 会缓存用户配置，离线写入后需要重新启动服务。
 4. 将 `CONFIG_DIR` 设为当前实例配置目录的绝对路径，确认目录内有 `media-libraries.json`。请在与部署时相同的环境中执行，核对 `DB_TYPE` 与实际数据库一致。工具只连接现有数据库，不创建库表。
 
 - **SQLite** 使用 `DB_TYPE=sqlite`，配置目录内应有现存的 `user.db`。此前生成的 SQLite 计划仍可用于原实例。
@@ -43,10 +43,10 @@
 
 ## 预览、确认和撤回
 
-把以下路径、`alice` 及 `SOURCE_USER_ID` 替换为实际值。`--member` 是目标 MoviePilot 用户名，`--emby-user` 是导出所属的 Emby 用户编号。导出中出现不一致的 `UserId` 时整批拒绝。部分导出没有成员编号，这时需要操作者自行核实来源。
+把以下路径、`alice` 及 `SOURCE_USER_ID` 替换为实际值。`--member` 是目标 MangaPilot 用户名，`--emby-user` 是导出所属的 Emby 用户编号。导出中出现不一致的 `UserId` 时整批拒绝。部分导出没有成员编号，这时需要操作者自行核实来源。
 
 ```bash
-export CONFIG_DIR=/srv/moviepilot/config
+export CONFIG_DIR=/srv/mangapilot/config
 python -m scripts.migrate_local_watch preview \
   --member alice --emby-user SOURCE_USER_ID \
   --export /srv/private/alice-items.json \
@@ -67,7 +67,7 @@ python -m scripts.migrate_local_watch apply \
   --confirm apply-REPLACE_WITH_DIGEST
 ```
 
-应用会复核成员身份、目录授权、媒体版本和原有记录。账号或版本变动时重新预览。数据库写入在同一事务内完成，遇到错误整批撤销。PostgreSQL 还会在写入事务中锁定目标成员，逐项按原值检查后再写入。预览后已有新播放的条目会被跳过。命令成功后重启 MoviePilot，以该成员登录检查“继续观看”和已看标记。
+应用会复核成员身份、目录授权、媒体版本和原有记录。账号或版本变动时重新预览。数据库写入在同一事务内完成，遇到错误整批撤销。PostgreSQL 还会在写入事务中锁定目标成员，逐项按原值检查后再写入。预览后已有新播放的条目会被跳过。命令成功后重启 MangaPilot，以该成员登录检查“继续观看”和已看标记。
 
 需要撤回时再次停服，使用**同一份计划**及预览输出的完整 `rollback-` 确认码。
 

@@ -80,7 +80,7 @@ class McpAuditRecord(BaseModel):
     user_agent: Optional[str] = Field(default=None, description="清洗后的客户端 User-Agent")
     transport: Literal["jsonrpc", "rest"] = Field(description="调用入口传输形态：jsonrpc 或 rest")
     tool_name: str = Field(description="被调用的 MCP 工具名称")
-    operation_id: Optional[str] = Field(default=None, description="moviepilot_api 对应的业务操作标识")
+    operation_id: Optional[str] = Field(default=None, description="mangapilot_api 对应的业务操作标识")
     effect: str = Field(description="宿主策略解析的操作副作用类别")
     is_write: bool = Field(description="是否属于写操作或非只读副作用调用")
     read_only: bool = Field(description="本次调用主体是否受只读约束")

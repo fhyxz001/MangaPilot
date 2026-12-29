@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: 当前程序版本
-      description: 目前使用的程序版本；仅提供站点采集文件且未安装 MoviePilot 时填写“不适用”
+      description: 目前使用的程序版本；仅提供站点采集文件且未安装 MangaPilot 时填写“不适用”
     validations:
       required: true
   - type: dropdown
@@ -55,7 +55,7 @@ body:
     attributes:
       label: 站点适配采集文件
       description: 站点适配请求必须把采集器生成并人工预览确认过的脱敏 ZIP 拖到这里；Issue 附件公开，严禁附加 Cookie、原始 HTML、HAR 或浏览器网络归档。其他类型请填写“不适用”。
-      placeholder: "将 moviepilot-site-capture-*.zip 拖到这里；非站点适配填写：不适用"
+      placeholder: "将 mangapilot-site-capture-*.zip 拖到这里；非站点适配填写：不适用"
     validations:
       required: true
   - type: textarea

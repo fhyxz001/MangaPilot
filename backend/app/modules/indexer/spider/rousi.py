@@ -172,7 +172,7 @@ class RousiSpider:
         """
         解析搜索结果。
 
-        将 API 返回的种子数据转换为 MoviePilot 标准格式
+        将 API 返回的种子数据转换为 MangaPilot 标准格式
 
         :param results: API 返回的种子列表
         :return: 标准化的种子信息列表
@@ -310,13 +310,13 @@ class RousiSpider:
         """
         构建种子下载链接。
 
-        MoviePilot 会携带个人 API Key 请求详情接口，再提取带 capability 的短时下载地址。
+        MangaPilot 会携带个人 API Key 请求详情接口，再提取带 capability 的短时下载地址。
 
         :param torrent_id: 种子 ID
         :return: base64 编码的请求配置字符串 + 详情接口 URL
         """
         url = self._downloadurl % torrent_id
-        # MoviePilot 会解析这个特殊格式的 URL：
+        # MangaPilot 会解析这个特殊格式的 URL：
         # 1. 使用指定的 method 和 header 请求 URL
         # 2. 从 JSON 响应中提取 result 指定的字段值作为真实下载地址
         params = {

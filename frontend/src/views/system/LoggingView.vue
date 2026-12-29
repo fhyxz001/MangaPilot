@@ -628,7 +628,7 @@ function handleSSEMessage(event: MessageEvent) {
 
 const { manager, isConnected } = useSSE(
   props.streamUrl ??
-    `${import.meta.env.VITE_API_BASE_URL}system/logging?logfile=${encodeURIComponent(props.logfile ?? 'moviepilot.log')}`,
+    `${import.meta.env.VITE_API_BASE_URL}system/logging?logfile=${encodeURIComponent(props.logfile ?? 'mangapilot.log')}`,
   handleSSEMessage,
   listenerId,
   {

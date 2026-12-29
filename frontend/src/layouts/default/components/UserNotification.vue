@@ -44,7 +44,7 @@ watch(
   () => route.query.shotcut,
   value => {
     if (value !== 'message') return
-    if (window.MoviePilotNative?.panelsVersion === 1) nativeRequestedPanel.value = 'notifications'
+    if (window.MangaPilotNative?.panelsVersion === 1) nativeRequestedPanel.value = 'notifications'
     else appsMenu.value = true
     const query = { ...route.query }
     delete query.shotcut
@@ -79,7 +79,7 @@ const nativeFeedRevision = ref(0)
 const nativeLoadError = ref(false)
 const nativePublishedKeys = ref(new Set<string>())
 /** 未协商连续列表时保留旧容器行为，普通网页不进入原生分片流程。 */
-const usesNativeFeed = () => window.MoviePilotNative?.panelFeedsVersion === 1
+const usesNativeFeed = () => window.MangaPilotNative?.panelFeedsVersion === 1
 
 const hasUnreadNotifications = computed(() => notificationList.value.some(item => item.read === false))
 const hasBadgeUnreadMessages = computed(() => appUnreadMessageCount.value > 0)
@@ -592,7 +592,7 @@ const notificationStream = useDelayedSSE(
 
 // EventSource 不提供 HTTP 状态；前台流中断时用现有鉴权 ping 确认服务与会话状态。
 watch(notificationStream.isConnected, (connected, previouslyConnected) => {
-  if (connected || !previouslyConnected || window.MoviePilotNative?.transportVersion !== 1) return
+  if (connected || !previouslyConnected || window.MangaPilotNative?.transportVersion !== 1) return
   const activity = appActivityLifecycle.getState()
   if (activity === 'active' || activity === 'idle') useGlobalOfflineStatus().requestConnectionCheck()
 })

@@ -1,5 +1,5 @@
 """
-封装 MoviePilot 中心服务请求、响应解析，以及供旧调用方使用的上报和分享入口。
+封装 MangaPilot 中心服务请求、响应解析，以及供旧调用方使用的上报和分享入口。
 """
 
 import asyncio
@@ -189,15 +189,15 @@ class RelayFieldRejectedError(PushRelayError):
         """
         super().__init__(message, 422)
 
-@observe_compat_facade("MoviePilotServerHelper")
-class MoviePilotServerHelper:
+@observe_compat_facade("MangaPilotServerHelper")
+class MangaPilotServerHelper:
     """
-    MoviePilot 服务端请求辅助工具。
+    MangaPilot 服务端请求辅助工具。
 
     中心服务请求统一使用 HTTP/1.1，用于对照验证间歇性请求失败是否与 HTTP/2 链路有关。
     """
 
-    USER_UID_HEADER = "X-MoviePilot-User-Uid"
+    USER_UID_HEADER = "X-MangaPilot-User-Uid"
     _USAGE_REPORT_PATH = "/usage/report"
     _USAGE_STATISTIC_PATH = "/usage/statistic"
     _PLUGIN_INSTALL_PATH = "/plugin/install"
@@ -261,7 +261,7 @@ class MoviePilotServerHelper:
         :param data: 已绑定当前用户的注册或消息数据
         :return: Server 返回的对象；失败抛出不含凭据或原始响应的 ValueError
         """
-        server = MoviePilotServerHelper.normalize_relay_url(server)
+        server = MangaPilotServerHelper.normalize_relay_url(server)
         allowed = {("GET", "devices"), ("POST", "devices"), ("DELETE", "devices"),
                    ("POST", "devices/harmony"), ("POST", "devices/harmony/test"),
                    ("POST", "pairings"), ("POST", "messages"), ("POST", "instances"),
@@ -328,7 +328,7 @@ class MoviePilotServerHelper:
     @staticmethod
     def is_server_url(url: str) -> bool:
         """
-        判断请求地址是否指向配置中的 MoviePilot 服务端。
+        判断请求地址是否指向配置中的 MangaPilot 服务端。
         """
         server_host = (get_runtime_setting('MP_SERVER_HOST') or "").strip().rstrip("/")
         if not server_host or not url:
@@ -357,7 +357,7 @@ class MoviePilotServerHelper:
             content_type: Optional[str] = None,
     ) -> dict[str, Any]:
         """
-        构建访问 MoviePilot 服务端需要的请求头。
+        构建访问 MangaPilot 服务端需要的请求头。
         """
         request_headers = {
             key: value
@@ -698,7 +698,7 @@ class MoviePilotServerHelper:
         处理服务端写入类接口响应。
         """
         if res is None:
-            return False, "连接MoviePilot服务器失败"
+            return False, "连接MangaPilot服务器失败"
         if res.status_code == 200:
             if clear_cache:
                 clear_cache()

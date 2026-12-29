@@ -54,7 +54,7 @@ def share_effective_error_response_fields() -> None:
     只处理宿主默认声明的同一对象，插件和端点自定义模型仍由 FastAPI 原样构造。
     """
     populate = getattr(routing, "_populate_api_route_state", None)
-    if not callable(populate) or getattr(populate, "_moviepilot_shared_error_fields", False):
+    if not callable(populate) or getattr(populate, "_mangapilot_shared_error_fields", False):
         return
 
     @wraps(populate)
@@ -73,13 +73,13 @@ def share_effective_error_response_fields() -> None:
             route.responses[status] = ERROR_RESPONSES[status]
             route.response_fields[status] = _SHARED_ERROR_RESPONSE_FIELDS[status]
 
-    setattr(populate_shared, "_moviepilot_shared_error_fields", True)
+    setattr(populate_shared, "_mangapilot_shared_error_fields", True)
     setattr(routing, "_populate_api_route_state", populate_shared)
 
 
-RAW_RESPONSE_OPENAPI_KEY = "x-moviepilot-raw-response"
-COLLECTION_PAGINATION_OPENAPI_KEY = "x-moviepilot-compatible-pagination"
-COLLECTION_TOTAL_OPENAPI_KEY = "x-moviepilot-exact-total"
+RAW_RESPONSE_OPENAPI_KEY = "x-mangapilot-raw-response"
+COLLECTION_PAGINATION_OPENAPI_KEY = "x-mangapilot-compatible-pagination"
+COLLECTION_TOTAL_OPENAPI_KEY = "x-mangapilot-exact-total"
 COLLECTION_TOTAL_HEADER = "X-Total-Count"
 COLLECTION_RESULT_HEADER = "X-Result-Count"
 COLLECTION_PAGE_HEADER = "X-Page"

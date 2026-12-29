@@ -1,6 +1,6 @@
-# MoviePilot v3 后端架构总览
+# MangaPilot v3 后端架构总览
 
-> 本文面向开发人员，以图文结合的方式说明 MoviePilot v3 的整体架构：分层结构、各核心包的职责、
+> 本文面向开发人员，以图文结合的方式说明 MangaPilot v3 的整体架构：分层结构、各核心包的职责、
 > 模块间调用关系、典型业务流程与启动生命周期。
 >
 > 规范性约束以 [`docs/rules/05-architecture.md`](rules/05-architecture.md) 与
@@ -13,7 +13,7 @@
 
 ## 一、系统概述
 
-MoviePilot 覆盖影视与音乐媒体的自动化管理，实现**订阅、搜索、下载、文件整理、元数据刮削、
+MangaPilot 覆盖影视与音乐媒体的自动化管理，实现**订阅、搜索、下载、文件整理、元数据刮削、
 媒体库刷新与消息通知**的全流程自动化。后端基于 FastAPI，前端基于 Vue 3（独立仓库），
 同时对外提供 REST API、MCP 工具调用端点（`/api/v1/mcp`）与 OpenAI / Anthropic 兼容协议端点，
 内置 AI Agent 支持自然语言操控系统。
@@ -26,7 +26,7 @@ flowchart LR
         ExtAgent["外部智能体<br/>MCP / Skills"]
     end
 
-    subgraph 后端["MoviePilot 后端（FastAPI）"]
+    subgraph 后端["MangaPilot 后端（FastAPI）"]
         API["REST API / MCP / 兼容协议"]
         Core["核心引擎<br/>Chain / Application / Module / Plugin / Agent"]
         Persist["持久化端口 / Oper"]
@@ -59,7 +59,7 @@ flowchart LR
 
 ## 二、整体分层架构
 
-MoviePilot v3 以单向依赖的模块化单体为目标。历史包 `app/core`、`app/helper`、`app/utils`
+MangaPilot v3 以单向依赖的模块化单体为目标。历史包 `app/core`、`app/helper`、`app/utils`
 已不再存在物理目录，仅作为旧插件的**虚拟兼容导入根**保留。核心边界已有机器门禁，
 完整宿主强连通分量（SCC）、Adapter 直连、网络出口和事件合同均有事实快照与独立语义门禁，
 具体检查入口见第十章。
@@ -193,7 +193,7 @@ SDK/Compat。领域查询与写入继续使用 Application 所属的冻结 DTO/P
 | 包 | 职责 | 代表性文件 |
 |---|---|---|
 | `app/foundation/` | 无状态、无配置、无 I/O 的底层原语：反射/动态导入、加密、DOM、单例、文本、URL、版本比较 | `reflection.py`、`crypto.py`、`singleton.py` |
-| `app/domain/` | 纯 MoviePilot 业务语义：媒体上下文、识别解析、站点状态解释、磁力语义、NFO 刮削、图片内容与格式归一 | `context.py`、`metainfo.py`、`meta/`、`scraper.py`、`artwork.py` |
+| `app/domain/` | 纯 MangaPilot 业务语义：媒体上下文、识别解析、站点状态解释、磁力语义、NFO 刮削、图片内容与格式归一 | `context.py`、`metainfo.py`、`meta/`、`scraper.py`、`artwork.py` |
 | `app/runtime/` | 进程级运行机制：配置、进程拓扑、事件、完整日志、缓存契约与内存后端、运行依赖 profile 与原生载荷激活检测、任务所有权、执行/关联上下文、并发、调度、限流、本地化、GC、重启状态 | `config.py`、`events.py`、`event/`、`dependencies/`、`tasks.py`、`execution.py`、`correlation.py`、`log.py`、`cache.py` |
 | `app/runtime/extensions/` | 模块 / 插件 / 配置化服务 / 托管资源的发现、注册与生命周期适配；管理器归入对应主题包，旧插件路径只由 Compat 精确映射 | `module/manager.py`、`plugin/manager.py`、`service.py` |
 | `app/runtime/compat/` | 仅标准库的精确旧模块、包与符号导入路由；不是业务实现，也不是通用 re-export 层 | `manifest.py`、`imports.py` |
@@ -280,7 +280,7 @@ sequenceDiagram
 
 - **缓存装配先于业务导入**：缓存装饰器会在业务模块 import 时创建后端，
   因此 `configure_cache_dependencies()` 在 `startup/lifecycle/__init__.py` 的业务导入前执行。
-- **Uvicorn 入口分流**：生产单 worker 使用带协作停止语义的 `MoviePilotServer`；开发 reload
+- **Uvicorn 入口分流**：生产单 worker 使用带协作停止语义的 `MangaPilotServer`；开发 reload
   和安全模式多 worker 使用 `app.factory:create_app` import string/factory，由 supervisor
   创建应用实例。`app.factory:app` 继续保留给既有 ASGI supervisor 和测试使用。
 - **数据库准备唯一入口**：建表、迁移、迁移前备份和 Alembic head 校验统一由 lifespan
@@ -307,7 +307,7 @@ sequenceDiagram
   `HostRuntime`、工具管理器与 Scheduler 复用同一对象身份。`ApiDataPorts` 严格从同一 HostRuntime
   字段投影，仅保留旧导入 ABI，
   不参与正式请求链路。
-- **安全模式**：`MOVIEPILOT_SAFE_MODE` 会跳过插件、定时器、监控器、命令与工作流，用于故障自救。
+- **安全模式**：`MANGAPILOT_SAFE_MODE` 会跳过插件、定时器、监控器、命令与工作流，用于故障自救。
 - **Scheduler 同名职责包**：旧 `app/scheduler.py` 单体已退役；`catalog.py` 负责作业目录和计划投影，
   `execution.py`、`bridge.py`、`progress.py` 分别负责执行、跨循环句柄和进度终态，`registry.py`
   唯一持有 generation、active generation、reservation 与 handle，`reconcile.py` 和 `lifecycle.py`
@@ -388,7 +388,7 @@ flowchart TB
 - `run_module("method_name", **kwargs)` 与异步入口按契约分发：首个非空、列表/映射合并、
   管道传递或广播等规则由具体方法决定。开放给插件的能力默认优先查询同名插件实现。
 - 媒体库的浏览、搜索、已看和进度通过媒体服务器链调用模块。成员请求只在本次调用期间绑定身份，
-  后台同步使用单独的作用域。明确指定 MoviePilot Local 时，同步和异步分发都只调用
+  后台同步使用单独的作用域。明确指定 MangaPilot Local 时，同步和异步分发都只调用
   LocalMediaModule。成员视图和旧链接的来源解析只由宿主处理。模块停用、授权撤销或条目不存在时，
   不会继续查找同名服务。未指定来源的聚合搜索仍会查询其他已启用的媒体服务器。
 - `runtime/extensions/module/contracts.py` 为宿主已观察到的方法提供显式参数与返回合同；兼容期只诊断
@@ -666,7 +666,7 @@ flowchart TB
     RT --> Manager["app/agent/manager.py<br/>稳定 AgentManager 门面"]
     Manager --> Session["session.py / lifecycle.py<br/>会话队列与有界生命周期"]
     Manager --> Tasks["tasks.py<br/>后台、调度与心跳任务"]
-    Session --> ORC["orchestrator.py<br/>MoviePilotAgent 图与工具编排"]
+    Session --> ORC["orchestrator.py<br/>MangaPilotAgent 图与工具编排"]
     Tasks --> Session
     ORC --> Tools["app/agent/tools<br/>系统工具（经 application 门面）"]
     ORC --> LLM["app/agent/llm<br/>LLM 提供商管理"]
@@ -686,7 +686,7 @@ flowchart TB
   `llm/helper.py`、`llm/capability.py`、`llm/auth.py`、`llm/provider.py` 等 owner。
   旧 `app.agent.llm.LLMHelper` 由 Compat 精确叠加，`app.helper.llm` 直接映射到
   canonical `llm/helper.py`，三条插件路径保持同一类身份且不公开 Provider 内部 owner。
-- 官方插件使用的 `MoviePilotTool` 与 `moviepilot_tool_manager` 继续由
+- 官方插件使用的 `MangaPilotTool` 与 `mangapilot_tool_manager` 继续由
   `agent/tools/base.py`、`agent/tools/manager.py` 原位拥有，现有 `_load_tools()` 调用保持兼容。
 - Agent 工具不直接 import API / 调度器 / 命令：插件动态路由与文件夹操作使用
   `application/plugin/routes.py`、`application/plugin/folders.py`，调度和命令分别使用
@@ -700,7 +700,7 @@ Agent 内部状态按责任分开保存：
 | 能力 | 所有者与边界 |
 |---|---|
 | 计划、工具发现与执行纠偏 | `middleware/plan.py`、`selection.py`、`guardrails.py`；计划和历史只提供上下文，实际调用仍须经过权限与执行合同 |
-| 业务工具 | `policy/api.py` 固定 `moviepilot_api` 的 operation 注册表，工具经 Application 门面访问业务；外部 MCP 工具目录按请求投影 Schema |
+| 业务工具 | `policy/api.py` 固定 `mangapilot_api` 的 operation 注册表，工具经 Application 门面访问业务；外部 MCP 工具目录按请求投影 Schema |
 | 写入回执 | `middleware/invocation.py` 经 `application/invocation.py` Port 认领与结算，`db/adapters/invocation.py` 提供持久化；回执未知不等于成功，也不能盲目重试 |
 | 历史回忆 | `application/messaging/recall.py` 定义 DTO/Port 和维护服务，`agent/history/` 持有按用户隔离的独立 SQLite/FTS5 消息库；不共享主库 Session，旧快照仅由 `db/adapters/recall.py` 只读导出 |
 | 个人技能与学习 | `agent/learning/`、`middleware/learning.py` 管理按用户隔离的技能、稳定记忆与复盘；后台快照不能授予新执行权限 |

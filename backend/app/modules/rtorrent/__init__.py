@@ -99,7 +99,7 @@ class RtorrentModule(_DownloaderModuleBase[Rtorrent]):
         ``_accept_existing_task``；只有目标确认受理才返回 hash。
 
         :param content: 本地种子路径、磁力链接或种子文件字节内容；普通 URL 不会由本方法下载
-        :param download_dir: MoviePilot 侧的下载目录，会映射为下载器路径
+        :param download_dir: MangaPilot 侧的下载目录，会映射为下载器路径
         :param cookie: 传给下载器的站点 Cookie，rTorrent 客户端当前忽略此参数
         :param episodes: 目标集数集合；非空时新任务以暂停状态添加并执行文件选择，已有任务只追加
             这些集的文件；为空时新任务整包下载，已有任务确保全部文件已选中
@@ -629,7 +629,7 @@ class RtorrentModule(_DownloaderModuleBase[Rtorrent]):
                 TorrentQueryStatus.COMPLETED,
                 TorrentQueryStatus.PAUSED,
         ):
-            # 获取完整任务列表，由 MoviePilot 统一归一实际下载器状态。
+            # 获取完整任务列表，由 MangaPilot 统一归一实际下载器状态。
             for name, server in servers.items():
                 torrents, _ = server.get_torrents(tags=query_tags) or []
                 try:

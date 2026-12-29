@@ -31,7 +31,7 @@ _PROMOTION_FACTORS: Dict[str, Tuple[float, float]] = {
     "p30": (0.3, 1.0),
 }
 
-# Newznab 标准分类号到 MoviePilot 媒体类型的映射。站点按标准号登记分类，
+# Newznab 标准分类号到 MangaPilot 媒体类型的映射。站点按标准号登记分类，
 # 因此同一套映射对所有 FluxTorrent 站点都成立；软件与游戏没有对应媒体类型，
 # 有声书与电子书归入系列。
 _NEWZNAB_MEDIA_TYPES: Dict[int, MediaType] = {
@@ -56,7 +56,7 @@ _NEWZNAB_MEDIA_TYPES: Dict[int, MediaType] = {
     7030: MediaType.COLLECTION,
 }
 
-# 站点分类名到 MoviePilot 媒体类型的兜底映射，标准号缺失时使用。
+# 站点分类名到 MangaPilot 媒体类型的兜底映射，标准号缺失时使用。
 _CATEGORY_NAME_MEDIA_TYPES: Dict[str, MediaType] = {
     "电影": MediaType.MOVIE,
     "电视剧": MediaType.TV,
@@ -198,7 +198,7 @@ class FluxTorrentSpider:
         """
         为 API 请求和种子下载选择站点自定义、通用配置或默认浏览器 User-Agent。
 
-        好学网关会拒绝默认 MoviePilot 标识，返回 Nginx 503。站点未单独配置或使用资源回填的
+        好学网关会拒绝默认 MangaPilot 标识，返回 Nginx 503。站点未单独配置或使用资源回填的
         宿主默认标识时，优先采用通用站点配置，未配置通用值时回退浏览器标识。
 
         :param ua: 站点配置或资源合并后的 User-Agent
@@ -276,12 +276,12 @@ class FluxTorrentSpider:
         """
         构造兼容层搜索参数。
 
-        兼容层的分类筛选只接受单个站内分类 ID，而 MoviePilot 的媒体类型与分类
+        兼容层的分类筛选只接受单个站内分类 ID，而 MangaPilot 的媒体类型与分类
         筛选都是站点自定义口径，因此这里只按关键字与分页检索，分类交由结果的
         分类字段表达，避免用错口径的分类 ID 把结果筛空。
 
         :param keyword: 搜索关键字
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :return: 兼容层查询参数
         """
         params: Dict[str, Any] = {
@@ -347,14 +347,14 @@ class FluxTorrentSpider:
     @staticmethod
     def _media_type(item: Dict[str, Any]) -> str:
         """
-        将兼容层种子分类映射为 MoviePilot 媒体类型。
+        将兼容层种子分类映射为 MangaPilot 媒体类型。
 
         标准号与通用分类名都不认识时回落到站内分类名：教育类（小学/初中/高中/
         大学/教育影音）没有对应的 Newznab 媒体号，一律写「未知」既丢掉了站内
         已有的分类信息，也分不出图书、课程与影音资源。
 
         :param item: 兼容层返回的种子记录
-        :return: MoviePilot 媒体类型或站内分类名，两者都缺失时为未知类型
+        :return: MangaPilot 媒体类型或站内分类名，两者都缺失时为未知类型
         """
         newznab_id = item.get("category_newznab")
         media_type = None
@@ -391,10 +391,10 @@ class FluxTorrentSpider:
 
     def _parse_result(self, items: List[Any]) -> List[Dict[str, Any]]:
         """
-        将兼容层种子数据转换为 MoviePilot 标准字段。
+        将兼容层种子数据转换为 MangaPilot 标准字段。
 
         :param items: 兼容层 data.items 数组
-        :return: MoviePilot 标准种子字典列表
+        :return: MangaPilot 标准种子字典列表
         """
         torrents: List[Dict[str, Any]] = []
         for item in items or []:
@@ -446,7 +446,7 @@ class FluxTorrentSpider:
         同步搜索 FluxTorrent 站点种子。
 
         :param keyword: 搜索关键字
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :return: 是否失败及标准种子列表
         """
         if not self._api_token:
@@ -473,7 +473,7 @@ class FluxTorrentSpider:
         异步搜索 FluxTorrent 站点种子。
 
         :param keyword: 搜索关键字
-        :param page: MoviePilot 从 0 开始的页码
+        :param page: MangaPilot 从 0 开始的页码
         :return: 是否失败及标准种子列表
         """
         if not self._api_token:

@@ -414,7 +414,7 @@ class PiggoSpider:
         :param keyword: 标题关键词、完整 IMDb ID 或官方作品链接，空白时不添加搜索字段
         :param mtype: 可按目录解释的媒体类型，未知类型不缩窄查询
         :param cat: 显式分类 ID，可用逗号分隔
-        :param page: MoviePilot 从零开始的页码
+        :param page: MangaPilot 从零开始的页码
         :param catalog: 当前账号可见目录
         :return: 使用正式字段的 POST JSON 参数
         :raises ValueError: 显式分类 ID 格式无效
@@ -589,7 +589,7 @@ class PiggoSpider:
         :param keyword: 标题关键词、完整 IMDb ID 或官方作品链接；为空时浏览最新种子
         :param mtype: 用当前目录限定的媒体类型
         :param cat: 显式分类 ID，可用逗号分隔
-        :param page: 从零开始的 MoviePilot 页码
+        :param page: 从零开始的 MangaPilot 页码
         :return: 是否失败及当前页标准种子列表
         :raises RateLimitExceededException: 限流交给索引模块分类和订阅调度，保留原始原因
         """
@@ -621,7 +621,7 @@ class PiggoSpider:
         :param keyword: 标题关键词、完整 IMDb ID 或官方作品链接；为空时浏览最新种子
         :param mtype: 用当前目录限定的媒体类型
         :param cat: 显式分类 ID，可用逗号分隔
-        :param page: 从零开始的 MoviePilot 页码
+        :param page: 从零开始的 MangaPilot 页码
         :return: 是否失败及当前页标准种子列表
         :raises RateLimitExceededException: 限流交给索引模块分类和订阅调度，保留原始原因
         """

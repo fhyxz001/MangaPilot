@@ -1,4 +1,4 @@
-name: MoviePilot Builder v3
+name: MangaPilot Builder v3
 on:
   workflow_dispatch:
   push:
@@ -75,32 +75,32 @@ jobs:
           # CVE-2026-137940 仅影响 ImageMath 整数除模，项目未使用该接口且上游尚无修复版本，见 docs/development-setup.md。
           audit_ignore=(--ignore-vuln CVE-2026-137940)
           uv export --quiet --locked --no-default-groups --group runtime-standard \
-            --no-emit-project --output-file /tmp/moviepilot-audit-standard.txt
+            --no-emit-project --output-file /tmp/mangapilot-audit-standard.txt
           uvx --from pip-audit pip-audit \
             "${audit_ignore[@]}" \
             --require-hashes --disable-pip --strict --progress-spinner off \
-            --requirement /tmp/moviepilot-audit-standard.txt
+            --requirement /tmp/mangapilot-audit-standard.txt
           # PyPI 服务校验哈希但公告覆盖不全（曾漏报 Mako PYSEC-2026-4243），再用 OSV 补查一遍。
           uvx --from pip-audit pip-audit \
             "${audit_ignore[@]}" \
             --vulnerability-service osv --require-hashes --disable-pip --strict --progress-spinner off \
-            --requirement /tmp/moviepilot-audit-standard.txt
+            --requirement /tmp/mangapilot-audit-standard.txt
 
           uv export --quiet --locked --no-default-groups --group runtime-free-threaded \
             --no-emit-project --no-hashes \
-            --output-file /tmp/moviepilot-audit-free-threaded.txt
+            --output-file /tmp/mangapilot-audit-free-threaded.txt
           python3 scripts/normalize_audit_requirements.py \
             --lock uv.lock \
-            --input /tmp/moviepilot-audit-free-threaded.txt \
-            --output /tmp/moviepilot-audit-free-threaded-normalized.txt
+            --input /tmp/mangapilot-audit-free-threaded.txt \
+            --output /tmp/mangapilot-audit-free-threaded-normalized.txt
           uvx --from pip-audit pip-audit \
             "${audit_ignore[@]}" \
             --no-deps --disable-pip --strict --progress-spinner off \
-            --requirement /tmp/moviepilot-audit-free-threaded-normalized.txt
+            --requirement /tmp/mangapilot-audit-free-threaded-normalized.txt
           uvx --from pip-audit pip-audit \
             "${audit_ignore[@]}" \
             --vulnerability-service osv --no-deps --disable-pip --strict --progress-spinner off \
-            --requirement /tmp/moviepilot-audit-free-threaded-normalized.txt
+            --requirement /tmp/mangapilot-audit-free-threaded-normalized.txt
 
       - name: Release version
         id: release_version
@@ -143,7 +143,7 @@ jobs:
         with:
           repository: jxxghp/MoviePilot-Wiki
           ref: main
-          path: .build/moviepilot-wiki
+          path: .build/mangapilot-wiki
           sparse-checkout: plugin.md
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -152,9 +152,9 @@ jobs:
         id: plugin_market
         run: |
           python3 -m scripts.generate_plugin_market_default \
-            --wiki-file .build/moviepilot-wiki/plugin.md \
+            --wiki-file .build/mangapilot-wiki/plugin.md \
             --config-file app/runtime/config.py
-          wiki_commit=$(git -C .build/moviepilot-wiki rev-parse HEAD)
+          wiki_commit=$(git -C .build/mangapilot-wiki rev-parse HEAD)
           echo "wiki_commit=$wiki_commit" >> "$GITHUB_OUTPUT"
 
       - name: Download models.dev catalog
@@ -211,8 +211,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ${{ secrets.DOCKER_USERNAME }}/moviepilot
-            ${{ secrets.DOCKER_USERNAME }}/moviepilot-v3
+            ${{ secrets.DOCKER_USERNAME }}/mangapilot
+            ${{ secrets.DOCKER_USERNAME }}/mangapilot-v3
             ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ env.app_version }}
@@ -223,7 +223,7 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ${{ secrets.DOCKER_USERNAME }}/moviepilot-v3t
+            ${{ secrets.DOCKER_USERNAME }}/mangapilot-v3t
             ghcr.io/${{ github.repository }}-v3t
           tags: |
             type=raw,value=${{ env.app_version }}
@@ -261,29 +261,29 @@ jobs:
           outputs: |
             type=image,"name=${{ join(fromJSON(steps.meta.outputs.json).tags, ',') }}",compression=gzip,compression-level=9,force-compression=true
           build-args: |
-            MOVIEPILOT_FRONTEND_VERSION=${{ steps.release_version.outputs.frontend_version }}
-            MOVIEPILOT_FRONTEND_SHA256=${{ steps.payloads.outputs.frontend_sha256 }}
-            MOVIEPILOT_PLUGINS_REF=${{ steps.payloads.outputs.plugins_revision }}
-            MOVIEPILOT_RESOURCES_REF=${{ steps.payloads.outputs.resources_revision }}
-            MOVIEPILOT_PYTHON_VARIANT=standard
-            MOVIEPILOT_SYSTEM_REFRESH_ID=${{ steps.system_refresh.outputs.key }}
+            MANGAPILOT_FRONTEND_VERSION=${{ steps.release_version.outputs.frontend_version }}
+            MANGAPILOT_FRONTEND_SHA256=${{ steps.payloads.outputs.frontend_sha256 }}
+            MANGAPILOT_PLUGINS_REF=${{ steps.payloads.outputs.plugins_revision }}
+            MANGAPILOT_RESOURCES_REF=${{ steps.payloads.outputs.resources_revision }}
+            MANGAPILOT_PYTHON_VARIANT=standard
+            MANGAPILOT_SYSTEM_REFRESH_ID=${{ steps.system_refresh.outputs.key }}
           labels: |
             ${{ steps.meta.outputs.labels }}
-            org.moviepilot.system-baseline=${{ steps.system_refresh.outputs.baseline }}
+            org.mangapilot.system-baseline=${{ steps.system_refresh.outputs.baseline }}
             org.opencontainers.image.revision=${{ steps.release_snapshot.outputs.release_commit }}
-            org.moviepilot.source-revision=${{ env.SOURCE_COMMIT }}
-            org.moviepilot.release-snapshot-revision=${{ steps.release_snapshot.outputs.release_commit }}
-            org.moviepilot.frontend-version=${{ steps.release_version.outputs.frontend_version }}
-            org.moviepilot.frontend-digest=${{ steps.payloads.outputs.frontend_digest }}
-            org.moviepilot.plugins-revision=${{ steps.payloads.outputs.plugins_revision }}
-            org.moviepilot.resources-revision=${{ steps.payloads.outputs.resources_revision }}
-            org.moviepilot.plugin-market-wiki-revision=${{ steps.plugin_market.outputs.wiki_commit }}
-            org.moviepilot.models-catalog-digest=${{ steps.models_catalog.outputs.digest }}
+            org.mangapilot.source-revision=${{ env.SOURCE_COMMIT }}
+            org.mangapilot.release-snapshot-revision=${{ steps.release_snapshot.outputs.release_commit }}
+            org.mangapilot.frontend-version=${{ steps.release_version.outputs.frontend_version }}
+            org.mangapilot.frontend-digest=${{ steps.payloads.outputs.frontend_digest }}
+            org.mangapilot.plugins-revision=${{ steps.payloads.outputs.plugins_revision }}
+            org.mangapilot.resources-revision=${{ steps.payloads.outputs.resources_revision }}
+            org.mangapilot.plugin-market-wiki-revision=${{ steps.plugin_market.outputs.wiki_commit }}
+            org.mangapilot.models-catalog-digest=${{ steps.models_catalog.outputs.digest }}
           cache-from: |
-            type=gha,scope=moviepilot-v3-standard-docker,version=2
-            type=gha,scope=moviepilot-v3-standard-docker-amd64,version=2
-            type=gha,scope=moviepilot-v3-standard-docker-arm64,version=2
-          cache-to: type=gha,scope=moviepilot-v3-standard-docker,mode=max,version=2
+            type=gha,scope=mangapilot-v3-standard-docker,version=2
+            type=gha,scope=mangapilot-v3-standard-docker-amd64,version=2
+            type=gha,scope=mangapilot-v3-standard-docker-arm64,version=2
+          cache-to: type=gha,scope=mangapilot-v3-standard-docker,mode=max,version=2
 
       - name: Publish free-threaded multi-architecture image
         uses: docker/build-push-action@v7
@@ -298,29 +298,29 @@ jobs:
           outputs: |
             type=image,"name=${{ join(fromJSON(steps.meta_ft.outputs.json).tags, ',') }}",compression=gzip,compression-level=9,force-compression=true
           build-args: |
-            MOVIEPILOT_FRONTEND_VERSION=${{ steps.release_version.outputs.frontend_version }}
-            MOVIEPILOT_FRONTEND_SHA256=${{ steps.payloads.outputs.frontend_sha256 }}
-            MOVIEPILOT_PLUGINS_REF=${{ steps.payloads.outputs.plugins_revision }}
-            MOVIEPILOT_RESOURCES_REF=${{ steps.payloads.outputs.resources_revision }}
-            MOVIEPILOT_PYTHON_VARIANT=free-threaded
-            MOVIEPILOT_SYSTEM_REFRESH_ID=${{ steps.system_refresh.outputs.key }}
+            MANGAPILOT_FRONTEND_VERSION=${{ steps.release_version.outputs.frontend_version }}
+            MANGAPILOT_FRONTEND_SHA256=${{ steps.payloads.outputs.frontend_sha256 }}
+            MANGAPILOT_PLUGINS_REF=${{ steps.payloads.outputs.plugins_revision }}
+            MANGAPILOT_RESOURCES_REF=${{ steps.payloads.outputs.resources_revision }}
+            MANGAPILOT_PYTHON_VARIANT=free-threaded
+            MANGAPILOT_SYSTEM_REFRESH_ID=${{ steps.system_refresh.outputs.key }}
           labels: |
             ${{ steps.meta_ft.outputs.labels }}
-            org.moviepilot.system-baseline=${{ steps.system_refresh.outputs.baseline }}
+            org.mangapilot.system-baseline=${{ steps.system_refresh.outputs.baseline }}
             org.opencontainers.image.revision=${{ steps.release_snapshot.outputs.release_commit }}
-            org.moviepilot.source-revision=${{ env.SOURCE_COMMIT }}
-            org.moviepilot.release-snapshot-revision=${{ steps.release_snapshot.outputs.release_commit }}
-            org.moviepilot.frontend-version=${{ steps.release_version.outputs.frontend_version }}
-            org.moviepilot.frontend-digest=${{ steps.payloads.outputs.frontend_digest }}
-            org.moviepilot.plugins-revision=${{ steps.payloads.outputs.plugins_revision }}
-            org.moviepilot.resources-revision=${{ steps.payloads.outputs.resources_revision }}
-            org.moviepilot.plugin-market-wiki-revision=${{ steps.plugin_market.outputs.wiki_commit }}
-            org.moviepilot.models-catalog-digest=${{ steps.models_catalog.outputs.digest }}
+            org.mangapilot.source-revision=${{ env.SOURCE_COMMIT }}
+            org.mangapilot.release-snapshot-revision=${{ steps.release_snapshot.outputs.release_commit }}
+            org.mangapilot.frontend-version=${{ steps.release_version.outputs.frontend_version }}
+            org.mangapilot.frontend-digest=${{ steps.payloads.outputs.frontend_digest }}
+            org.mangapilot.plugins-revision=${{ steps.payloads.outputs.plugins_revision }}
+            org.mangapilot.resources-revision=${{ steps.payloads.outputs.resources_revision }}
+            org.mangapilot.plugin-market-wiki-revision=${{ steps.plugin_market.outputs.wiki_commit }}
+            org.mangapilot.models-catalog-digest=${{ steps.models_catalog.outputs.digest }}
           cache-from: |
-            type=gha,scope=moviepilot-v3t-docker,version=2
-            type=gha,scope=moviepilot-v3t-docker-amd64,version=2
-            type=gha,scope=moviepilot-v3t-docker-arm64,version=2
-          cache-to: type=gha,scope=moviepilot-v3t-docker,mode=max,version=2
+            type=gha,scope=mangapilot-v3t-docker,version=2
+            type=gha,scope=mangapilot-v3t-docker-amd64,version=2
+            type=gha,scope=mangapilot-v3t-docker-arm64,version=2
+          cache-to: type=gha,scope=mangapilot-v3t-docker,mode=max,version=2
 
       - name: Get existing release body
         id: get_release_body

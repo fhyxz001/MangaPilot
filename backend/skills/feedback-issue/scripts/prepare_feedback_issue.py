@@ -195,7 +195,7 @@ def parse_args() -> argparse.Namespace:
     """
     解析命令行参数。
     """
-    parser = argparse.ArgumentParser(description="生成 MoviePilot 反馈 Issue 预览")
+    parser = argparse.ArgumentParser(description="生成 MangaPilot 反馈 Issue 预览")
     parser.add_argument("--draft-file", required=True, help="包含 Issue 草稿字段的 JSON 文件")
     return parser.parse_args()
 

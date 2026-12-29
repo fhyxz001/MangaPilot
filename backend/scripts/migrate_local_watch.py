@@ -1,7 +1,7 @@
 """
 离线迁移一名成员授权导出的 Emby 观看记录。
 
-只操作显式指定的 MoviePilot SQLite 或 PostgreSQL 实例。预览不写数据库，应用和撤回均检查成员、目录及记录快照。
+只操作显式指定的 MangaPilot SQLite 或 PostgreSQL 实例。预览不写数据库，应用和撤回均检查成员、目录及记录快照。
 """
 
 import argparse
@@ -31,7 +31,7 @@ from app.schemas.mediaserver import MediaServerItemDetail
 from app.schemas.token import TokenPayload
 
 _PREFIX = "LibraryWatch."
-_FORMAT = "moviepilot-local-watch/v1"
+_FORMAT = "mangapilot-local-watch/v1"
 _MAX_BYTES = 64 * 1024 * 1024
 
 
@@ -218,7 +218,7 @@ def _source(raw: bytes, source_user: str) -> list[dict]:
 
 def _change(row: dict, catalog: Catalog, batch: str) -> dict:
     """
-    将一项观看记录转换为 MoviePilot 的毫秒进度，已看优先于残余断点。
+    将一项观看记录转换为 MangaPilot 的毫秒进度，已看优先于残余断点。
 
     :param row: 一项 Emby 条目
     :param catalog: 授权范围内的本地条目
@@ -280,7 +280,7 @@ def _member(db: Connection, name: str, lock: bool = False) -> tuple[TokenPayload
     """
     核对本地成员，写入事务内锁定账号。保留原 SQLite 计划摘要的计算方式。
 
-    :param db: 明确指定的 MoviePilot 实例
+    :param db: 明确指定的 MangaPilot 实例
     :param name: 接收记录的本地成员
     :param lock: 是否在写入事务中锁定成员
     :return: 授权上下文及不可复用的身份摘要
@@ -468,7 +468,7 @@ def _arguments(argv: Optional[list[str]]) -> argparse.Namespace:
     :param argv: 命令参数
     :return: 已解析的选项
     """
-    parser = argparse.ArgumentParser(description="离线迁移单个成员的 Emby 观看记录，操作前请停止 MoviePilot")
+    parser = argparse.ArgumentParser(description="离线迁移单个成员的 Emby 观看记录，操作前请停止 MangaPilot")
     commands = parser.add_subparsers(dest="action", required=True)
     for action in ("preview", "apply", "rollback"):
         command = commands.add_parser(action)

@@ -31,16 +31,16 @@ from app.runtime.state import SystemHelper
 from app.runtime.version import get_app_version, get_frontend_version
 from app.startup.composition.database import build_database_governance, compact_database
 
-BACKEND_RUNTIME_FILE = get_runtime_setting("TEMP_PATH") / "moviepilot.runtime.json"
-BACKEND_STDIO_LOG_FILE = get_runtime_setting("LOG_PATH") / "moviepilot.stdout.log"
-BACKEND_APP_LOG_FILE = get_runtime_setting("LOG_PATH") / "moviepilot.log"
-FRONTEND_RUNTIME_FILE = get_runtime_setting("TEMP_PATH") / "moviepilot.frontend.runtime.json"
-FRONTEND_STDIO_LOG_FILE = get_runtime_setting("LOG_PATH") / "moviepilot.frontend.stdout.log"
+BACKEND_RUNTIME_FILE = get_runtime_setting("TEMP_PATH") / "mangapilot.runtime.json"
+BACKEND_STDIO_LOG_FILE = get_runtime_setting("LOG_PATH") / "mangapilot.stdout.log"
+BACKEND_APP_LOG_FILE = get_runtime_setting("LOG_PATH") / "mangapilot.log"
+FRONTEND_RUNTIME_FILE = get_runtime_setting("TEMP_PATH") / "mangapilot.frontend.runtime.json"
+FRONTEND_STDIO_LOG_FILE = get_runtime_setting("LOG_PATH") / "mangapilot.frontend.stdout.log"
 FRONTEND_DIR = get_runtime_setting("ROOT_PATH") / "public"
 FRONTEND_SERVICE_FILE = FRONTEND_DIR / "service.js"
 FRONTEND_VERSION_FILE = FRONTEND_DIR / "version.txt"
 HEALTH_PATH = "/api/v1/system/global"
-HEALTH_TOKEN = "moviepilot"
+HEALTH_TOKEN = "mangapilot"
 FRONTEND_HEALTH_PATH = "/version.txt"
 LOCAL_HOSTS = {"0.0.0.0", "::", "::1", "", "localhost"}
 MANAGED_ACTIVE_STATES = {"running", "starting"}
@@ -54,7 +54,7 @@ MASKED_FIELDS = {
 }
 MASKED_SUFFIXES = ("_TOKEN", "_PASSWORD", "_SECRET", "_API_KEY", "_PRIVATE_KEY")
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
-PREPARED_UPDATE_ROOT = get_runtime_setting("TEMP_PATH") / "moviepilot-update"
+PREPARED_UPDATE_ROOT = get_runtime_setting("TEMP_PATH") / "mangapilot-update"
 PREPARED_UPDATE_MANIFEST = PREPARED_UPDATE_ROOT / "install.json"
 PREPARED_DOWNLOAD_MANIFEST = PREPARED_UPDATE_ROOT / "prepared.json"
 PREPARED_UPDATE_STATE = PREPARED_UPDATE_ROOT / "state.json"
@@ -496,7 +496,7 @@ def _apply_prepared_release_update() -> bool:
                 "--config-dir",
                 config_dir,
             ]
-            click.echo(f"安装已下载并校验的 MoviePilot {version} 更新包")
+            click.echo(f"安装已下载并校验的 MangaPilot {version} 更新包")
             result = subprocess.run(
                 update_command,
                 cwd=str(_repo_root()),
@@ -942,12 +942,12 @@ def _parse_key_value_pairs(items: Iterable[str]) -> Dict[str, Any]:
 
 def _unwrap_api_data(result: Any) -> Any:
     """
-    从结构化 MoviePilot API 响应中提取 data。
+    从结构化 MangaPilot API 响应中提取 data。
     """
     if not isinstance(result, dict) or "success" not in result:
         return result
     if not result.get("success"):
-        raise click.ClickException(result.get("message") or "MoviePilot API 调用失败")
+        raise click.ClickException(result.get("message") or "MangaPilot API 调用失败")
     return result.get("data")
 
 
@@ -1004,13 +1004,13 @@ def _spawn_backend_process(*, safe: bool = False) -> subprocess.Popen[bytes]:
     backend_env = {
         **os.environ,
         "PYTHONUNBUFFERED": "1",
-        "MOVIEPILOT_DISABLE_CONSOLE_LOG": "1",
-        "MOVIEPILOT_STDIO_LOG_FILE": str(BACKEND_STDIO_LOG_FILE),
-        "MOVIEPILOT_STDIO_LOG_MAX_BYTES": str(max(int(get_runtime_setting("LOG_MAX_FILE_SIZE") or 0), 1) * 1024 * 1024),
-        "MOVIEPILOT_STDIO_LOG_BACKUP_COUNT": str(max(int(get_runtime_setting("LOG_BACKUP_COUNT") or 0), 0)),
+        "MANGAPILOT_DISABLE_CONSOLE_LOG": "1",
+        "MANGAPILOT_STDIO_LOG_FILE": str(BACKEND_STDIO_LOG_FILE),
+        "MANGAPILOT_STDIO_LOG_MAX_BYTES": str(max(int(get_runtime_setting("LOG_MAX_FILE_SIZE") or 0), 1) * 1024 * 1024),
+        "MANGAPILOT_STDIO_LOG_BACKUP_COUNT": str(max(int(get_runtime_setting("LOG_BACKUP_COUNT") or 0), 0)),
     }
     if safe:
-        backend_env["MOVIEPILOT_SAFE_MODE"] = "true"
+        backend_env["MANGAPILOT_SAFE_MODE"] = "true"
 
     return _spawn_process(
         [sys.executable, "-m", "app.main"],
@@ -1036,7 +1036,7 @@ def _frontend_node_binary() -> Path:
     if system_node:
         return Path(system_node)
 
-    raise click.ClickException("未找到可用的 Node 运行时，请先执行 `moviepilot install frontend` 或 `moviepilot setup`")
+    raise click.ClickException("未找到可用的 Node 运行时，请先执行 `mangapilot install frontend` 或 `mangapilot setup`")
 
 
 def _ensure_frontend_runtime() -> None:
@@ -1044,9 +1044,9 @@ def _ensure_frontend_runtime() -> None:
     检查前端服务所需的运行文件。
     """
     if not FRONTEND_SERVICE_FILE.exists():
-        raise click.ClickException("未找到前端发布包，请先执行 `moviepilot install frontend` 或 `moviepilot setup`")
+        raise click.ClickException("未找到前端发布包，请先执行 `mangapilot install frontend` 或 `mangapilot setup`")
     if not (FRONTEND_DIR / "node_modules" / "express").exists():
-        raise click.ClickException("前端运行依赖未安装，请重新执行 `moviepilot install frontend` 或 `moviepilot setup`")
+        raise click.ClickException("前端运行依赖未安装，请重新执行 `mangapilot install frontend` 或 `mangapilot setup`")
 
 
 def _spawn_frontend_process(backend_port: int) -> subprocess.Popen[bytes]:
@@ -1086,7 +1086,7 @@ def _wait_until_backend_ready(runtime: Dict[str, Any], timeout: int) -> Dict[str
         time.sleep(1)
 
     raise click.ClickException(
-        f"后端进程已启动，但在 {timeout} 秒内未通过健康检查，请执行 `moviepilot logs --stdio` 查看启动日志"
+        f"后端进程已启动，但在 {timeout} 秒内未通过健康检查，请执行 `mangapilot logs --stdio` 查看启动日志"
     )
 
 
@@ -1109,7 +1109,7 @@ def _wait_until_frontend_ready(runtime: Dict[str, Any], timeout: int) -> Dict[st
         time.sleep(1)
 
     raise click.ClickException(
-        f"前端进程已启动，但在 {timeout} 秒内未通过健康检查，请执行 `moviepilot logs --frontend` 查看前端日志"
+        f"前端进程已启动，但在 {timeout} 秒内未通过健康检查，请执行 `mangapilot logs --frontend` 查看前端日志"
     )
 
 
@@ -1122,7 +1122,7 @@ def _start_backend_service(timeout: int, safe: bool = False) -> Dict[str, Any]:
         return {"status": state, "runtime": runtime, "process": process, "health": health_payload, "started": False}
     if state == "running-unmanaged":
         raise click.ClickException(
-            "检测到本地端口上已有 MoviePilot 后端正在运行，但不是由当前 CLI 管理，请先手动停止它"
+            "检测到本地端口上已有 MangaPilot 后端正在运行，但不是由当前 CLI 管理，请先手动停止它"
         )
 
     _ensure_local_api_token()
@@ -1154,7 +1154,7 @@ def _start_frontend_service(timeout: int, backend_port: int) -> Dict[str, Any]:
         return {"status": state, "runtime": runtime, "process": process, "health": health_payload, "started": False}
     if state == "running-unmanaged":
         raise click.ClickException(
-            "检测到本地端口上已有 MoviePilot 前端正在运行，但不是由当前 CLI 管理，请先手动停止它"
+            "检测到本地端口上已有 MangaPilot 前端正在运行，但不是由当前 CLI 管理，请先手动停止它"
         )
 
     _clear_json_file(FRONTEND_RUNTIME_FILE)
@@ -1192,7 +1192,7 @@ def _terminate_process(runtime_file: Path, timeout: int, force: bool, component_
     except psutil.TimeoutExpired:
         if not force:
             raise click.ClickException(
-                f"{component_name} 在 {timeout} 秒内没有退出，可重新执行 `moviepilot stop --force` 强制终止"
+                f"{component_name} 在 {timeout} 秒内没有退出，可重新执行 `mangapilot stop --force` 强制终止"
             )
         process.kill()
         process.wait(timeout=10)
@@ -1243,7 +1243,7 @@ def _installed_frontend_version() -> Optional[str]:
 @click.group(context_settings=CONTEXT_SETTINGS)
 def cli() -> None:
     """
-    MoviePilot 本地 CLI
+    MangaPilot 本地 CLI
     """
 
 
@@ -1320,11 +1320,11 @@ def database_verify(name: str) -> None:
 @click.option(
     "--confirm",
     is_flag=True,
-    help="确认 MoviePilot 已停止，并允许覆盖当前数据库",
+    help="确认 MangaPilot 已停止，并允许覆盖当前数据库",
 )
 def database_restore(name: str, confirm: bool) -> None:
     """
-    在 MoviePilot 停止运行时还原一个数据库备份
+    在 MangaPilot 停止运行时还原一个数据库备份
     """
     if not confirm:
         raise click.ClickException("离线还原必须使用 --confirm 明确确认")
@@ -1336,15 +1336,15 @@ def database_restore(name: str, confirm: bool) -> None:
 
 
 @database.command("compact", context_settings=CONTEXT_SETTINGS)
-@click.option("--confirm", is_flag=True, help="确认 MoviePilot 已停止，允许独占压缩 SQLite")
+@click.option("--confirm", is_flag=True, help="确认 MangaPilot 已停止，允许独占压缩 SQLite")
 def database_compact(confirm: bool) -> None:
     """
-    在 MoviePilot 停止后压缩 SQLite 主库，回收磁盘空间
+    在 MangaPilot 停止后压缩 SQLite 主库，回收磁盘空间
     """
     if not confirm:
         raise click.ClickException("离线压缩必须使用 --confirm 明确确认")
     if _get_process(_backend_runtime()) is not None:
-        raise click.ClickException("MoviePilot 正在运行，请停止后重试")
+        raise click.ClickException("MangaPilot 正在运行，请停止后重试")
     try:
         before, after = compact_database()
     except Exception as error:
@@ -1357,7 +1357,7 @@ def database_compact(confirm: bool) -> None:
 @click.option("--safe", is_flag=True, help="安全模式启动，仅保留核心 API，跳过插件和后台任务")
 def start(timeout: int, safe: bool) -> None:
     """
-    后台启动本地 MoviePilot 前后端服务
+    后台启动本地 MangaPilot 前后端服务
     """
     _ensure_frontend_not_running_alone(timeout=min(timeout, 15))
     backend_result = _start_backend_service(timeout=timeout, safe=safe)
@@ -1385,9 +1385,9 @@ def start(timeout: int, safe: bool) -> None:
     )
 
     click.echo(
-        "MoviePilot 已启动"
+        "MangaPilot 已启动"
         if backend_result.get("started") or frontend_result.get("started")
-        else "MoviePilot 已在运行"
+        else "MangaPilot 已在运行"
     )
     click.echo(f"Backend PID: {backend_result['process'].pid}")
     click.echo(f"Backend URL: {_backend_base_url(backend_runtime)}")
@@ -1404,13 +1404,13 @@ def start(timeout: int, safe: bool) -> None:
 @click.option("--force", is_flag=True, help="超时后强制结束进程")
 def stop(timeout: int, force: bool) -> None:
     """
-    停止本地 MoviePilot 前后端服务
+    停止本地 MangaPilot 前后端服务
     """
     frontend_result = _stop_frontend_service(timeout=timeout, force=force)
     backend_result = _stop_backend_service(timeout=timeout, force=force)
 
     if not frontend_result.get("stopped") and not backend_result.get("stopped"):
-        click.echo("MoviePilot 当前未运行")
+        click.echo("MangaPilot 当前未运行")
         return
     if frontend_result.get("stopped"):
         click.echo(f"前端已停止 (PID: {frontend_result['pid']})")
@@ -1425,7 +1425,7 @@ def stop(timeout: int, force: bool) -> None:
 @click.option("--apply-update", is_flag=True, hidden=True)
 def restart(start_timeout: int, stop_timeout: int, force: bool, apply_update: bool = False) -> None:
     """
-    重启本地 MoviePilot 前后端服务
+    重启本地 MangaPilot 前后端服务
     """
     _stop_frontend_service(timeout=stop_timeout, force=force)
     _stop_backend_service(timeout=stop_timeout, force=force)
@@ -1435,7 +1435,7 @@ def restart(start_timeout: int, stop_timeout: int, force: bool, apply_update: bo
     frontend_result = _start_frontend_service(
         timeout=start_timeout, backend_port=int(backend_result["runtime"]["port"])
     )
-    click.echo("MoviePilot 已重启")
+    click.echo("MangaPilot 已重启")
     click.echo(f"Backend URL: {_backend_base_url(backend_result['runtime'])}")
     click.echo(f"Frontend URL: {_frontend_base_url(frontend_result['runtime'])}")
 
@@ -1459,7 +1459,7 @@ def apply_prepared_update() -> None:
 @cli.command(context_settings=CONTEXT_SETTINGS)
 def status() -> None:
     """
-    查看本地 MoviePilot 前后端服务状态
+    查看本地 MangaPilot 前后端服务状态
     """
     backend_status = _managed_backend_status()
     backend_state, backend_runtime, _, backend_health = backend_status
@@ -1467,7 +1467,7 @@ def status() -> None:
     frontend_state, frontend_runtime, _, frontend_health = frontend_status
 
     if backend_state == "stopped" and frontend_state == "stopped":
-        click.echo("MoviePilot 未运行")
+        click.echo("MangaPilot 未运行")
         installed_frontend = _installed_frontend_version()
         if installed_frontend:
             click.echo(f"已安装前端版本: {installed_frontend}")
@@ -1549,7 +1549,7 @@ def logs(lines: int, follow: bool, stdio: bool, frontend_log: bool) -> None:
 @click.option("--deep", is_flag=True, help="执行可能较慢的深度检查")
 def doctor(json_output: bool, fix: bool, deep: bool) -> None:
     """
-    离线诊断本地 MoviePilot 运行环境，插件日志告警不影响整体状态
+    离线诊断本地 MangaPilot 运行环境，插件日志告警不影响整体状态
     """
     from app.doctor import run_doctor  # pylint: disable=no-name-in-module
     from app.doctor.formatters import format_json_report, format_text_report
@@ -1689,7 +1689,7 @@ def config_describe(key: str, show_secrets: bool) -> None:
 @cli.group(context_settings=CONTEXT_SETTINGS)
 def tool() -> None:
     """
-    通过本地后端服务调用 MoviePilot 工具
+    通过本地后端服务调用 MangaPilot 工具
     """
 
 
@@ -1744,7 +1744,7 @@ def scheduler_list() -> None:
     """
     result = _unwrap_api_data(
         _call_tool(
-            "moviepilot_api",
+            "mangapilot_api",
             {"operation_id": "scheduler.list"},
             runtime=_backend_runtime(),
         )
@@ -1764,7 +1764,7 @@ def scheduler_run(job_id: str) -> None:
     """
     result = _unwrap_api_data(
         _call_tool(
-            "moviepilot_api",
+            "mangapilot_api",
             {
                 "operation_id": "scheduler.run",
                 "query": {"job_id": job_id},
@@ -1785,7 +1785,7 @@ def version() -> None:
     """
     显示版本信息
     """
-    click.echo(f"MoviePilot CLI: {get_app_version()}")
+    click.echo(f"MangaPilot CLI: {get_app_version()}")
 
     healthy_backend, payload = _backend_health(runtime=_backend_runtime())
     if healthy_backend:
@@ -1805,9 +1805,9 @@ def version() -> None:
 
 def main() -> None:
     """
-    进入 MoviePilot 命令行入口。
+    进入 MangaPilot 命令行入口。
     """
-    cli(prog_name="moviepilot")
+    cli(prog_name="mangapilot")
 
 
 if __name__ == "__main__":

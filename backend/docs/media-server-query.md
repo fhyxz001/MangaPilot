@@ -23,7 +23,7 @@
 
 Emby/Jellyfin 的 `Fields` 是追加字段；关闭图片和用户数据必须分别使用服务端开关。
 最新入库使用绑定令牌确认用户；旧 Emby 不支持 `Users/Me` 时，用同一令牌查询用户列表并精确匹配绑定时认证的远端用户名。
-远端用户名缺失、无法唯一匹配或鉴权失败时不能回退到配置账号、同名 MoviePilot 账号或管理员。
+远端用户名缺失、无法唯一匹配或鉴权失败时不能回退到配置账号、同名 MangaPilot 账号或管理员。
 Plex 应区分属性与子节点，保留业务需要的 Media/Guid，且不能混淆旧 API 与 API 1.0+ 的 includeFields 语义。
 其他服务只使用有证据的参数，减少不必要的图片、统计与详情请求；不把本地丢弃响应字段描述成服务端裁剪。
 服务端没有已确认字段选择协议时，其默认返回的基础负载仍可能包含额外属性，该限制应逐服务记录。
@@ -76,7 +76,7 @@ Emby/Jellyfin 使用当前查询用户的 `UserData.Played` 和 `UnplayedItemCou
 未看集数只表示 Series/Season 已入库但未观看的集数，不表示未入库或未播出的缺集。
 电影不返回集数；不支持该数据、缺失字段或无效计数均保留 `null`，不能解释为已看完。
 
-最新入库优先使用当前 MoviePilot 账号绑定的媒体服务器凭据，没有绑定时沿用现有同名用户及配置账号选择。
+最新入库优先使用当前 MangaPilot 账号绑定的媒体服务器凭据，没有绑定时沿用现有同名用户及配置账号选择。
 绑定凭据无效时返回查询失败，不回退管理员账号。Plex 通过独立客户端读取绑定账号数据，不切换共享连接的身份。
 `user_token` 与 `query` 一样是最新入库模块的显式兼容参数，旧 provider 没有声明时由调度器省略。
 观看状态随最新入库请求重新读取，不进入入库库存缓存；客户端应按实例、服务器和条目隔离并在刷新后替换。
@@ -103,4 +103,4 @@ Emby/Jellyfin 的 `get_items` 在 `limit=None` 或 `-1` 时内部分页读完整
 
 App 通过 `POST /api/v1/mediaserver/played` 修改当前绑定账号的条目状态，Emby/Jellyfin 使用绑定用户的 PlayedItems POST/DELETE，Plex 使用个人令牌的 scrobble/unscrobble。未绑定、鉴权失败或未确认写入时禁止更新本地展示；不能用进度上报模拟手动标记。成功后重新查询分集与父级未看计数，不把未知计数补零。
 
-已绑定用户的浏览、筛选、详情、季与分集查询，以及继续观看 `/mediaserver/playing` 和媒体库列表 `/mediaserver/library` 同样严格传递绑定令牌与绑定时从 `AuthenticateByName` 捕获的 `remote_user_id`（优先直接复用 `remote_user_id`，不再对不支持 `Users/Me` 的 Emby 发起额外探测；仅历史缺少 `remote_user_id` 的记录兼容回退 `Users/Me` 及 `Users` / `Users/Public` 精确用户名匹配）；绑定失效时拒绝查询，不能显示配置账号或管理员的数据；未绑定时回退为按 MoviePilot 用户名匹配，匹配不到再回退配置账号/管理员。Emby/Jellyfin 账号绑定允许无密码用户提交空密码；Plex 账号密码模式仍要求密码或使用个人 `X-Plex-Token`，并在既有 SDK 出口内为绑定令牌建立独立客户端，查询失败不使用管理员 SDK 对象且不覆盖共享媒体库缓存。
+已绑定用户的浏览、筛选、详情、季与分集查询，以及继续观看 `/mediaserver/playing` 和媒体库列表 `/mediaserver/library` 同样严格传递绑定令牌与绑定时从 `AuthenticateByName` 捕获的 `remote_user_id`（优先直接复用 `remote_user_id`，不再对不支持 `Users/Me` 的 Emby 发起额外探测；仅历史缺少 `remote_user_id` 的记录兼容回退 `Users/Me` 及 `Users` / `Users/Public` 精确用户名匹配）；绑定失效时拒绝查询，不能显示配置账号或管理员的数据；未绑定时回退为按 MangaPilot 用户名匹配，匹配不到再回退配置账号/管理员。Emby/Jellyfin 账号绑定允许无密码用户提交空密码；Plex 账号密码模式仍要求密码或使用个人 `X-Plex-Token`，并在既有 SDK 出口内为绑定令牌建立独立客户端，查询失败不使用管理员 SDK 对象且不覆盖共享媒体库缓存。

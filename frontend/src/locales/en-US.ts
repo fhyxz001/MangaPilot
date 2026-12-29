@@ -264,7 +264,7 @@ export default {
   community: {
     'title': 'Community medals',
     'emptyIntro':
-      'Community medals honor everyone who makes MoviePilot better. There are seven, each awarded for a different way of contributing.',
+      'Community medals honor everyone who makes MangaPilot better. There are seven, each awarded for a different way of contributing.',
     'unconfigured': 'Set up a GitHub token to see the community medals you have earned',
     'unconfiguredHint': 'Medals are tied to GitHub accounts. The token is used to confirm your identity.',
     'configureToken': 'Set up GitHub token',
@@ -329,7 +329,7 @@ export default {
       'showAll': 'Show all {count}',
       'collapse': 'Show less',
       'note': 'Contribution · {note}',
-      'source': 'Data comes from the MoviePilot Wiki community honors list.',
+      'source': 'Data comes from the MangaPilot Wiki community honors list.',
     },
     'specialties': {
       'backend': 'Backend builder',
@@ -354,17 +354,17 @@ export default {
     },
     'medals': {
       'code': {
-        'summary': 'Honors contributors who write code and documentation for MoviePilot.',
+        'summary': 'Honors contributors who write code and documentation for MangaPilot.',
         'rule':
-          'Reach 1, 10, 50 and 200 accepted contributions to official MoviePilot repositories to earn First Light, Builder, Distinguished and Core in turn.',
+          'Reach 1, 10, 50 and 200 accepted contributions to official MangaPilot repositories to earn First Light, Builder, Distinguished and Core in turn.',
       },
       'plugin': {
-        'summary': 'Honors the authors who build plugins for MoviePilot.',
+        'summary': 'Honors the authors who build plugins for MangaPilot.',
         'rule':
           'Publish your first plugin to earn First Light. Reach 10K, 100K and 1M total installs to earn Builder, Distinguished and Core in turn.',
       },
       'maintainer': {
-        'summary': 'Honors the maintainers and core team of MoviePilot.',
+        'summary': 'Honors the maintainers and core team of MangaPilot.',
         'rule': 'Awarded by the maintainer team to the project’s maintainers and core members.',
       },
       'helper': {
@@ -372,7 +372,7 @@ export default {
         'rule': 'Awarded by the maintainer team to people who help others in the community over the long term.',
       },
       'security': {
-        'summary': 'Honors the people who keep MoviePilot secure.',
+        'summary': 'Honors the people who keep MangaPilot secure.',
         'rule': 'Awarded by the maintainer team to people who responsibly report security issues and help fix them.',
       },
       'tester': {
@@ -380,7 +380,7 @@ export default {
         'rule': 'Awarded by the maintainer team to people who test pre-release versions and file useful issue reports.',
       },
       'pioneer': {
-        'summary': 'Honors the people who supported MoviePilot in its early days.',
+        'summary': 'Honors the people who supported MangaPilot in its early days.',
         'rule': 'Awarded by the maintainer team to the project’s early sponsors and contributors.',
       },
     },
@@ -653,7 +653,7 @@ export default {
       'Check and download the latest application, matching frontend and site resources before confirming a restart.',
     installAllDescription:
       'Install all downloaded application, matching frontend and site resource updates with one restart.',
-    applicationAvailableTitle: 'MoviePilot application update available',
+    applicationAvailableTitle: 'MangaPilot application update available',
     applicationAvailableDescription:
       'The application update downloads in the background, including the frontend resources declared by the backend version.',
     applicationReadyTitle: 'Application update is ready',
@@ -679,7 +679,7 @@ export default {
     resourcesRestartDescription: 'Restart to install the downloaded site resources.',
     menuUpdateTo: 'Update to {version}',
     menuRestartTo: 'Restart to apply {version}',
-    availableTitle: 'A new MoviePilot version is available',
+    availableTitle: 'A new MangaPilot version is available',
     availableDescription: 'The update downloads in the background without interrupting current tasks.',
     readyTitle: 'The update is ready',
     readyDescription: 'Restart to install the new version. Running tasks will stop gracefully.',
@@ -696,7 +696,7 @@ export default {
     downloadFailed: 'Failed to download the update',
     installFailed: 'Failed to start update installation',
     checkFound: 'An update is available',
-    upToDate: 'MoviePilot is up to date',
+    upToDate: 'MangaPilot is up to date',
     checkFailed: 'Failed to check for updates. Try again later.',
   },
   mediaType: {
@@ -854,7 +854,7 @@ export default {
     },
   },
   app: {
-    moviepilot: 'MoviePilot',
+    mangapilot: 'MangaPilot',
     slogan: 'Intelligent Movie & TV Media Library Management Tool',
     recommend: 'Recommend',
     subscribeMovie: 'Movie Subscription',
@@ -869,12 +869,12 @@ export default {
     restartFailed: 'Restart failed, please check system status',
     offline: 'Application Offline',
     offlineMessage: 'Network connection lost, some features may be limited',
-    connectionChecking: 'Reconnecting to MoviePilot',
+    connectionChecking: 'Reconnecting to MangaPilot',
     connectionCheckingMessage: 'Checking the service status. You can continue browsing this page.',
-    serviceUnavailable: 'MoviePilot is temporarily unavailable',
+    serviceUnavailable: 'MangaPilot is temporarily unavailable',
     serviceUnavailableMessage: 'The service may be starting up, or the reverse proxy may be temporarily unavailable.',
-    serviceTimeoutMessage: 'The MoviePilot service timed out. It will retry automatically.',
-    browserOfflineMessage: 'The browser reports no network connection. Trying MoviePilot directly.',
+    serviceTimeoutMessage: 'The MangaPilot service timed out. It will retry automatically.',
+    browserOfflineMessage: 'The browser reports no network connection. Trying MangaPilot directly.',
     continueBrowsing: 'Continue browsing',
     online: 'Application Online',
     onlineMessage: 'Network connection restored',
@@ -883,14 +883,14 @@ export default {
       'The free-threaded runtime has fallen back to GIL mode. Check plugins marked "GIL fallback" on the plugin page or backend logs for native extension compatibility warnings.',
   },
   pwa: {
-    installApp: 'Install MoviePilot App',
+    installApp: 'Install MangaPilot App',
     installDescription: 'Get better offline experience and performance',
     install: 'Install',
     installSuccess: 'App installed successfully!',
     installGuide: 'Installation Guide',
-    installInstructions: 'Install MoviePilot on {platform}:',
+    installInstructions: 'Install MangaPilot on {platform}:',
     installNote:
-      'After installation, you can quickly access MoviePilot from your home screen and enjoy offline features.',
+      'After installation, you can quickly access MangaPilot from your home screen and enjoy offline features.',
     gotIt: 'Got it',
     // Platform specific descriptions
     platforms: {
@@ -918,7 +918,7 @@ export default {
       },
       chrome: {
         0: 'Click the install icon in the address bar',
-        1: 'Or click "Install MoviePilot" in the browser menu',
+        1: 'Or click "Install MangaPilot" in the browser menu',
         2: 'Click "Install" to confirm',
       },
       edge: {
@@ -980,7 +980,7 @@ export default {
     disconnected: 'GitHub Token cleared',
     authTitle: 'Authorize GitHub',
     authSubtitle:
-      'GitHub will show the requested permissions. After approval, MoviePilot stores the authorization server-side for Agent Issue and PR submissions.',
+      'GitHub will show the requested permissions. After approval, MangaPilot stores the authorization server-side for Agent Issue and PR submissions.',
     authInstructions: 'Open the GitHub verification page, sign in, and enter this user code:',
     userCode: 'User code',
     copyUserCode: 'Copy user code',
@@ -1002,7 +1002,7 @@ export default {
     wallpapers: 'Wallpapers',
     tagline: 'Your smart media library',
     welcomeBack: 'Welcome Back',
-    copyright: '© {year} MoviePilot',
+    copyright: '© {year} MangaPilot',
     username: 'Username',
     password: 'Password',
     showPassword: 'Show password',
@@ -1688,7 +1688,7 @@ export default {
     apppush: {
       name: 'Private App Push',
       server: 'Notification service URL (optional)',
-      serverHint: 'Leave blank to use the configured MoviePilot service. The backend enrolls automatically.',
+      serverHint: 'Leave blank to use the configured MangaPilot service. The backend enrolls automatically.',
       manual: 'Connect with an existing key',
       key: 'Instance relay key',
       keyHint:
@@ -1786,7 +1786,7 @@ export default {
       followDefaultDesc: 'Current default: {name}',
       followDefaultHint: 'Changes automatically when an admin updates the default',
       builtin: 'Built-in Robot',
-      builtinDesc: 'The assistant avatar that ships with MoviePilot',
+      builtinDesc: 'The assistant avatar that ships with MangaPilot',
       builtinHint: 'Always used, never follows the system default',
       modeStage: 'Full-screen character',
       modeRenderer: 'Entry skin',
@@ -1819,7 +1819,7 @@ export default {
     untitledSession: 'Untitled chat',
     emptyTitle: 'What should we handle today?',
     emptySubtitle: 'Ask about sites, subscriptions, downloads, or organization tasks.',
-    placeholder: 'Ask MoviePilot, Type / for commands',
+    placeholder: 'Ask MangaPilot, Type / for commands',
     processingPlaceholder: 'Processing...',
     steeringPlaceholder: 'Task is running; add a message...',
     steeringQueued: 'Queued',
@@ -3607,7 +3607,7 @@ export default {
       },
     },
     about: {
-      title: 'About MoviePilot',
+      title: 'About MangaPilot',
       softwareVersion: 'Software Version',
       frontendVersion: 'Frontend Version',
       systemUptime: 'System Uptime',
@@ -3628,7 +3628,7 @@ export default {
       currentVersion: 'Current Version',
       viewChangelog: 'View Changelog',
       changelog: 'Changelog',
-      dataDirectory: '/moviepilot',
+      dataDirectory: '/mangapilot',
       expand: 'Expand',
       collapse: 'Collapse',
       clearCache: 'Clear Cache',
@@ -3663,15 +3663,19 @@ export default {
       custom: 'Custom',
       basicSettings: 'Basic Settings',
       basicSettingsDesc: 'Configure server global functions.',
+      bangumiSettings: 'Bangumi Settings',
+      bangumiSettingsDesc: 'Configure the Bangumi developer API key for manga metadata search, scraping and cover fetching',
+      bangumiApiKey: 'Bangumi API Key',
+      bangumiApiKeyHint: 'Create an Access Token on the Bangumi developer page. Leave empty for anonymous access (lower quota)',
       appDomain: 'Access Domain',
-      appDomainHint: 'MoviePilot access URL used for notification links and passkey verification',
+      appDomainHint: 'MangaPilot access URL used for notification links and passkey verification',
       wallpaper: 'Background Wallpaper',
       wallpaperHint:
         'Choose the wallpaper source (used on the login page, and on the main interface in dark glass mode)',
       recognizeSource: 'Recognition Data Source',
       recognizeSourceHint: 'Set the default media info recognition data source',
       apiToken: 'API Token',
-      apiTokenHint: 'Set the token value used when external requests access MoviePilot API',
+      apiTokenHint: 'Set the token value used when external requests access MangaPilot API',
       apiTokenMinChars: 'Cannot be less than 16 characters',
       apiTokenRequired: 'Required field; please enter API Token',
       apiTokenLength: 'API Token must be at least 16 characters',
@@ -3737,10 +3741,10 @@ export default {
       llmApiProtocolResponses: 'Responses',
       llmWebSearchMode: 'Web Search',
       llmWebSearchModeHint:
-        'Use MoviePilot local search, model-hosted search, automatic fallback, or disable web access. Hosted search is available only for models that declare support.',
+        'Use MangaPilot local search, model-hosted search, automatic fallback, or disable web access. Hosted search is available only for models that declare support.',
       llmWebSearchModeBuiltinSupportedHint:
         'This model supports provider-hosted search. Built-in and Auto use the required protocol without a separate search API key.',
-      llmWebSearchModeLocal: 'MoviePilot local search',
+      llmWebSearchModeLocal: 'MangaPilot local search',
       llmWebSearchModeBuiltin: 'Model-hosted search',
       llmWebSearchModeAuto: 'Auto (hosted first)',
       llmWebSearchModeDisabled: 'Disable web search',
@@ -3889,6 +3893,7 @@ export default {
       mediaServerSaveFailed: 'Failed to save media server settings!',
       saveFailed: 'Failed to save settings: {message}!',
       basicSaveSuccess: 'Basic settings saved successfully',
+      bangumiSaveSuccess: 'Bangumi settings saved successfully',
       advancedSaveSuccess: 'Advanced settings saved successfully',
       copySuccess: 'Copied to clipboard!',
       copyFailed: 'Copy failed: browser may not support or user blocked!',
@@ -4092,7 +4097,7 @@ export default {
       dbBackupOnUpgrade: 'Back Up Before Upgrading',
       dbBackupOnUpgradeHint: 'Create a backup when a database schema upgrade is detected',
       dbBackupManagement: 'Database Backups',
-      dbBackupManagementHint: 'Stop MoviePilot before restoring a backup.',
+      dbBackupManagementHint: 'Stop MangaPilot before restoring a backup.',
       dbBackupRestoreGuide: 'View restore commands',
       dbBackupRefresh: 'Refresh backup list',
       dbBackupCreate: 'Back Up Now',
@@ -4367,7 +4372,7 @@ export default {
         'Leave blank to disable upload authentication, otherwise the uploader or reverse proxy must send X-CookieCloud-Auth',
       autoSyncInterval: 'Auto Sync Interval',
       autoSyncIntervalHint:
-        'Time interval for automatically syncing site cookies from CookieCloud server to MoviePilot',
+        'Time interval for automatically syncing site cookies from CookieCloud server to MangaPilot',
       syncBlacklist: 'Sync Domain Blacklist',
       syncBlacklistPlaceholder: 'Multiple domains, separated by commas',
       syncBlacklistHint: 'CookieCloud sync domain blacklist, multiple domains separated by commas',
@@ -4718,7 +4723,7 @@ export default {
       mediaSource: 'Media Search Data Source',
       mediaSourceHint: 'Data sources and sorting used when searching for media information',
       filterRuleGroupHint: 'Filter results by selected filter rule groups when searching for media information',
-      downloadLabelPlaceholder: 'MOVIEPILOT',
+      downloadLabelPlaceholder: 'MANGAPILOT',
     },
     directory: {
       storage: 'Storage',
@@ -6258,7 +6263,7 @@ export default {
     currentVersion: 'Current',
     installReleaseVersion: 'Install',
     confirmInstallOldRelease:
-      'Install {name} v{version}? This version has no MoviePilot compatibility metadata and may fail to load or run.',
+      'Install {name} v{version}? This version has no MangaPilot compatibility metadata and may fail to load or run.',
     local: 'Local',
     source: 'Source',
     sourceOfficial: 'Official',
@@ -6273,11 +6278,11 @@ export default {
     gilFallbackBadgeHint:
       'Loading this plugin made the free-threaded runtime (v3t) fall back to GIL mode, losing multi-threaded parallelism. Disable it and restart to recover, or switch back to the standard V3 image.',
     restartRequiredBadge: 'Restart to apply',
-    restartRequiredBadgeHint: 'The plugin remains available and will fully apply after MoviePilot restarts.',
-    installRestartRequired: '{name} was installed. Restart MoviePilot to finish applying dependency updates.',
-    updateRestartRequired: '{name} was updated. Restart MoviePilot to finish applying dependency updates.',
+    restartRequiredBadgeHint: 'The plugin remains available and will fully apply after MangaPilot restarts.',
+    installRestartRequired: '{name} was installed. Restart MangaPilot to finish applying dependency updates.',
+    updateRestartRequired: '{name} was updated. Restart MangaPilot to finish applying dependency updates.',
     sourceChangeRestartRequired:
-      'The repository for {name} was changed. Restart MoviePilot to finish applying dependency updates.',
+      'The repository for {name} was changed. Restart MangaPilot to finish applying dependency updates.',
     sourceConflictHint: 'Multiple plugins share this ID. Choose a repository.',
     sourceLocalAndOnlineHint: 'Local and online sources are available. Choose an installation source.',
     sourceMultipleOnlineHint: 'Official and third-party repositories are available. Choose an installation source.',
@@ -6308,7 +6313,7 @@ export default {
     confirmSourceChangeAction: 'Confirm Change',
     sourceChangeSuccess: 'The repository for {name} was changed',
     sourceChangeFailed: 'Failed to change the repository for {name}: {message}',
-    incompatibleSystemVersion: 'The current MoviePilot version does not meet this plugin requirement.',
+    incompatibleSystemVersion: 'The current MangaPilot version does not meet this plugin requirement.',
     incompatibleRuntime: 'This plugin declares no support for the free-threaded runtime (v3t).',
     installToLocal: 'Install to Local',
     totalDownloads: 'Total {count} downloads',
@@ -7293,7 +7298,7 @@ export default {
   },
   initialization: {
     kicker: 'First-time setup',
-    title: 'Welcome to MoviePilot',
+    title: 'Welcome to MangaPilot',
     subtitle: 'Create the single super administrator account before you start managing your media library.',
     checking: 'Checking instance status…',
     accountSection: 'Administrator account',
@@ -7321,7 +7326,7 @@ export default {
   },
   serviceStatus: {
     kicker: 'Service status',
-    title: 'MoviePilot is starting',
+    title: 'MangaPilot is starting',
     subtitle: 'Waiting for the backend service. Your account and existing data are not affected.',
     checking: 'Checking the service connection…',
     automatic: 'You will continue to sign-in or setup automatically once connected',
@@ -7347,7 +7352,7 @@ export default {
     loading: 'Gathering your 2026 automation highlights…',
     loadFailed: 'Could not load the annual report. Try again.',
     banner: {
-      title: 'Your 2026 MoviePilot Annual Report is ready',
+      title: 'Your 2026 MangaPilot Annual Report is ready',
       action: 'View now',
       dismiss: 'Dismiss annual report banner',
     },
@@ -7487,7 +7492,7 @@ export default {
       saveFullPoster: 'Save full poster',
       signoff: 'For every quiet night running on autopilot',
       milestones: {
-        eyebrow: 'MOVIEPILOT 2026 · BUILT TOGETHER',
+        eyebrow: 'MANGAPILOT 2026 · BUILT TOGETHER',
         commits: 'Commits',
         prs: 'Merged PRs',
         releases: 'Releases',
@@ -7515,7 +7520,7 @@ export default {
       rendering: 'Rendering preview…',
       previewAlt: '2026 annual report export preview',
       longPressHint: 'On mobile or PWA you can also long-press the preview image to save it',
-      shareTitle: 'MoviePilot {year} Annual Report',
+      shareTitle: 'MangaPilot {year} Annual Report',
       sharedSuccess: 'Opened the system share sheet',
       downloadedSuccess: 'Download started',
       renderFailed: 'Could not render preview image. Try again.',

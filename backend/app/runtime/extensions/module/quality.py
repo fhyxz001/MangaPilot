@@ -114,7 +114,7 @@ MODULE_QUALITY_PROFILES = {
     module: ModuleQualityProfile(
         module=module,
         level=ModuleQualityLevel.ASSESSED,
-        owner="MoviePilot core",
+        owner="MangaPilot core",
         verified_rules=COMMON_ASSESSED_RULES,
         exemption_reason=(
             "已完成宿主通用网络、异步阻塞、V2 方法契约与维护责任门禁；"
@@ -129,7 +129,7 @@ MODULE_QUALITY_PROFILES.update({
     "apppush": ModuleQualityProfile(
         module="apppush",
         level=ModuleQualityLevel.ASSESSED,
-        owner="MoviePilot core",
+        owner="MangaPilot core",
         verified_rules=COMMON_ASSESSED_RULES | frozenset({
             "fake-client-or-fixture", "sensitive-log-redaction", "reload-stop-idempotent",
             "auth-rate-timeout-offline-semantics", "sync-async-boundary",
@@ -139,7 +139,7 @@ MODULE_QUALITY_PROFILES.update({
     "bangumi": ModuleQualityProfile(
         module="bangumi",
         level=ModuleQualityLevel.ASSESSED,
-        owner="MoviePilot core",
+        owner="MangaPilot core",
         verified_rules=frozenset(
             {
                 "fake-client-or-fixture",
@@ -159,7 +159,7 @@ MODULE_QUALITY_PROFILES.update({
     "dingtalk": ModuleQualityProfile(
         module="dingtalk",
         level=ModuleQualityLevel.ASSESSED,
-        owner="MoviePilot core",
+        owner="MangaPilot core",
         verified_rules=frozenset(
             {
                 "fake-client-or-fixture",
@@ -186,7 +186,7 @@ def get_module_quality_profile(module: str) -> ModuleQualityProfile:
         ModuleQualityProfile(
             module=module,
             level=ModuleQualityLevel.LEGACY,
-            owner="MoviePilot core",
+            owner="MangaPilot core",
             exemption_reason="存量模块尚未在二阶段任务中修改，按渐进策略暂不提升门禁",
         ),
     )

@@ -17,7 +17,7 @@
   "
 >
   <head>
-    <title>MoviePilot</title>
+    <title>MangaPilot</title>
     <meta charset="UTF-8" />
     <!-- 核心viewport设置 - 针对PWA优化 -->
     <meta
@@ -29,9 +29,9 @@
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
 
     <!-- 基础信息 -->
-    <meta name="description" content="MoviePilot - 智能影视媒体库管理工具" />
-    <meta name="author" content="MoviePilot" />
-    <meta name="keywords" content="MoviePilot,影视,媒体库,管理" />
+    <meta name="description" content="MangaPilot - 智能影视媒体库管理工具" />
+    <meta name="author" content="MangaPilot" />
+    <meta name="keywords" content="MangaPilot,影视,媒体库,管理" />
 
     <!-- 安全和隐私 -->
     <meta name="Robots" content="noindex,nofollow,noarchive" />
@@ -263,12 +263,12 @@
     <!-- iOS Safari 全屏模式 -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="MoviePilot" />
+    <meta name="apple-mobile-web-app-title" content="MangaPilot" />
 
     <!-- Android Chrome PWA 优化 -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="mobile-web-app-title" content="MoviePilot" />
+    <meta name="mobile-web-app-title" content="MangaPilot" />
 
     <!-- Microsoft Windows PWA -->
     <meta name="msapplication-TileColor" content="#0E1116" />
@@ -603,7 +603,7 @@
 
       let logoSvgSourcePromise
       let pendingFaviconColor = '#8D51F9'
-      const themeLogoCacheKey = 'moviepilot-themed-logo-cache-v2'
+      const themeLogoCacheKey = 'mangapilot-themed-logo-cache-v2'
 
       const sourceLogoPalette = {
         'rgb(141,81,249)': 'primary',
@@ -789,7 +789,7 @@
           })
       }
 
-      window.addEventListener('moviepilot-theme-primary-color-change', event => {
+      window.addEventListener('mangapilot-theme-primary-color-change', event => {
         syncThemeFavicon(event.detail?.color)
       })
 
@@ -797,11 +797,11 @@
         const themePreference = getSavedThemePreference()
         let glassEnabled = false
         try {
-          glassEnabled = JSON.parse(getLocalStorageValue('moviepilot-theme-customizer') || '{}').glassEnabled === true
+          glassEnabled = JSON.parse(getLocalStorageValue('mangapilot-theme-customizer') || '{}').glassEnabled === true
         } catch {
           // 无效设置与应用默认值一致，保留普通材质。
         }
-        const resolvedLaunchTheme = window.MoviePilotNative?.transportVersion === 1 || glassEnabled ? 'glass' : 'plain'
+        const resolvedLaunchTheme = window.MangaPilotNative?.transportVersion === 1 || glassEnabled ? 'glass' : 'plain'
         const colorScheme = getLaunchColorScheme(themePreference)
         const loaderColor = colorScheme === 'dark' ? '#0D0E11' : '#F2F2F7'
         const primaryColor = getLocalStorageValue('materio-initial-loader-color') || '#8D51F9'
@@ -984,12 +984,12 @@
   </head>
 
   <body style="margin: 0; overscroll-behavior: none; -webkit-overflow-scrolling: touch">
-    <div id="loading-bg" role="status" aria-label="正在加载 MoviePilot" aria-live="polite">
+    <div id="loading-bg" role="status" aria-label="正在加载 MangaPilot" aria-live="polite">
       <div class="loading-shell">
         <div class="loading-main">
           <div class="loading-logo">
             <!-- Logo -->
-            <img src="/logo.svg" alt="MoviePilot" width="160" height="160" />
+            <img src="/logo.svg" alt="MangaPilot" width="160" height="160" />
           </div>
         </div>
         <div class="loading-footer">

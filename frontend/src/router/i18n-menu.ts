@@ -91,9 +91,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
 export function getSettingTabs(t: Composer['t']): NavMenuTabItem[] {
   return [
     { title: t('settingTabs.system.title'), icon: 'mdi-server-network', tab: 'system', description: t('settingTabs.system.description') },
-    { title: t('settingTabs.directory.title'), icon: 'mdi-folder', tab: 'directory', description: t('settingTabs.directory.description') },
     { title: t('settingTabs.site.title'), icon: 'mdi-web', tab: 'site', description: t('settingTabs.site.description') },
-    { title: t('settingTabs.rule.title'), icon: 'mdi-filter', tab: 'rule', description: t('settingTabs.rule.description') },
     { title: t('settingTabs.search.title'), icon: 'mdi-magnify', tab: 'search', description: t('settingTabs.search.description') },
     { title: t('settingTabs.messaging.title'), icon: 'mdi-message-processing-outline', tab: 'messaging', description: t('settingTabs.messaging.description') },
   ]

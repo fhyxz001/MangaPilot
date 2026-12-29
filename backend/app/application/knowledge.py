@@ -51,7 +51,7 @@ class KnowledgePort(Protocol):
         """
         以当前配置完成一次检索或补读，不缓存正文或回显传输异常。
 
-        :param config: 当前 MoviePilot Server 地址与本地工具开关
+        :param config: 当前 MangaPilot Server 地址与本地工具开关
         :param request: 宿主已验证的短查询或短期补读身份
         :return: 受控的成功响应或失败状态
         """

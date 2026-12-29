@@ -18,7 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 # 与对应 SKILL.md 同步维护，重新生成不能回退用户同步所需的版本。
-MOVIEPILOT_API_SKILL_VERSION = "90"
+MANGAPILOT_API_SKILL_VERSION = "90"
 DATABASE_OPERATION_SKILL_VERSION = "25"
 
 
@@ -286,7 +286,7 @@ DATABASE_TABLE_GUIDES: dict[str, tuple[str, str, str]] = {
 
 def _load_json_schema() -> dict[str, Any]:
     """
-    读取已生成的 moviepilot_api MCP Schema。
+    读取已生成的 mangapilot_api MCP Schema。
     """
     path = PROJECT_ROOT / "app/agent/policy/resources/api_mcp_schema.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -646,7 +646,7 @@ def _render_api_docs() -> str:
                 f"Identity scope: `{specs[operation_id].identity_scope.value}`; required role: `{specs[operation_id].required_role.value}`.",
             ]
         )
-        collection_contract = branch.get("x-moviepilot-collection")
+        collection_contract = branch.get("x-mangapilot-collection")
         if isinstance(collection_contract, Mapping):
             if collection_contract.get("body_shape") == "page_object":
                 lines.append(
@@ -859,7 +859,7 @@ def _sync_api_category_docs(
     """
     写入各 API 分类契约，并附上该分类需要的共享请求模型。
     """
-    api_dir = PROJECT_ROOT / "skills/moviepilot-api/api"
+    api_dir = PROJECT_ROOT / "skills/mangapilot-api/api"
     model_section = (
         "## Body Models\n\n"
         "This category document is self-contained: the shared models below are included "
@@ -971,7 +971,7 @@ def _render_database_tables() -> str:
     lines = [
         "## Core Tables",
         "",
-        "`tables` returns the tables that exist in the current instance. The catalog below covers every MoviePilot ORM table plus Alembic metadata. Always treat the live `schema <table>` result as authoritative.",
+        "`tables` returns the tables that exist in the current instance. The catalog below covers every MangaPilot ORM table plus Alembic metadata. Always treat the live `schema <table>` result as authoritative.",
         "",
     ]
     for table_name in sorted(table_names):
@@ -1005,7 +1005,7 @@ def _render_database_tables() -> str:
             "- `schema`: `arguments={\"table_name\":\"downloadhistory\"}`; table_name must come from `tables`.",
             "- `query`: `arguments={\"sql\":\"SELECT ...\",\"limit\":100,\"write\":false}`; provide exactly one of sql and file. SELECT/WITH/EXPLAIN are allowed by default.",
             "- `write`: `arguments={\"sql\":\"UPDATE ... WHERE ...\"}`; provide exactly one of sql and file and only one statement.",
-            "- `file` is a local SQL path readable by the MoviePilot process. MCP clients normally send `sql` directly.",
+            "- `file` is a local SQL path readable by the MangaPilot process. MCP clients normally send `sql` directly.",
             "",
             "Use the live `schema` result instead of guessing columns from older documentation. Treat `media_source` and `media_id` as one atomic identity pair.",
             "",
@@ -1021,7 +1021,7 @@ def _render_system_settings_docs() -> str:
     return "\n".join([
         "## System Settings Contract",
         "",
-        "Do not enumerate setting keys in this Skill. Settings change as MoviePilot evolves, so use `config.system.get` as the runtime discovery operation before updating an unfamiliar key.",
+        "Do not enumerate setting keys in this Skill. Settings change as MangaPilot evolves, so use `config.system.get` as the runtime discovery operation before updating an unfamiliar key.",
         "",
         "| `source` | Contents | Persistence |",
         "| :--- | :--- | :--- |",
@@ -1073,7 +1073,7 @@ def _sync_api_frontmatter(text: str) -> str:
         None,
     )
     if frontmatter_end is None:
-        raise ValueError("moviepilot-api Skill frontmatter closing marker is missing")
+        raise ValueError("mangapilot-api Skill frontmatter closing marker is missing")
     version_index = next(
         (
             index
@@ -1083,8 +1083,8 @@ def _sync_api_frontmatter(text: str) -> str:
         None,
     )
     if version_index is None:
-        raise ValueError("moviepilot-api Skill version field is missing")
-    lines[version_index] = f"version: {MOVIEPILOT_API_SKILL_VERSION}\n"
+        raise ValueError("mangapilot-api Skill version field is missing")
+    lines[version_index] = f"version: {MANGAPILOT_API_SKILL_VERSION}\n"
     field_index = next(
         (
             index
@@ -1094,7 +1094,7 @@ def _sync_api_frontmatter(text: str) -> str:
         None,
     )
     if field_index is None:
-        raise ValueError("moviepilot-api Skill frontmatter operation list is missing")
+        raise ValueError("mangapilot-api Skill frontmatter operation list is missing")
     field_end = field_index + 1
     while field_end < frontmatter_end and lines[field_end].startswith((" ", "\t")):
         field_end += 1
@@ -1117,7 +1117,7 @@ def main() -> int:
     """
     生成四个内置 Skill 的完整契约，并同步 API 分类文档。
     """
-    api_path = PROJECT_ROOT / "skills/moviepilot-api/SKILL.md"
+    api_path = PROJECT_ROOT / "skills/mangapilot-api/SKILL.md"
     api_text = api_path.read_text(encoding="utf-8")
     api_text = _sync_api_frontmatter(api_text)
     api_path.write_text(api_text, encoding="utf-8")

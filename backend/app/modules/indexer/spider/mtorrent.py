@@ -187,10 +187,10 @@ class MTorrentSpider:
 
     def __parse_result(self, results: List[dict[str, Any]]) -> List[dict[str, Any]]:
         """
-        解析搜索结果并按站点分类映射到 MoviePilot 媒体类型。
+        解析搜索结果并按站点分类映射到 MangaPilot 媒体类型。
 
         :param results: mTorrent 搜索接口返回的种子记录
-        :return: MoviePilot 标准种子字段列表
+        :return: MangaPilot 标准种子字段列表
         """
         torrents: list[dict[str, object]] = []
         if not results:
@@ -444,7 +444,7 @@ class MTorrentSpider:
 
     def __process_subtitle_response(self, res: Any) -> Tuple[bool, List[dict[str, Any]]]:
         """
-        判定字幕搜索响应并转换为 MoviePilot 字幕字段。
+        判定字幕搜索响应并转换为 MangaPilot 字幕字段。
         """
         self.error_detail = None
         if res is None:

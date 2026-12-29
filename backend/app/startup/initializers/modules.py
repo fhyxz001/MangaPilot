@@ -520,7 +520,7 @@ def clear_temp() -> None:
 
 def clear_package_tool_cache() -> None:
     """
-    清理 pip/uv 包下载缓存，只处理 MoviePilot 管理的工具子目录。
+    清理 pip/uv 包下载缓存，只处理 MangaPilot 管理的工具子目录。
     """
     days = get_runtime_setting("PACKAGE_CACHE_DAYS")
     if days <= 0:

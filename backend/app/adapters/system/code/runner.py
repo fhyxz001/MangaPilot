@@ -14,12 +14,12 @@ import sys
 import threading
 import traceback
 
-_SENTINEL = os.environ["MOVIEPILOT_KERNEL_SENTINEL"]
+_SENTINEL = os.environ["MANGAPILOT_KERNEL_SENTINEL"]
 _CAPTURE_LIMIT = 1000000
-_SPILL_DIR = os.environ.get("MOVIEPILOT_KERNEL_SPILL_DIR", "")
+_SPILL_DIR = os.environ.get("MANGAPILOT_KERNEL_SPILL_DIR", "")
 _SPILL_CAP = 5000000
-_PARENT_PROCESS_HANDLE = os.environ.pop("MOVIEPILOT_KERNEL_PARENT_PROCESS_HANDLE", "")
-_PARENT_DEATH_FD = os.environ.pop("MOVIEPILOT_KERNEL_PARENT_DEATH_FD", "")
+_PARENT_PROCESS_HANDLE = os.environ.pop("MANGAPILOT_KERNEL_PARENT_PROCESS_HANDLE", "")
+_PARENT_DEATH_FD = os.environ.pop("MANGAPILOT_KERNEL_PARENT_DEATH_FD", "")
 
 
 def _terminate_kernel():
@@ -70,7 +70,7 @@ def _start_parent_death_pipe_watchdog():
             pass
         _terminate_kernel()
 
-    threading.Thread(target=_wait, name="moviepilot-parent-watchdog", daemon=True).start()
+    threading.Thread(target=_wait, name="mangapilot-parent-watchdog", daemon=True).start()
 
 
 def _start_parent_process_watchdog():
@@ -123,7 +123,7 @@ def _start_parent_process_watchdog():
         if result == 0x00000000:
             _terminate_kernel()
 
-    threading.Thread(target=_wait, name="moviepilot-parent-watchdog", daemon=True).start()
+    threading.Thread(target=_wait, name="mangapilot-parent-watchdog", daemon=True).start()
 
 
 _start_parent_process_watchdog()

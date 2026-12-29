@@ -6,7 +6,7 @@ description: >-
   or asks to add/manage custom identifiers (自定义识别词).
   This skill generates identifier rules based on the WordsMatcher preprocessing logic,
   checks for duplicates against existing rules, and saves them through the
-  structured MoviePilot API gateway.
+  structured MangaPilot API gateway.
   Because custom identifiers are global, generated rules must default to conservative,
   sample-specific regex patterns instead of broad matches unless the user explicitly wants global cleanup.
   Applicable scenarios include:
@@ -15,17 +15,17 @@ description: >-
   3) The user needs episode offset rules for series with non-standard numbering;
   4) The user wants to force recognition of a specific media by source-native ID;
   5) The user wants TV recognition to use a specific TMDB episode group.
-allowed-tools: moviepilot_api
+allowed-tools: mangapilot_api
 allowed-api-operations: config.identifiers.get config.identifiers.update media.recognize
 ---
 
 # Generate Custom Identifiers (生成自定义识别词)
 
-This skill helps generate custom identifier rules for MoviePilot's media recognition system. Custom identifiers preprocess torrent/file names before the recognition engine runs, correcting naming issues that cause misidentification.
+This skill helps generate custom identifier rules for MangaPilot's media recognition system. Custom identifiers preprocess torrent/file names before the recognition engine runs, correcting naming issues that cause misidentification.
 
 ## Prerequisites
 
-Use these `moviepilot_api` operations:
+Use these `mangapilot_api` operations:
 - `config.identifiers.get` - Query all existing custom identifier rules
 - `config.identifiers.update` - Save the updated identifier list (replaces the full list)
 - `media.recognize` - Test recognition of a torrent title or file path (optional)
@@ -152,7 +152,7 @@ Write the rule using the appropriate format. Ensure:
 
 ### Step 3: Query Existing Identifiers
 
-Use `moviepilot_api` with `operation_id=config.identifiers.get` to get all current rules:
+Use `mangapilot_api` with `operation_id=config.identifiers.get` to get all current rules:
 
 ```
 {"operation_id": "config.identifiers.get"}

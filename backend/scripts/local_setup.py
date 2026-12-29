@@ -39,7 +39,7 @@ SITE_RESOURCE_DIR = ROOT / "app" / "application" / "site"
 PUBLIC_DIR = ROOT / "public"
 RUNTIME_DIR = ROOT / ".runtime"
 NODE_DIR = RUNTIME_DIR / "node"
-INSTALL_ENV_FILE = ROOT / ".moviepilot.env"
+INSTALL_ENV_FILE = ROOT / ".mangapilot.env"
 # 运行源码采用 Python 3.14 特性，本地安装不接受更低解释器版本。
 MIN_PYTHON_VERSION = (3, 14)
 SUPPORTED_PYTHON_TEXT = "Python 3.14+"
@@ -138,7 +138,7 @@ LLM_PROVIDER_FALLBACK_CHOICES = {
 }
 # 独立前端服务所需的最小 npm 包清单，用于本地静态页面和后端代理。
 RUNTIME_PACKAGE = {
-    "name": "moviepilot-frontend-runtime",
+    "name": "mangapilot-frontend-runtime",
     "private": True,
     "license": "UNLICENSED",
     "dependencies": {
@@ -153,7 +153,7 @@ def _repo_frontend_version() -> str:
     独立加载仓库版本文件，读取与当前后端配套的前端版本。
     """
     version_file = ROOT / "version.py"
-    module_name = f"moviepilot_version_{uuid.uuid4().hex}"
+    module_name = f"mangapilot_version_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, version_file)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"无法加载版本文件：{version_file}")
@@ -175,14 +175,14 @@ LOCAL_FRONTEND_SERVICE_SCRIPT = textwrap.dedent(
     const proxy = require('express-http-proxy')
 
     const app = express()
-    const backendHost = process.env.MOVIEPILOT_BACKEND_HOST || '127.0.0.1'
+    const backendHost = process.env.MANGAPILOT_BACKEND_HOST || '127.0.0.1'
     const backendPort = Number(process.env.PORT || 3001)
     const frontendPort = Number(process.env.NGINX_PORT || 3000)
     const backendHealthPath = '/health/ready'
-    const backendHealthTimeoutMs = Number(process.env.MOVIEPILOT_FRONTEND_HEALTH_TIMEOUT_MS || 3000)
-    const backendHealthIntervalMs = Number(process.env.MOVIEPILOT_FRONTEND_HEALTH_INTERVAL_MS || 15000)
+    const backendHealthTimeoutMs = Number(process.env.MANGAPILOT_FRONTEND_HEALTH_TIMEOUT_MS || 3000)
+    const backendHealthIntervalMs = Number(process.env.MANGAPILOT_FRONTEND_HEALTH_INTERVAL_MS || 15000)
     const backendMaxFailures = Math.max(
-      Number(process.env.MOVIEPILOT_FRONTEND_MAX_FAILURES || 4),
+      Number(process.env.MANGAPILOT_FRONTEND_MAX_FAILURES || 4),
       1
     )
 
@@ -360,25 +360,25 @@ NOTIFICATION_SWITCH_TYPES = [
 # 卸载第二次确认必须逐字输入此标记，普通回车不能确认删除。
 UNINSTALL_CONFIRM_TEXT = "UNINSTALL"
 RESOURCE_FILE_PATTERNS = ("sites*", "user.sites*.bin")
-AUTOSTART_ENV_KEY = "MOVIEPILOT_AUTO_START"
+AUTOSTART_ENV_KEY = "MANGAPILOT_AUTO_START"
 AUTOSTART_RUNTIME_DIR = RUNTIME_DIR / "startup"
-AUTOSTART_UNIX_LAUNCHER = AUTOSTART_RUNTIME_DIR / "moviepilot-start.sh"
-AUTOSTART_WINDOWS_LAUNCHER = AUTOSTART_RUNTIME_DIR / "moviepilot-start.cmd"
+AUTOSTART_UNIX_LAUNCHER = AUTOSTART_RUNTIME_DIR / "mangapilot-start.sh"
+AUTOSTART_WINDOWS_LAUNCHER = AUTOSTART_RUNTIME_DIR / "mangapilot-start.cmd"
 # 自启命令等待本地服务就绪的最长秒数。
 AUTOSTART_TIMEOUT = 120
 # 用户级 systemd 启动失败后的重试间隔，单位为秒。
 LINUX_SYSTEMD_RESTART_DELAY = 10
-MACOS_LAUNCH_AGENT_LABEL = "org.moviepilot.localcli"
-LINUX_SYSTEMD_UNIT_NAME = "moviepilot-autostart.service"
-LINUX_XDG_AUTOSTART_FILENAME = "moviepilot.desktop"
-WINDOWS_STARTUP_FILENAME = "MoviePilot Startup.cmd"
+MACOS_LAUNCH_AGENT_LABEL = "org.mangapilot.localcli"
+LINUX_SYSTEMD_UNIT_NAME = "mangapilot-autostart.service"
+LINUX_XDG_AUTOSTART_FILENAME = "mangapilot.desktop"
+WINDOWS_STARTUP_FILENAME = "MangaPilot Startup.cmd"
 
 
 def _default_config_dir() -> Path:
     if platform.system() == "Darwin":
-        return Path.home() / "Library" / "Application Support" / "MoviePilot"
+        return Path.home() / "Library" / "Application Support" / "MangaPilot"
     return (
-        Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "moviepilot"
+        Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "mangapilot"
     )
 
 
@@ -737,7 +737,7 @@ def require_uv() -> Path:
     parsed_version = parse_uv_version(version)
     if parsed_version is None or parsed_version < MIN_UV_VERSION:
         raise RuntimeError(
-            f"MoviePilot 需要 uv {MIN_UV_VERSION_TEXT}+，当前为 {version or '未知版本'}。"
+            f"MangaPilot 需要 uv {MIN_UV_VERSION_TEXT}+，当前为 {version or '未知版本'}。"
         )
     return uv_bin
 
@@ -767,7 +767,7 @@ def ensure_supported_python(python_bin: str) -> None:
     version = get_python_version(python_bin)
     if version < MIN_PYTHON_VERSION:
         raise RuntimeError(
-            f"MoviePilot 本地安装需要 {SUPPORTED_PYTHON_TEXT}，当前解释器为 {python_bin} "
+            f"MangaPilot 本地安装需要 {SUPPORTED_PYTHON_TEXT}，当前解释器为 {python_bin} "
             f"({version[0]}.{version[1]}.{version[2]})"
         )
 
@@ -901,7 +901,7 @@ def _download_to_stdout(url: str) -> str:
         "-H",
         "Accept: application/vnd.github+json",
         "-H",
-        "User-Agent: MoviePilot-CLI",
+        "User-Agent: MangaPilot-CLI",
     ]
     if command_exists("curl"):
         return capture(["curl", "-fsSL", *headers, url])
@@ -911,7 +911,7 @@ def _download_to_stdout(url: str) -> str:
                 "wget",
                 "-qO-",
                 "--header=Accept: application/vnd.github+json",
-                "--header=User-Agent: MoviePilot-CLI",
+                "--header=User-Agent: MangaPilot-CLI",
                 url,
             ]
         )
@@ -1639,7 +1639,7 @@ def _load_llm_provider_module():
         sys.path.insert(0, str(ROOT))
 
     provider_path = ROOT / "app" / "agent" / "llm" / "provider.py"
-    module_name = f"moviepilot_local_llm_provider_{uuid.uuid4().hex}"
+    module_name = f"mangapilot_local_llm_provider_{uuid.uuid4().hex}"
     spec = importlib.util.spec_from_file_location(module_name, provider_path)
     if not spec or not spec.loader:
         raise RuntimeError("无法加载 LLM provider 模块")
@@ -2067,7 +2067,7 @@ def _collect_path_mapping() -> list[tuple[str, str]]:
         return []
 
     storage_path = _prompt_path(
-        "MoviePilot 可访问的下载目录根路径", default=ROOT.parent / "downloads"
+        "MangaPilot 可访问的下载目录根路径", default=ROOT.parent / "downloads"
     )
     download_path = _prompt_text("下载器中对应的目录根路径", default="/downloads")
     return [(storage_path, download_path)]
@@ -2075,7 +2075,7 @@ def _collect_path_mapping() -> list[tuple[str, str]]:
 
 def _collect_directory_config() -> dict[str, Any]:
     """
-    收集下载器内部路径与 MoviePilot 本地媒体库路径。
+    收集下载器内部路径与 MangaPilot 本地媒体库路径。
     """
     default_download_dir = ROOT.parent / "downloads"
     default_library_dir = ROOT.parent / "media"
@@ -2153,11 +2153,11 @@ def _collect_database_config() -> dict[str, Any]:
             ),
             "DB_POSTGRESQL_DATABASE": _prompt_text(
                 "PostgreSQL 数据库名（需已创建）",
-                default=_env_default("DB_POSTGRESQL_DATABASE", "moviepilot"),
+                default=_env_default("DB_POSTGRESQL_DATABASE", "mangapilot"),
             ),
             "DB_POSTGRESQL_USERNAME": _prompt_text(
                 "PostgreSQL 用户名",
-                default=_env_default("DB_POSTGRESQL_USERNAME", "moviepilot"),
+                default=_env_default("DB_POSTGRESQL_USERNAME", "mangapilot"),
             ),
             "DB_POSTGRESQL_PASSWORD": _prompt_secret_text(
                 "PostgreSQL 密码",
@@ -2511,7 +2511,7 @@ def _collect_agent_config(
     config["LLM_WEB_SEARCH_MODE"] = _prompt_choice(
         "LLM 联网搜索模式",
         choices={
-            "local": "MoviePilot 本地搜索",
+            "local": "MangaPilot 本地搜索",
             "builtin": "模型服务端搜索",
             "auto": "自动（服务端优先，不支持时回退本地）",
             "disabled": "关闭联网搜索",
@@ -2748,7 +2748,7 @@ def run_setup_wizard(
     """
     if not _is_interactive():
         raise RuntimeError(
-            "交互式向导需要在终端中运行，请直接执行 moviepilot setup --wizard 或 moviepilot init --wizard"
+            "交互式向导需要在终端中运行，请直接执行 mangapilot setup --wizard 或 mangapilot init --wizard"
         )
 
     print_step("启动本地初始化向导，直接回车可接受默认值，部分步骤可选择跳过")
@@ -2919,7 +2919,7 @@ def _apply_local_system_config_transactional(config_payload: dict[str, Any]) -> 
         from app.startup.initializers.database import prepare_database
     except ModuleNotFoundError as exc:
         raise RuntimeError(
-            "当前环境尚未安装 MoviePilot 运行依赖，请先执行 moviepilot install deps 或 moviepilot setup"
+            "当前环境尚未安装 MangaPilot 运行依赖，请先执行 mangapilot install deps 或 mangapilot setup"
         ) from exc
 
     generated_password = None
@@ -3144,7 +3144,7 @@ def _sync_superuser_account_transactional() -> None:
         from app.startup.initializers.database import prepare_database
     except ModuleNotFoundError as exc:
         raise RuntimeError(
-            "当前环境尚未安装 MoviePilot 运行依赖，请先执行 moviepilot install deps 或 moviepilot setup"
+            "当前环境尚未安装 MangaPilot 运行依赖，请先执行 mangapilot install deps 或 mangapilot setup"
         ) from exc
 
     generated_password = None
@@ -3193,7 +3193,7 @@ def apply_local_system_config(
         return
 
     with TemporaryDirectory() as temp_dir:
-        payload_path = Path(temp_dir) / "moviepilot-config.json"
+        payload_path = Path(temp_dir) / "mangapilot-config.json"
         payload_path.write_text(
             json.dumps(config_payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -3349,7 +3349,7 @@ def install_deps(*, python_bin: str, venv_dir: Path, recreate: bool) -> Path:
     uv_bin = require_uv()
     temporary_uv_dir: Optional[TemporaryDirectory[str]] = None
     if recreate and venv_dir.exists() and uv_bin.is_relative_to(venv_dir):
-        temporary_uv_dir = TemporaryDirectory(prefix="moviepilot-uv-")
+        temporary_uv_dir = TemporaryDirectory(prefix="mangapilot-uv-")
         temporary_uv = Path(temporary_uv_dir.name) / uv_bin.name
         shutil.copy2(uv_bin, temporary_uv)
         uv_bin = temporary_uv
@@ -3411,7 +3411,7 @@ def install_cjk(venv_python: Path, *, required: bool = True, check: bool = False
         message = f"CJK 扩展安装/检查失败：{detail}"
         if required:
             raise RuntimeError(message) from error
-        print_step(f"{message}；历史检索暂用 trigram/LIKE 回退，可运行 moviepilot install cjk 重试")
+        print_step(f"{message}；历史检索暂用 trigram/LIKE 回退，可运行 mangapilot install cjk 重试")
 
 
 def install_browser_runtime(venv_python: Path) -> None:
@@ -3445,7 +3445,7 @@ def _runtime_python_candidates(
     resolved_venv_dir = (venv_dir or (ROOT / "venv")).expanduser().resolve()
     venv_bin_dir = get_venv_bin_dir(resolved_venv_dir)
     project_runtime_python = venv_bin_dir / (
-        "moviepilot-python.exe" if os.name == "nt" else "moviepilot-python"
+        "mangapilot-python.exe" if os.name == "nt" else "mangapilot-python"
     )
     raw_candidates = [
         project_runtime_python,
@@ -3465,7 +3465,7 @@ def _runtime_python_candidates(
     return candidates
 
 
-def _can_run_moviepilot_cli(python_bin: Path) -> bool:
+def _can_run_mangapilot_cli(python_bin: Path) -> bool:
     """
     通过 CLI 帮助命令确认解释器可加载项目代码及其运行依赖。
     """
@@ -3486,14 +3486,14 @@ def _resolve_runtime_python_for_startup(
     runtime_python: Optional[Path], venv_dir: Optional[Path]
 ) -> Path:
     """
-    选择可启动 MoviePilot 的运行环境，否则给出安装依赖提示。
+    选择可启动 MangaPilot 的运行环境，否则给出安装依赖提示。
     """
     for candidate in _runtime_python_candidates(runtime_python, venv_dir):
-        if _can_run_moviepilot_cli(candidate):
+        if _can_run_mangapilot_cli(candidate):
             return candidate
 
     raise RuntimeError(
-        "未找到可用于启动 MoviePilot 的 Python 运行环境，请先执行 moviepilot install deps 或 moviepilot setup"
+        "未找到可用于启动 MangaPilot 的 Python 运行环境，请先执行 mangapilot install deps 或 mangapilot setup"
     )
 
 
@@ -3727,9 +3727,9 @@ def _enable_autostart_macos(config_dir: Path, python_bin: Path) -> dict[str, Any
             <key>RunAtLoad</key>
             <true/>
             <key>StandardOutPath</key>
-            <string>{LOG_DIR / "moviepilot.launchagent.stdout.log"}</string>
+            <string>{LOG_DIR / "mangapilot.launchagent.stdout.log"}</string>
             <key>StandardErrorPath</key>
-            <string>{LOG_DIR / "moviepilot.launchagent.stderr.log"}</string>
+            <string>{LOG_DIR / "mangapilot.launchagent.stderr.log"}</string>
           </dict>
         </plist>
         """
@@ -3779,7 +3779,7 @@ def _enable_autostart_linux_systemd(
     unit_content = textwrap.dedent(
         f"""\
         [Unit]
-        Description=MoviePilot local autostart
+        Description=MangaPilot local autostart
         Wants=network-online.target
         After=network-online.target
 
@@ -3848,8 +3848,8 @@ def _enable_autostart_linux_xdg(config_dir: Path, python_bin: Path) -> dict[str,
         [Desktop Entry]
         Type=Application
         Version=1.0
-        Name=MoviePilot
-        Comment=Start MoviePilot on login
+        Name=MangaPilot
+        Comment=Start MangaPilot on login
         Exec=/bin/bash {_double_quote(launcher)}
         Path={ROOT}
         Terminal=false
@@ -4044,8 +4044,8 @@ def _services_running() -> list[str]:
     """
     running: list[str] = []
     runtime_files = {
-        "backend": TEMP_DIR / "moviepilot.runtime.json",
-        "frontend": TEMP_DIR / "moviepilot.frontend.runtime.json",
+        "backend": TEMP_DIR / "mangapilot.runtime.json",
+        "frontend": TEMP_DIR / "mangapilot.frontend.runtime.json",
     }
     for name, runtime_file in runtime_files.items():
         payload = _read_runtime_file(runtime_file)
@@ -4081,7 +4081,7 @@ def ensure_services_stopped() -> None:
     running = _services_running()
     if running:
         raise RuntimeError(
-            "检测到本地服务仍在运行（%s），请先执行 `moviepilot stop` 后再更新。"
+            "检测到本地服务仍在运行（%s），请先执行 `mangapilot stop` 后再更新。"
             % ", ".join(running)
         )
 
@@ -4104,7 +4104,7 @@ def _stop_managed_services(venv_dir: Path) -> None:
     if running:
         raise RuntimeError(
             "检测到本地服务仍在运行（%s），但当前未找到虚拟环境 %s，无法安全停止。"
-            " 请先执行 `moviepilot stop`，或在卸载时通过 `--venv PATH` 指定正确的虚拟环境目录。"
+            " 请先执行 `mangapilot stop`，或在卸载时通过 `--venv PATH` 指定正确的虚拟环境目录。"
             % (", ".join(running), venv_dir)
         )
 
@@ -4120,9 +4120,9 @@ def _collect_cli_link_candidates(
     raw_candidates = [
         launch_path,
         command_path,
-        os.getenv("MOVIEPILOT_LAUNCH_PATH"),
-        os.getenv("MOVIEPILOT_COMMAND_PATH"),
-        shutil.which("moviepilot"),
+        os.getenv("MANGAPILOT_LAUNCH_PATH"),
+        os.getenv("MANGAPILOT_COMMAND_PATH"),
+        shutil.which("mangapilot"),
     ]
 
     for raw_value in raw_candidates:
@@ -4149,7 +4149,7 @@ def _remove_cli_symlinks(
     仅删除确实指向当前仓库入口的软链接，保留其他安装的命令。
     """
     removed: list[Path] = []
-    script_path = (ROOT / "moviepilot").resolve()
+    script_path = (ROOT / "mangapilot").resolve()
 
     for candidate in _collect_cli_link_candidates(
         command_path=command_path, launch_path=launch_path
@@ -4172,8 +4172,8 @@ def _remove_runtime_state_files() -> list[Path]:
     """
     removed: list[Path] = []
     for path in (
-        TEMP_DIR / "moviepilot.runtime.json",
-        TEMP_DIR / "moviepilot.frontend.runtime.json",
+        TEMP_DIR / "mangapilot.runtime.json",
+        TEMP_DIR / "mangapilot.frontend.runtime.json",
     ):
         if not path.exists():
             continue
@@ -4238,7 +4238,7 @@ def uninstall_local(
     cli_links = _collect_cli_link_candidates(
         command_path=command_path, launch_path=launch_path
     )
-    script_path = (ROOT / "moviepilot").resolve()
+    script_path = (ROOT / "mangapilot").resolve()
     linked_cli_paths = [
         path
         for path in cli_links
@@ -4279,7 +4279,7 @@ def uninstall_local(
     else:
         print(f"  - 保留配置目录：{config_dir}")
 
-    if not _prompt_yes_no("第一次确认：是否继续卸载 MoviePilot", default=False):
+    if not _prompt_yes_no("第一次确认：是否继续卸载 MangaPilot", default=False):
         print_step("已取消卸载")
         return {"cancelled": True}
 
@@ -4396,7 +4396,7 @@ def _update_backend_ref(ref: str, *, fetch: bool = True) -> str:
     if ref == "latest":
         if current_branch == "HEAD":
             raise RuntimeError(
-                "当前仓库处于 detached HEAD 状态，请使用 `moviepilot update backend --ref <tag|branch>` 指定版本。"
+                "当前仓库处于 detached HEAD 状态，请使用 `mangapilot update backend --ref <tag|branch>` 指定版本。"
             )
         print_step(f"更新后端代码到当前分支最新版本：{current_branch}")
         run(["git", "pull", "--ff-only", "origin", current_branch], cwd=ROOT)
@@ -4413,9 +4413,9 @@ def _dev_update_enabled(args: argparse.Namespace) -> bool:
     """
     按命令选项及配置判定 DEV 模式，离线安装不继承 DEV 偏好。
     """
-    value = os.environ.get("MOVIEPILOT_UPDATE_DEV")
+    value = os.environ.get("MANGAPILOT_UPDATE_DEV")
     if value is None:
-        value = read_env_value("MOVIEPILOT_UPDATE_DEV") or "false"
+        value = read_env_value("MANGAPILOT_UPDATE_DEV") or "false"
     dev = args.dev if args.dev is not None else value.strip().lower() in {
         "1", "true", "yes", "y", "on"
     }
@@ -4524,7 +4524,7 @@ def run_agent_request(
         from app.startup.composition.cliagent import run_cli_agent_request
     except ModuleNotFoundError as exc:
         raise RuntimeError(
-            "当前环境尚未安装 MoviePilot 运行依赖，请先执行 moviepilot install deps 或 moviepilot setup"
+            "当前环境尚未安装 MangaPilot 运行依赖，请先执行 mangapilot install deps 或 mangapilot setup"
         ) from exc
 
     session = (session_id or "").strip()
@@ -4540,7 +4540,7 @@ def build_parser() -> argparse.ArgumentParser:
     """
     定义本地安装、显式更新和初始化命令的参数。
     """
-    parser = argparse.ArgumentParser(description="MoviePilot 本地安装与初始化工具")
+    parser = argparse.ArgumentParser(description="MangaPilot 本地安装与初始化工具")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     install_parser = subparsers.add_parser(
@@ -4657,7 +4657,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     agent_parser = subparsers.add_parser(
-        "agent", help="直接向 MoviePilot 智能体发送一次请求"
+        "agent", help="直接向 MangaPilot 智能体发送一次请求"
     )
     agent_parser.add_argument("message", nargs="+", help="发给智能体的文本请求")
     agent_parser.add_argument("--session", help="会话 ID，默认自动生成")
@@ -4680,7 +4680,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     update_parser.add_argument(
         "--dev", action=argparse.BooleanOptionalAction, default=None,
-        help="使用 DEV 更新模式，默认读取 MOVIEPILOT_UPDATE_DEV；--no-dev 关闭"
+        help="使用 DEV 更新模式，默认读取 MANGAPILOT_UPDATE_DEV；--no-dev 关闭"
     )
     update_parser.add_argument(
         "--frontend-version", help="前端版本，DEV 默认 latest，否则使用 version.py 中的 FRONTEND_VERSION"
@@ -4882,8 +4882,8 @@ def main() -> int:
             uninstall_local(
                 venv_dir=Path(args.venv),
                 config_dir=config_dir,
-                command_path=os.getenv("MOVIEPILOT_COMMAND_PATH"),
-                launch_path=os.getenv("MOVIEPILOT_LAUNCH_PATH"),
+                command_path=os.getenv("MANGAPILOT_COMMAND_PATH"),
+                launch_path=os.getenv("MANGAPILOT_LAUNCH_PATH"),
             )
             return 0
 

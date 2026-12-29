@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-通过 MoviePilot 本机配置调用下载器自身 API 的受控命令行工具。
+通过 MangaPilot 本机配置调用下载器自身 API 的受控命令行工具。
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ SCRIPT_PATH = Path(__file__).resolve()
 
 def _find_project_root() -> Optional[Path]:
     """
-    从运行环境或目录标记定位 MoviePilot 程序目录。
+    从运行环境或目录标记定位 MangaPilot 程序目录。
     """
     candidates = []
-    configured_root = os.environ.get("MOVIEPILOT_ROOT", "").strip()
+    configured_root = os.environ.get("MANGAPILOT_ROOT", "").strip()
     if configured_root:
         candidates.append(Path(configured_root).expanduser())
     for base in (Path.cwd().resolve(), SCRIPT_PATH.parent):
@@ -349,11 +349,11 @@ ACTIONS: dict[str, ActionSpec] = {
 
 def _ensure_project_import() -> None:
     """
-    确保脚本从任意工作目录都可导入 MoviePilot。
+    确保脚本从任意工作目录都可导入 MangaPilot。
     """
     if PROJECT_ROOT is None:
         raise RuntimeError(
-            "无法定位 MoviePilot 程序目录；请在程序目录执行，或设置 MOVIEPILOT_ROOT="
+            "无法定位 MangaPilot 程序目录；请在程序目录执行，或设置 MANGAPILOT_ROOT="
             "<程序目录> 后重试。"
         )
     project_path = str(PROJECT_ROOT)
@@ -929,7 +929,7 @@ def _build_parser() -> argparse.ArgumentParser:
     """
     构建固定命令和参数解析器。
     """
-    parser = argparse.ArgumentParser(description="MoviePilot 下载器 API 操作工具")
+    parser = argparse.ArgumentParser(description="MangaPilot 下载器 API 操作工具")
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("instances", help="列出已配置实例")
     capabilities = subparsers.add_parser("capabilities", help="列出允许的动作")

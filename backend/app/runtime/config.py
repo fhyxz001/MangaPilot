@@ -183,13 +183,13 @@ def _migrate_legacy_update_mode(
     迁移旧自动更新配置中的开发分支跟踪偏好。
     """
     if (
-        str(data.get("MOVIEPILOT_AUTO_UPDATE", "")).strip().lower() != "dev"
-        or "MOVIEPILOT_UPDATE_DEV" in data
+        str(data.get("MANGAPILOT_AUTO_UPDATE", "")).strip().lower() != "dev"
+        or "MANGAPILOT_UPDATE_DEV" in data
     ):
         return {}
 
-    data["MOVIEPILOT_UPDATE_DEV"] = True
-    return {"MOVIEPILOT_UPDATE_DEV": (None, True)}
+    data["MANGAPILOT_UPDATE_DEV"] = True
+    return {"MANGAPILOT_UPDATE_DEV": (None, True)}
 
 
 def _normalize_api_token(value: Any, original_value: Any) -> Tuple[Any, bool]:
@@ -318,7 +318,7 @@ class ConfigModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     # 基础应用配置
-    PROJECT_NAME: str = Field(default="MoviePilot", description='项目名称')
+    PROJECT_NAME: str = Field(default="MangaPilot", description='项目名称')
     APP_DOMAIN: str = Field(default="", description='域名 格式；https://movie-pilot.org')
     API_V1_STR: str = Field(default="/api/v1", description='API路径')
     FRONTEND_PATH: str = Field(default="/public", description='前端资源路径')
@@ -327,7 +327,7 @@ class ConfigModel(BaseModel):
     PORT: int = Field(default=3001, description='API监听端口')
     NGINX_PORT: int = Field(default=3000, description='前端监听端口')
     CONFIG_DIR: Optional[str] = Field(default=None, description='配置文件目录')
-    MOVIEPILOT_SAFE_MODE: bool = Field(default=False, description='安全模式，仅保留核心 API，跳过插件、调度器、监控、命令和工作流等扩展启动项')
+    MANGAPILOT_SAFE_MODE: bool = Field(default=False, description='安全模式，仅保留核心 API，跳过插件、调度器、监控、命令和工作流等扩展启动项')
     BTRFS_FSID_DEDUP: bool = Field(default=False, description='是否启用 Btrfs FSID 子卷容量去重（仅 Linux amd64/arm64）')
     DEBUG: bool = Field(default=False, description='是否调试模式')
     DEV: bool = Field(default=False, description='是否开发模式')
@@ -378,9 +378,9 @@ class ConfigModel(BaseModel):
     DB_SQLITE_MAX_OVERFLOW: int = Field(default=50, description='SQLite 连接池溢出数量')
     DB_POSTGRESQL_HOST: str = Field(default="localhost", description='PostgreSQL 主机地址')
     DB_POSTGRESQL_PORT: str = Field(default="5432", description='PostgreSQL 端口；使用 Unix Socket 时可留空')
-    DB_POSTGRESQL_DATABASE: str = Field(default="moviepilot", description='PostgreSQL 数据库名')
-    DB_POSTGRESQL_USERNAME: str = Field(default="moviepilot", description='PostgreSQL 用户名')
-    DB_POSTGRESQL_PASSWORD: str = Field(default="moviepilot", description='PostgreSQL 密码')
+    DB_POSTGRESQL_DATABASE: str = Field(default="mangapilot", description='PostgreSQL 数据库名')
+    DB_POSTGRESQL_USERNAME: str = Field(default="mangapilot", description='PostgreSQL 用户名')
+    DB_POSTGRESQL_PASSWORD: str = Field(default="mangapilot", description='PostgreSQL 密码')
     DB_POSTGRESQL_POOL_SIZE: int = Field(default=10, description='PostgreSQL 连接池大小')
     DB_POSTGRESQL_MAX_OVERFLOW: int = Field(default=50, description='PostgreSQL 连接池溢出数量')
     DB_ASYNC_POOL_TYPE: str = Field(
@@ -499,6 +499,7 @@ class ConfigModel(BaseModel):
     TMDB_API_KEY: str = Field(default="db55323b8d3e4154498498a75642b381", description='TMDB 接口访问密钥')
 
     # Bangumi配置
+    BANGUMI_API_KEY: str = Field(default="", description='Bangumi 开发者 API Key（Access Token），用于调用 Bangumi API，留空则匿名访问')
     BANGUMI_PROXY_ENABLE: bool = Field(default=False, description='是否启用 Bangumi 数据与图片代理')
     BANGUMI_API_DOMAIN: str = Field(default="", description='Bangumi API代理地址，留空使用官方地址')
     BANGUMI_IMAGE_DOMAIN: str = Field(default="", description='Bangumi图片代理地址，非空时把响应里的官方图片域名替换为该地址，留空则由后端代理端点直接拉取原始图片')
@@ -570,7 +571,7 @@ class ConfigModel(BaseModel):
     ALIPAN_APP_ID: str = Field(default="ac1bf04dc9fd4d9aaabb65b4a668d403", description='阿里云盘开放平台应用标识')
 
     # 系统升级配置
-    MOVIEPILOT_AUTO_UPDATE: Annotated[
+    MANGAPILOT_AUTO_UPDATE: Annotated[
         bool,
         SettingPolicy(
             before_convert=_normalize_legacy_update_mode,
@@ -578,7 +579,7 @@ class ConfigModel(BaseModel):
             serialize=_serialize_bool,
         ),
     ] = Field(default=False, description='自动检查稳定版本并提示升级，不自动下载或安装。')
-    MOVIEPILOT_UPDATE_DEV: Annotated[
+    MANGAPILOT_UPDATE_DEV: Annotated[
         bool, SettingPolicy(serialize=_serialize_bool)
     ] = Field(default=False, description='Docker 启动时跟踪开发分支；本地 CLI 仅在手动 update 时默认使用 DEV 模式。')
     AUTO_UPDATE_RESOURCE: bool = Field(default=True, description='后台检查站点资源包，确认后由启动器在进程拉起前应用')
@@ -702,7 +703,7 @@ class ConfigModel(BaseModel):
     )
 
     # 下载配置
-    TORRENT_TAG: str = Field(default="MOVIEPILOT", description='种子标签')
+    TORRENT_TAG: str = Field(default="MANGAPILOT", description='种子标签')
     DOWNLOAD_SUBTITLE: bool = Field(default=True, description='下载站点字幕')
     DOWNLOAD_TMPEXT: list[str] = Field(default_factory=lambda: [".!qb", ".part"], description='下载器临时文件后缀')
 
@@ -848,7 +849,7 @@ class ConfigModel(BaseModel):
     )
     COMMUNITY_MEDALS_ENABLE: bool = Field(
         default=True,
-        description='社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MoviePilot 服务端开放该功能',
+        description='社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MangaPilot 服务端开放该功能',
     )
 
     # 飞书通知配置
@@ -957,7 +958,7 @@ class ConfigModel(BaseModel):
 
     # AI智能体配置
     AI_AGENT_ENABLE: bool = Field(default=False, description='AI智能体开关')
-    AI_AGENT_KNOWLEDGE_ENABLE: bool = Field(default=True, description='是否允许 Agent 使用 MoviePilot Server 的中心知识工具')
+    AI_AGENT_KNOWLEDGE_ENABLE: bool = Field(default=True, description='是否允许 Agent 使用 MangaPilot Server 的中心知识工具')
     AGENT_INTERACTIVE_PRIORITY: bool = Field(default=True, description='为交互式智能助手隔离执行容量，并让新启动的非关键后台服务有限避让')
     AGENT_BACKGROUND_DEFER_SECONDS: int = Field(default=30, ge=0, description='交互活跃时非关键后台服务最多避让的秒数，0为不避让；不暂停已开始的任务')
     AGENT_LLM_TIMEOUT: int = Field(default=180, ge=0, description='Agent单次模型请求的总超时秒数，包含供应商重试；0为不限制')
@@ -1032,7 +1033,7 @@ def _get_secrets_dir() -> Optional[str]:
     :return: secrets 目录路径；关闭时返回 None
     """
     value = os.environ.get(
-        "MOVIEPILOT_SECRETS_DIR", os.environ.get("SECRETS_DIR", "/run/secrets")
+        "MANGAPILOT_SECRETS_DIR", os.environ.get("SECRETS_DIR", "/run/secrets")
     ).strip()
     return None if value.lower() in {"", "false", "off", "0"} else value
 
@@ -1742,7 +1743,7 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
         仅配置单边密钥时返回空密钥以避免公私钥错配。
         """
         subject = (self.VAPID_SUBJECT or "").strip() or (
-            f"mailto:{self.SUPERUSER or 'moviepilot'}@movie-pilot.org"
+            f"mailto:{self.SUPERUSER or 'mangapilot'}@movie-pilot.org"
         )
         custom_public = (self.VAPID_PUBLIC_KEY or "").strip()
         custom_private = (self.VAPID_PRIVATE_KEY or "").strip()
@@ -1767,7 +1768,7 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
 
     def MP_DOMAIN(self, url: Optional[str] = None) -> Optional[str]:
         """
-        将相对路径组合为当前 MoviePilot 对外访问地址。
+        将相对路径组合为当前 MangaPilot 对外访问地址。
         """
         if not self.APP_DOMAIN:
             return None

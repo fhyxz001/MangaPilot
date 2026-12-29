@@ -213,7 +213,7 @@ class OwnedThreadPoolExecutor(IdleCacheReleasingThreadPoolExecutor):
 # 事件循环默认执行器的 worker 上限，与标准库 ThreadPoolExecutor 默认值一致
 DEFAULT_LOOP_EXECUTOR_WORKERS = min(32, (os.process_cpu_count() or 1) + 4)
 # 默认执行器 worker 的线程名前缀，线程快照中与其他线程池区分
-DEFAULT_LOOP_EXECUTOR_THREAD_PREFIX = "moviepilot-asyncio"
+DEFAULT_LOOP_EXECUTOR_THREAD_PREFIX = "mangapilot-asyncio"
 # 已安装默认执行器的事件循环；循环回收后条目自动消失，重复安装时复用同一执行器
 _installed_loop_executors: weakref.WeakKeyDictionary[
     asyncio.AbstractEventLoop, IdleCacheReleasingThreadPoolExecutor

@@ -1,5 +1,5 @@
 """
-根据 MoviePilot Wiki 清单生成发版快照中的插件市场默认值。
+根据 MangaPilot Wiki 清单生成发版快照中的插件市场默认值。
 """
 
 import argparse
@@ -149,7 +149,7 @@ def _generate_plugin_market_default(wiki_file: Path, config_file: Path) -> list[
     if not repos:
         raise ValueError("Wiki 插件仓库清单为空")
     if OFFICIAL_PLUGIN_MARKET not in repos:
-        raise ValueError("Wiki 插件仓库清单缺少 MoviePilot 官方插件仓库")
+        raise ValueError("Wiki 插件仓库清单缺少 MangaPilot 官方插件仓库")
 
     source = config_file.read_text(encoding="utf-8")
     start, end, indent, field_meta = _find_plugin_market_assignment(source)

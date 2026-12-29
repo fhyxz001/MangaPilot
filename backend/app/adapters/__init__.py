@@ -1,3 +1,3 @@
 """
-MoviePilot 技术与外部系统适配器。
+MangaPilot 技术与外部系统适配器。
 """

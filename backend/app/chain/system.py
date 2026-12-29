@@ -640,7 +640,7 @@ class SystemChain(_SystemUpdateChain):
                     channel=channel,
                     source=source,
                     title=(
-                        "MoviePilot 更新安装完成！\n"
+                        "MangaPilot 更新安装完成！\n"
                         f"当前后端版本：{runtime_version.get_app_version()}\n"
                         f"当前前端版本：{runtime_version.get_frontend_version()}"
                     ),

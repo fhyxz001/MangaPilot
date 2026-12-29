@@ -106,10 +106,10 @@ class DoctorFinding:
 @dataclass
 class DoctorReport:
     """
-    MoviePilot 离线诊断报告。
+    MangaPilot 离线诊断报告。
 
     :param generated_at: 生成报告时的时间，序列化时保留到秒
-    :param version: 本次诊断对应的 MoviePilot 版本
+    :param version: 本次诊断对应的 MangaPilot 版本
     :param environment: 运行平台、配置路径和进程等环境信息
     :param findings: 按检查顺序收集的发现项，每份报告独立创建空列表
     :param schema_version: 报告结构版本，默认为 1，供消费方识别字段协议

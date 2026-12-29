@@ -129,14 +129,14 @@ class ConfigurationEventPort(Protocol):
 
 class ServerInfoPort(Protocol):
     """
-    MoviePilot Server 查询能力的最小端口。
+    MangaPilot Server 查询能力的最小端口。
     """
 
     async def user_global(self) -> dict[str, Any]:
         """
         返回当前用户的服务端权限投影。
 
-        :return: 当前用户在 MoviePilot Server 上的权限与权益数据
+        :return: 当前用户在 MangaPilot Server 上的权限与权益数据
         """
         ...
 
@@ -144,7 +144,7 @@ class ServerInfoPort(Protocol):
         """
         返回匿名安装版本统计。
 
-        :return: MoviePilot Server 提供的匿名安装版本统计数据
+        :return: MangaPilot Server 提供的匿名安装版本统计数据
         """
         ...
 
@@ -472,7 +472,7 @@ class SystemService:
 
     async def user_global(self) -> dict[str, Any]:
         """
-        返回 MoviePilot Server 用户权限投影。
+        返回 MangaPilot Server 用户权限投影。
         """
         return await self._server.user_global()
 

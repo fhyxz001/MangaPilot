@@ -30,7 +30,7 @@ const pendingTarget = ref<SystemUpdateTarget | null>(null)
 let restartTimer: ReturnType<typeof setTimeout> | null = null
 let reminderTimer: ReturnType<typeof setTimeout> | null = null
 
-const REMINDER_STORAGE_KEY = 'moviepilot.system-update-reminders'
+const REMINDER_STORAGE_KEY = 'mangapilot.system-update-reminders'
 const SNOOZE_DURATION = 24 * 60 * 60 * 1000
 
 type ReminderPhase = 'available' | 'ready'

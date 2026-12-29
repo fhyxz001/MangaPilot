@@ -1081,7 +1081,7 @@ def _normalize_safe_windows_path(raw_path: str) -> PureWindowsPath:
     """
     按 Windows 语义规范化盘符绝对路径，两种分隔符均参与已配置下载根的范围校验。
 
-    不依赖 MoviePilot 宿主操作系统；UNC、盘符相对路径和上级目录仍不允许。
+    不依赖 MangaPilot 宿主操作系统；UNC、盘符相对路径和上级目录仍不允许。
     """
     if not raw_path:
         raise ValueError("保存路径不能为空")

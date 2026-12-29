@@ -196,7 +196,7 @@ function ensureThemeColorMeta(themeColor: string) {
 /** 通知启动层刷新浏览器 Tab 图标，图标颜色与当前主题主色保持一致。 */
 export function syncThemeFavicon(primaryColor: string) {
   window.dispatchEvent(
-    new CustomEvent('moviepilot-theme-primary-color-change', {
+    new CustomEvent('mangapilot-theme-primary-color-change', {
       detail: { color: primaryColor },
     }),
   )

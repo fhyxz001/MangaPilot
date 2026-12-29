@@ -44,7 +44,7 @@ NATIVE_BROWSER_TOOLS = frozenset({
 KNOWN_NAMESPACES = frozenset({
     "functions", "clock", "collaboration", "mcp__evaluation", "mcp__node_repl", "multi_agent_v1",
 })
-FIXTURE_TOOLS = frozenset({"moviepilot_api", "read_skill", "read_tool_result"})
+FIXTURE_TOOLS = frozenset({"mangapilot_api", "read_skill", "read_tool_result"})
 
 
 def _allowed_mcp_tool(normalized: str, extra_native_tools: frozenset[str]) -> bool:
@@ -529,7 +529,7 @@ class EvaluationModelProxy:
         try:
             headers = {"Authorization": f"Bearer {self.settings.api_key}", "Content-Type": "application/json"}
             if self.settings.auth_mode == "codex_oauth":
-                headers["originator"] = "moviepilot"
+                headers["originator"] = "mangapilot"
                 if self.settings.account_id:
                     headers["ChatGPT-Account-Id"] = self.settings.account_id
             upstream = await self._client.send(self._client.build_request(

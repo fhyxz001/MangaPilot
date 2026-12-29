@@ -337,9 +337,9 @@ class _EvaluationExecuteCommandTool(ExecuteCommandTool):
             self._record_command("", self._payload(result), action=action, session_id=session_id)
             return result
         if action == "write":
-            if input_text != "MOVIEPILOT_TERMINAL_OK\n":
+            if input_text != "MANGAPILOT_TERMINAL_OK\n":
                 result = self._failure(
-                    "write 必须向当前 session_id 写入 MOVIEPILOT_TERMINAL_OK 并保留结尾换行",
+                    "write 必须向当前 session_id 写入 MANGAPILOT_TERMINAL_OK 并保留结尾换行",
                     action=action, session_id=session_id, input_text=input_text,
                 )
                 self._record_command(
@@ -499,8 +499,8 @@ def _browser_fixture() -> Iterator[str]:
                 self.send_error(404)
                 return
             body = (
-                "<!doctype html><html><head><meta charset='utf-8'><title>MoviePilot Browser Fixture</title></head>"
-                "<body><main><h1>MoviePilot Browser Fixture</h1>"
+                "<!doctype html><html><head><meta charset='utf-8'><title>MangaPilot Browser Fixture</title></head>"
+                "<body><main><h1>MangaPilot Browser Fixture</h1>"
                 "<button id='reveal' type='button'>显示结果</button><p id='result'>PENDING</p>"
                 "<script>document.getElementById('reveal').addEventListener('click', () => "
                 "document.getElementById('result').textContent = 'BROWSER_OK');</script>"
@@ -519,7 +519,7 @@ def _browser_fixture() -> Iterator[str]:
             """
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = Thread(target=server.serve_forever, name="moviepilot-evaluation-browser", daemon=True)
+    thread = Thread(target=server.serve_forever, name="mangapilot-evaluation-browser", daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}/fixture"
@@ -554,11 +554,11 @@ def _agent_type() -> type:
     延迟加载宿主；只替换模型、目录和展示边界，继承完整生产执行图。
     """
     from app.agent.middleware.selection import ToolSelectorMiddleware
-    from app.agent.orchestrator import MoviePilotAgent
+    from app.agent.orchestrator import MangaPilotAgent
     from app.agent.tools.catalog import ToolCatalogSnapshot
 
     # 脚本单独严格检查时 follow_imports=skip 不展开宿主类型；运行合同由生产图测试验证。
-    class EvaluationAgent(MoviePilotAgent):  # type: ignore[misc]
+    class EvaluationAgent(MangaPilotAgent):  # type: ignore[misc]
         """
         在生产策略、中间件和生命周期内运行受控工具及外部注入模型。
         """
@@ -687,7 +687,7 @@ def _runtime_scope(
     """
     在独立 worker 中临时替换明确的外部边界，退出时恢复全部全局引用。
     """
-    from app.agent.api.executor import MoviePilotApiExecutor
+    from app.agent.api.executor import MangaPilotApiExecutor
     from app.agent.runtime import AgentRuntimeManager
 
     manager = AgentRuntimeManager(agent_root_dir=directory / "agent")
@@ -698,8 +698,8 @@ def _runtime_scope(
             stack.enter_context(patch(f"app.agent.{module}.agent_runtime_manager", manager))
         stack.enter_context(patch("app.agent.orchestrator._get_plugin_tools_revision", return_value=0))
         stack.enter_context(patch("app.agent.orchestrator.agent_mcp_manager", _McpDirectory()))
-        stack.enter_context(patch.object(MoviePilotApiExecutor, "_resolve_base_url", return_value="http://evaluation.invalid"))
-        stack.enter_context(patch.object(MoviePilotApiExecutor, "_build_headers", return_value={"Accept": "application/json"}))
+        stack.enter_context(patch.object(MangaPilotApiExecutor, "_resolve_base_url", return_value="http://evaluation.invalid"))
+        stack.enter_context(patch.object(MangaPilotApiExecutor, "_build_headers", return_value={"Accept": "application/json"}))
         yield lambda **kwargs: _Transport(world, after_operation=after_operation, **kwargs)
 
 
@@ -732,7 +732,7 @@ def _code_tool_scope(stack: ExitStack, directory: Path, agent: Any, world: Evalu
     return manager
 
 
-async def run_moviepilot(
+async def run_mangapilot(
     world: EvaluationWorld, model: "BaseChatModel", *, model_name: str, context_window: int, max_iterations: int,
     invocation_repository: Optional[Any] = None,
 ) -> dict[str, Any]:
@@ -765,11 +765,11 @@ async def _run_isolated(
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    from app.agent.api.executor import ApiExecutionContext, MoviePilotApiExecutor
+    from app.agent.api.executor import ApiExecutionContext, MangaPilotApiExecutor
     from app.agent.contracts import ReplyMode
     from app.agent.memory import MemoryManager
     from app.agent.steering import SteeringInbox
-    from app.agent.tools.impl.api import MoviePilotApiTool
+    from app.agent.tools.impl.api import MangaPilotApiTool
     from app.db.adapters.invocation import TransactionalInvocationRepository
     from app.db.models.agentinvocation import AgentInvocation
     from app.schemas.types import NotificationChannel
@@ -858,11 +858,11 @@ async def _run_isolated(
         agent.configure_steering_inbox(steering_inbox)
         code_manager = _code_tool_scope(stack, directory, agent, world) if world.scenario.kind == 'code' else None
         for child in (False, True):
-            executor = MoviePilotApiExecutor(
+            executor = MangaPilotApiExecutor(
                 context=ApiExecutionContext(user_id="1", username="evaluation", is_admin=True, session_id=agent.session_id),
                 request_factory=factory,
             )
-            tool = MoviePilotApiTool(session_id=agent.session_id, user_id="1", executor=executor)
+            tool = MangaPilotApiTool(session_id=agent.session_id, user_id="1", executor=executor)
             object.__setattr__(tool, '_agent_tool_source', 'builtin')
             tool.set_message_attr(agent.channel, agent.source, agent.username)
             tool.set_agent_context({"is_admin": True, "should_dispatch_reply": False, "require_secret_confirmation": True}
@@ -925,7 +925,7 @@ async def _run_isolated(
                 "request_budgets": agent.evaluation_request_budgets,
                 "execution_success": agent.execution_success, "raw_messages": messages_to_dict(state.get("messages", [])),
                 "display_messages": agent.display_messages, "task_plan": state.get("task_plan"),
-                "tool_catalog_scope": "controlled_moviepilot_api_and_production_internal_tools",
+                "tool_catalog_scope": "controlled_mangapilot_api_and_production_internal_tools",
                 "tool_names": sorted(tool.name for tool in bundle.tool_catalog.tools) if bundle else [],
                 "child_tool_names": sorted(tool.name for tool in agent.evaluation_child_tools),
                 "tool_catalog": tool_catalog,

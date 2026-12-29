@@ -77,7 +77,7 @@ class PythonKernel:
         os.chmod(self.directory, 0o700)
         if os.name != 'nt':
             self._socket_directory = tempfile.mkdtemp(prefix='mp-code-', dir='/tmp')
-        for name, source in (('moviepilot_tools.py', build_client(self.tools, self.schemas)), ('kernel.py', RUNNER_SOURCE)):
+        for name, source in (('mangapilot_tools.py', build_client(self.tools, self.schemas)), ('kernel.py', RUNNER_SOURCE)):
             descriptor = os.open(self.directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
                 stream.write(source)
@@ -121,9 +121,9 @@ class PythonKernel:
             raise RuntimeError('Python kernel closed during preparation')
         await self._listen()
         environment = child_environment(dict(os.environ))
-        environment.update(MOVIEPILOT_RPC_SOCKET=self.endpoint, MOVIEPILOT_RPC_TOKEN=self._token,
-                           MOVIEPILOT_RPC_PERSISTENT='1', MOVIEPILOT_KERNEL_SENTINEL=self._sentinel,
-                           MOVIEPILOT_KERNEL_SPILL_DIR=str(self.directory))
+        environment.update(MANGAPILOT_RPC_SOCKET=self.endpoint, MANGAPILOT_RPC_TOKEN=self._token,
+                           MANGAPILOT_RPC_PERSISTENT='1', MANGAPILOT_KERNEL_SENTINEL=self._sentinel,
+                           MANGAPILOT_KERNEL_SPILL_DIR=str(self.directory))
         options = self._watch.prepare(environment)
         self._spawn = self._own(get_task_registry().create(asyncio.create_subprocess_exec(
             sys.executable, str(self.directory / 'kernel.py'), cwd=self.cwd, env=environment,

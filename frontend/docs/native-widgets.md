@@ -1,7 +1,7 @@
 # App 小组件桥
 
 普通网页、PWA 和旧 App 不启用此能力，也不会新增小组件请求。新容器须在主文档开始时
-声明 `MoviePilotNative.widgetsVersion = 1`，双方通过 `web.ready` / `host.configure`
+声明 `MangaPilotNative.widgetsVersion = 1`，双方通过 `web.ready` / `host.configure`
 协商 `widgets.v1`，且完成原生导航接管后才可使用。
 
 ## 固定操作

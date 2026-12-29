@@ -117,7 +117,7 @@ async def get_root() -> PlainTextResponse:
     """
     返回 CookieCloud 兼容服务的根路径说明。
     """
-    return PlainTextResponse("Hello MoviePilot! COOKIECLOUD API ROOT = /cookiecloud")
+    return PlainTextResponse("Hello MangaPilot! COOKIECLOUD API ROOT = /cookiecloud")
 
 
 @cookie_router.post(
@@ -135,7 +135,7 @@ async def post_root() -> PlainTextResponse:
     """
     通过 POST 返回 CookieCloud 兼容服务的根路径说明。
     """
-    return PlainTextResponse("Hello MoviePilot! COOKIECLOUD API ROOT = /cookiecloud")
+    return PlainTextResponse("Hello MangaPilot! COOKIECLOUD API ROOT = /cookiecloud")
 
 
 @cookie_router.post(

@@ -45,7 +45,7 @@ class BackupArtifact:
     :param created_at: 从受管文件名解析的本地创建时间
     :param path: 正式备份文件在受管目录内的路径
     :param size: 正式备份文件大小，单位为字节
-    :param target: 备份所属数据库目标，默认 moviepilot
+    :param target: 备份所属数据库目标，默认 mangapilot
     """
 
     name: str
@@ -53,7 +53,7 @@ class BackupArtifact:
     created_at: datetime
     path: Path
     size: int
-    target: str = "moviepilot"
+    target: str = "mangapilot"
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,7 +198,7 @@ class BackupArtifactStore(Protocol):
         db_type: str,
         created_at: datetime,
         suffix: str,
-        target: str = "moviepilot",
+        target: str = "mangapilot",
         version: str | None = None,
     ) -> str:
         """
@@ -207,7 +207,7 @@ class BackupArtifactStore(Protocol):
         :param db_type: 备份数据库类型，sqlite 或 postgresql
         :param created_at: 用于文件命名的本地创建时间
         :param suffix: 数据库备份格式扩展名，包括前导点
-        :param target: 备份所属目标标识，默认 moviepilot
+        :param target: 备份所属目标标识，默认 mangapilot
         :param version: 写入文件名的版本号；None 时主程序目标使用当前版本，其他目标可省略
         :return: 当前尚未占用的受管备份文件名，重名时添加序号
         """
@@ -225,7 +225,7 @@ class BackupArtifactStore(Protocol):
         从受管文件名读取备份目标。
 
         :param name: 符合受管命名规则的正式备份文件名
-        :return: 文件名中的备份目标；旧格式归属于 moviepilot
+        :return: 文件名中的备份目标；旧格式归属于 mangapilot
         """
 
     def created_at(self, name: str) -> datetime:
@@ -271,7 +271,7 @@ class DatabaseBackupService:
         artifact_store_factory: BackupArtifactStoreFactory,
         policy_reader: Callable[[], BackupPolicy],
         clock: Callable[[], datetime] = datetime.now,
-        target: str = "moviepilot",
+        target: str = "mangapilot",
         version: str | None = None,
     ) -> None:
         """

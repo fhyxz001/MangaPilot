@@ -209,7 +209,7 @@ class HDAreaSpider:
 
     def _parse_item(self, item: dict[str, Any]) -> dict[str, Any]:
         """
-        将 API 种子字段投影为 MoviePilot 资源，直接使用服务端当前有效的促销倍率。
+        将 API 种子字段投影为 MangaPilot 资源，直接使用服务端当前有效的促销倍率。
 
         :param item: data.items 中的一条种子记录
         :return: 标准种子字段；共享或未知分类保持未知，不靠 Torznab 聚合号猜测媒体类型

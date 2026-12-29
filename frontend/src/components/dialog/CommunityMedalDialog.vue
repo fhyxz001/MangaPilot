@@ -197,7 +197,7 @@ async function save() {
       line,
       font: getComputedStyle(document.body).fontFamily,
     })
-    downloadBlob(blob, `MoviePilot-${title}.png`)
+    downloadBlob(blob, `MangaPilot-${title}.png`)
   } catch {
     saveFailed.value = true
   } finally {

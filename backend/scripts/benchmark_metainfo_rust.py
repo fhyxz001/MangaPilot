@@ -306,7 +306,7 @@ def validate_rust_runtime() -> None:
     if not isinstance(video_probe, dict) or video_probe.get("en_name") != "Benchmark Movie":
         raise RuntimeError("Rust 影视解析探针未返回有效结果，拒绝测量 Python 回退")
     if not callable(getattr(rust_accel, "parse_metamusic", None)):
-        raise RuntimeError("MoviePilot 后端缺少 rust_accel.parse_metamusic 适配器")
+        raise RuntimeError("MangaPilot 后端缺少 rust_accel.parse_metamusic 适配器")
     extension = getattr(rust_accel, "_moviepilot_rust", None)
     if not callable(getattr(extension, "parse_metamusic_fast", None)):
         raise RuntimeError("moviepilot-rust 版本过旧，缺少 parse_metamusic_fast")

@@ -485,7 +485,7 @@ def get_global_setting(token: str) -> _SchemaResponse[dict[str, Any]]:
     查询非敏感系统设置（默认鉴权）
     仅包含登录前UI初始化必需的字段
     """
-    if token != "moviepilot":
+    if token != "mangapilot":
         raise HTTPException(status_code=403, detail="Forbidden")
 
     # 白名单模式，仅包含登录前UI初始化必需的字段
@@ -848,14 +848,14 @@ async def get_message(
 async def _get_logging_impl(
     request: Request,
     length: Optional[int] = 50,
-    logfile: Optional[str] = "moviepilot.log",
+    logfile: Optional[str] = "mangapilot.log",
     _: _SchemaTokenPayload = Depends(_verify_log_resource_superuser),
     runtime: HostRuntime = Depends(get_host_runtime),
 ) -> Response | StreamingResponse:
     """
     把应用服务提供的日志数据映射为文本或 SSE 响应。
     """
-    resolved_logfile = logfile or "moviepilot.log"
+    resolved_logfile = logfile or "mangapilot.log"
     if length == -1:
         try:
             return Response(
@@ -909,7 +909,7 @@ async def _get_logging_impl(
 async def get_logging(
     request: Request,
     length: Optional[int] = 50,
-    logfile: Optional[str] = "moviepilot.log",
+    logfile: Optional[str] = "mangapilot.log",
     _: _SchemaTokenPayload = Depends(_verify_log_resource_superuser),
     runtime: HostRuntime = Depends(get_host_runtime),
 ) -> Response | StreamingResponse:

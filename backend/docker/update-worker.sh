@@ -10,8 +10,8 @@ export VENV_PATH CONFIG_DIR
 # venv 的可读权限在依赖同步成功后单独归一，不复用后端的 UMASK。
 umask 022
 SUPERVISOR_CONFIG="/etc/supervisor/supervisord.conf"
-RESTART_REQUEST_FILE="${CONFIG_DIR}/temp/moviepilot.pending_supervisor_restart"
-INSTALL_MANIFEST="${CONFIG_DIR}/temp/moviepilot-update/install.json"
+RESTART_REQUEST_FILE="${CONFIG_DIR}/temp/mangapilot.pending_supervisor_restart"
+INSTALL_MANIFEST="${CONFIG_DIR}/temp/mangapilot-update/install.json"
 
 function INFO() {
     echo "[INFO] ${1}"

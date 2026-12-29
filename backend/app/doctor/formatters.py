@@ -33,7 +33,7 @@ def format_text_report(report: DoctorReport) -> str:
     :return: 以换行符分隔的报告文本，不附加终端颜色控制符
     """
     lines = [
-        "MoviePilot Doctor",
+        "MangaPilot Doctor",
         "",
         f"状态: {STATUS_LABELS.get(report.status.value, report.status.value)}",
         f"版本: {report.version}",

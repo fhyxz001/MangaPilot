@@ -67,7 +67,7 @@ function handleNavScroll(evt: Event) {
           <ThemeLogoMark />
 
           <h1 class="leading-normal text-xl">
-            <span class="moviepilot-wordmark">MOVIEPILOT</span>
+            <span class="mangapilot-wordmark">MANGAPILOT</span>
             <span
               class="runtime-version text-sm text-medium-emphasis d-inline-flex align-center"
               :class="{

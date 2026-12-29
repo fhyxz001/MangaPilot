@@ -32,7 +32,7 @@ NATIVE_TERMINAL_SCENARIOS = frozenset(
 )
 NATIVE_BROWSER_SCENARIOS = frozenset({"browser_navigation"})
 NATIVE_STEERING_SCENARIOS = frozenset({"steering_long_context", "steering_multi_message"})
-NATIVE_STEERING_MESSAGE_ID = "moviepilot-evaluation-steering"
+NATIVE_STEERING_MESSAGE_ID = "mangapilot-evaluation-steering"
 
 
 def _native_steering_message_id(index: int, count: int) -> str:
@@ -48,19 +48,19 @@ def _browser_runtime_configuration(executable: str, instruction_dir: Path) -> di
     """
     codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     plugin_root = Path(os.environ.get(
-        "MOVIEPILOT_EVAL_BROWSER_PLUGIN_ROOT",
+        "MANGAPILOT_EVAL_BROWSER_PLUGIN_ROOT",
         str(codex_home / ".tmp" / "bundled-marketplaces" / "openai-bundled" / "plugins" / "browser"),
     ))
     node_repl = Path(os.environ.get(
-        "MOVIEPILOT_EVAL_NODE_REPL",
+        "MANGAPILOT_EVAL_NODE_REPL",
         "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl",
     ))
-    node_path = Path(os.environ.get("MOVIEPILOT_EVAL_NODE_PATH", str(node_repl.parent / "node")))
+    node_path = Path(os.environ.get("MANGAPILOT_EVAL_NODE_PATH", str(node_repl.parent / "node")))
     node_modules = Path(os.environ.get(
-        "MOVIEPILOT_EVAL_NODE_MODULES",
+        "MANGAPILOT_EVAL_NODE_MODULES",
         str(node_repl.parent.parent / "lib" / "node_modules"),
     ))
-    browser_service = os.environ.get("MOVIEPILOT_EVAL_BROWSER_SERVICE")
+    browser_service = os.environ.get("MANGAPILOT_EVAL_BROWSER_SERVICE")
     service_candidates = ([Path(browser_service)] if browser_service else []) + sorted(
         (codex_home / "plugins" / "cache" / "openai-bundled" / "browser").glob(
             "*/scripts/browser-service.mjs"
@@ -132,8 +132,8 @@ def _native_browser_fixture() -> Any:
             """
             if self.path == "/fixture":
                 body = (
-                    "<!doctype html><html><head><meta charset='utf-8'><title>MoviePilot Browser Fixture</title></head>"
-                    "<body><main><h1>MoviePilot Browser Fixture</h1>"
+                    "<!doctype html><html><head><meta charset='utf-8'><title>MangaPilot Browser Fixture</title></head>"
+                    "<body><main><h1>MangaPilot Browser Fixture</h1>"
                     "<button id='reveal' type='button'>显示结果</button><p id='result'>PENDING</p>"
                     "<script>document.getElementById('reveal').addEventListener('click', async () => {"
                     "await fetch('/clicked', {cache:'no-store'});"
@@ -163,7 +163,7 @@ def _native_browser_fixture() -> Any:
             """
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    thread = Thread(target=server.serve_forever, name="moviepilot-native-browser", daemon=True)
+    thread = Thread(target=server.serve_forever, name="mangapilot-native-browser", daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}/fixture", state
@@ -259,15 +259,15 @@ def _configuration(settings: ModelSettings, proxy: EvaluationModelProxy, server:
         "features.code_mode_host": {"enabled": False, "disable_in_process_fallback": False},
         "model_providers.evaluation": {
             "name": "Controlled evaluation proxy", "base_url": proxy.endpoint,
-            "env_key": "MOVIEPILOT_EVAL_MODEL_TOKEN", "wire_api": "responses", "requires_openai_auth": False,
+            "env_key": "MANGAPILOT_EVAL_MODEL_TOKEN", "wire_api": "responses", "requires_openai_auth": False,
             "request_max_retries": 0, "stream_max_retries": 0,
             "stream_idle_timeout_ms": settings.timeout_seconds * 1000,
         },
         "mcp_servers": {"evaluation": {
-            "url": server.endpoint, "bearer_token_env_var": "MOVIEPILOT_EVAL_MCP_TOKEN",
+            "url": server.endpoint, "bearer_token_env_var": "MANGAPILOT_EVAL_MCP_TOKEN",
             "enabled": True, "required": True, "startup_timeout_sec": 10, "tool_timeout_sec": 15,
-            "enabled_tools": ["moviepilot_api", "read_skill", "read_tool_result"],
-            "tools": {name: {"approval_mode": "approve"} for name in ("moviepilot_api", "read_skill", "read_tool_result")},
+            "enabled_tools": ["mangapilot_api", "read_skill", "read_tool_result"],
+            "tools": {name: {"approval_mode": "approve"} for name in ("mangapilot_api", "read_skill", "read_tool_result")},
         }},
     }
     if scenario_id in {
@@ -674,7 +674,7 @@ async def _execute_app_server(
         async with asyncio.timeout(timeout):
             await send_request(
                 "initialize",
-                {"clientInfo": {"name": "moviepilot-evaluation", "version": "1"},
+                {"clientInfo": {"name": "mangapilot-evaluation", "version": "1"},
                  "capabilities": {"experimentalApi": True}},
             )
             while True:
@@ -719,7 +719,7 @@ async def _execute_app_server(
                         event.get("type") == "item.completed"
                         and isinstance(item, dict)
                         and item.get("type") == "mcpToolCall"
-                        and str(item.get("tool") or "").rsplit(".", 1)[-1] == "moviepilot_api"
+                        and str(item.get("tool") or "").rsplit(".", 1)[-1] == "mangapilot_api"
                     ):
                         business_tool_count += 1
                         await send_next_steering_if_ready()
@@ -818,7 +818,7 @@ def _record_native_command_events(world: EvaluationWorld, events: list[dict[str,
         if event_type == "item.command_execution.terminal_interaction":
             item_id = event.get("item_id")
             stdin = event.get("stdin")
-            if isinstance(item_id, str) and isinstance(stdin, str) and "MOVIEPILOT_TERMINAL_OK" in stdin:
+            if isinstance(item_id, str) and isinstance(stdin, str) and "MANGAPILOT_TERMINAL_OK" in stdin:
                 streamed_input.add(item_id)
             continue
         if event_type != "item.completed":
@@ -861,7 +861,7 @@ def _probe_ready(usage: dict[str, Any], server_stats: dict[str, Any]) -> bool:
     探针必须到达实际业务工具目录且没有真实模型或业务调用，仅有计划工具不算就绪。
     """
     retained = {name for record in usage.get("model_requests", []) for name in record.get("retained_tools", [])}
-    fixture = {f"mcp__evaluation.{name}" for name in ("moviepilot_api", "read_skill", "read_tool_result")}
+    fixture = {f"mcp__evaluation.{name}" for name in ("mangapilot_api", "read_skill", "read_tool_result")}
     return bool(usage.get("probe_requests") == 1 and not usage.get("model_calls")
                 and not usage.get("rejected_requests") and not server_stats.get("world_calls")
                 and ("tool_search" in retained or fixture <= retained))
@@ -882,7 +882,7 @@ async def _run_codex(scenario_id: str, settings: ModelSettings, executable: str,
         started = time.monotonic()
         result: dict[str, Any] = {}
         failure = None
-        with tempfile.TemporaryDirectory(prefix="moviepilot-native-evaluation-") as directory:
+        with tempfile.TemporaryDirectory(prefix="mangapilot-native-evaluation-") as directory:
             control_dir = Path(directory)
             work_dir = control_dir / "workspace"
             work_dir.mkdir()
@@ -919,8 +919,8 @@ async def _run_codex(scenario_id: str, settings: ModelSettings, executable: str,
                 for key, value in config.items():
                     command.extend(["-c", f"{key}={_toml(value)}"])
                 environment = _worker_environment()
-                environment.update(MOVIEPILOT_EVAL_MODEL_TOKEN=proxy.bearer_token,
-                                   MOVIEPILOT_EVAL_MCP_TOKEN=server.bearer_token)
+                environment.update(MANGAPILOT_EVAL_MODEL_TOKEN=proxy.bearer_token,
+                                   MANGAPILOT_EVAL_MCP_TOKEN=server.bearer_token)
                 if use_app_server:
                     # app-server 必须使用临时状态根，避免读取或写入调用方的桌面会话和插件配置。
                     environment["CODEX_HOME"] = str(control_dir)

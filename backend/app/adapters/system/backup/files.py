@@ -100,7 +100,7 @@ class BackupFiles:
         db_type: str,
         created_at: datetime,
         suffix: str,
-        target: str = "moviepilot",
+        target: str = "mangapilot",
         version: str | None = None,
     ) -> str:
         """
@@ -110,7 +110,7 @@ class BackupFiles:
         if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z_-]*", target):
             raise ValueError("数据库备份目标或版本号无法用于文件命名")
         normalized_version = version.strip() if version else None
-        if normalized_version is None and target == "moviepilot":
+        if normalized_version is None and target == "mangapilot":
             normalized_version = get_app_version().strip()
         if normalized_version:
             if not normalized_version.startswith("v"):
@@ -139,9 +139,9 @@ class BackupFiles:
     @staticmethod
     def target(name: str) -> str:
         """
-        从受管文件名读取备份目标，旧格式归属于 MoviePilot。
+        从受管文件名读取备份目标，旧格式归属于 MangaPilot。
         """
-        return BackupFiles._match(name).group("target") or "moviepilot"
+        return BackupFiles._match(name).group("target") or "mangapilot"
 
     @staticmethod
     def created_at(name: str) -> datetime:

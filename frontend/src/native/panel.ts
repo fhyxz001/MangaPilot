@@ -74,7 +74,7 @@ export function projectNativePanel(source: NativePanelSource) {
     return result
   }
   const panel: NativePanel = {
-    title: text(source.title) || 'MoviePilot',
+    title: text(source.title) || 'MangaPilot',
     ...(source.layout === 'grid' ? { layout: 'grid' } : {}),
     ...(source.width === 'full' ? { width: 'full' } : {}),
     ...(text(source.subtitle) ? { subtitle: text(source.subtitle) } : {}),

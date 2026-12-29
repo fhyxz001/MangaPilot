@@ -940,7 +940,7 @@ class LoggerManager:
     """
 
     _loggers: Dict[str, logging.Logger] = {}
-    _default_log_file = Path("moviepilot.log")
+    _default_log_file = Path("mangapilot.log")
     _lock = threading.RLock()
     _writer: Optional[LogWriter] = None
     _log_path: Optional[Path] = None
@@ -1017,7 +1017,7 @@ class LoggerManager:
         configured_logger = logging.getLogger(logger_name)
         configured_logger.setLevel(_CONSOLE_PIPELINE_LEVEL)
         configured_logger.handlers.clear()
-        if os.getenv("MOVIEPILOT_DISABLE_CONSOLE_LOG") != "1":
+        if os.getenv("MANGAPILOT_DISABLE_CONSOLE_LOG") != "1":
             console_handler = logging.StreamHandler()
             console_handler.setFormatter(
                 CustomFormatter(log_settings.LOG_CONSOLE_FORMAT)

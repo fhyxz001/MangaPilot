@@ -29,7 +29,7 @@ class AgentKnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
     enabled: bool = Field(default=True, description="是否启用主 Agent 的只读中心知识工具")
-    origin: str = Field(default="", max_length=512, repr=False, description="MoviePilot Server 的 HTTPS 源，不含路径或查询")
+    origin: str = Field(default="", max_length=512, repr=False, description="MangaPilot Server 的 HTTPS 源，不含路径或查询")
 
     @field_validator("origin")
     @classmethod
@@ -37,7 +37,7 @@ class AgentKnowledgeConfig(BaseModel):
         """
         仅接受明确的 HTTPS 源，阻止凭据、额外路径或控制字符。
 
-        :param value: 来自 MoviePilot Server 连接设置的服务地址
+        :param value: 来自 MangaPilot Server 连接设置的服务地址
         :return: 去除末尾斜线的规范源地址，或停用配置的空值
         """
         if not value:
@@ -62,7 +62,7 @@ class KnowledgeSearch(BaseModel):
 
     protocol_version: Literal[1] = Field(default=1, description="中心知识只读协议版本")
     query: str = Field(min_length=1, max_length=300, description="当前问题的简短检索词，不含历史正文或凭据")
-    product: Literal["moviepilot"] = Field(default="moviepilot", description="宿主确定的产品标识")
+    product: Literal["mangapilot"] = Field(default="mangapilot", description="宿主确定的产品标识")
     product_version: Optional[str] = Field(default=None, max_length=32, description="宿主确定的稳定版本；未知或开发版为 null")
     domain: Optional[KnowledgeDomain] = Field(default=None, description="MP 或 PT 知识领域；未指定则均可")
     site: Optional[str] = Field(default=None, min_length=1, max_length=253, description="站点名或别名；授权仍由中心核验")

@@ -15,7 +15,7 @@ from app.runtime.log import logger
 
 class SunnyPTSiteUserInfo(SiteParserBase):
     """
-    SunnyPT MoviePilot API 用户数据解析器。
+    SunnyPT MangaPilot API 用户数据解析器。
     """
 
     schema = SiteSchema.SunnyPT

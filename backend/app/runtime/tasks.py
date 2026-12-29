@@ -176,7 +176,7 @@ class TaskRegistry:
                     pass
                 loop.call_exception_handler(
                     {
-                        "message": "MoviePilot 跨线程后台任务提交失败",
+                        "message": "MangaPilot 跨线程后台任务提交失败",
                         "exception": error,
                         "owner": owner,
                     }
@@ -266,7 +266,7 @@ class TaskRegistry:
         if exception is not None:
             task.get_loop().call_exception_handler(
                 {
-                    "message": "MoviePilot 后台任务执行失败",
+                    "message": "MangaPilot 后台任务执行失败",
                     "exception": exception,
                     "task": task,
                     "owner": record.owner if record else task.get_name(),
@@ -308,7 +308,7 @@ class TaskRegistry:
             )
             asyncio.get_running_loop().call_exception_handler(
                 {
-                    "message": "MoviePilot 后台任务未在关停预算内结束",
+                    "message": "MangaPilot 后台任务未在关停预算内结束",
                     "owners": tuple(record.owner for record in unfinished),
                     "tasks": tuple(record.task for record in unfinished),
                     "timeout_seconds": timeout_seconds,

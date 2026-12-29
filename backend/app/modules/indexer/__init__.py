@@ -37,6 +37,7 @@ from app.modules.indexer.spider.hddolby import HddolbySpider
 from app.modules.indexer.spider.hdwing import HDWingPromotionMixin
 from app.modules.indexer.spider.milkie import MilkieSpider
 from app.modules.indexer.spider.mtorrent import MTorrentSpider
+from app.modules.indexer.spider.nexusphp import NexusPhpSpider
 from app.modules.indexer.spider.piggo import PiggoSpider, media_search_params
 from app.modules.indexer.spider.rousi import RousiSpider
 from app.modules.indexer.spider.stageabove import StageAboveSpider
@@ -214,6 +215,7 @@ SPIDER_PARSER_CLASSES: dict[str, type[_PagedSpider]] = {
     "Milkie": MilkieSpider,
     "FluxTorrent": FluxTorrentSpider,
     "StageAbove": StageAboveSpider,
+    "NexusPhpSpider": NexusPhpSpider,
 }
 
 # 旧资源的资料协议与搜索协议命名不同，别名只能在索引模块解释。
@@ -222,6 +224,7 @@ _DOMAIN_CONNECTION_PARSERS = {
     "zhuque.in": "TNodeSpider", "m-team.io": "mTorrent", "m-team.cc": "mTorrent",
     "yemapt.org": "Yema", "hddolby.com": "HDDolby", "hdarea.club": "HDArea",
     "rousi.pro": "RousiPro", "sunnypt.top": "SunnyPT", "piggo.me": "Piggo", "milkie.cc": "Milkie",
+    "azusa.wiki": "NexusPhpSpider",
 }
 _DOMAIN_CONNECTION_SETTINGS = {"yemapt.org": {"legacy_cookie_test": True}}
 _CONNECTION_PROTOCOL_NAMES = frozenset(_DOMAIN_CONNECTION_PARSERS.values())
@@ -245,6 +248,7 @@ _SPECIALIZED_SEARCH_ARGUMENTS = {
     "Milkie": ("keyword", "mtype", "page"),
     "FluxTorrent": ("keyword", "page"),
     "StageAbove": ("keyword", "mtype", "cat", "page"),
+    "NexusPhpSpider": ("keyword", "mtype", "cat", "page"),
 }
 
 # 专站字幕入口支持的参数顺序，其余站点使用通用页面解析。

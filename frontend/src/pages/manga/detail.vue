@@ -21,13 +21,15 @@ const items = ref<MangaItem[]>([])
 const editDialog = ref(false)
 const editForm = ref<Record<string, any>>({})
 
-// 在线刮削与手动纠错
+// 在线刮削（Bangumi 单源）与手动纠错
 const scrapeDialog = ref(false)
 const scrapeQuery = ref('')
-const scrapeSources = ref(['bangumi', 'mangadex', 'anilist'])
 const scrapeLoading = ref(false)
 const candidates = ref<MetadataCandidate[]>([])
 const scrapeErrors = ref<Record<string, string>>({})
+const applyingKey = ref('')
+const subjectIdInput = ref('')
+const subjectLookupLoading = ref(false)
 
 // ComicInfo.xml 编辑
 const ciDialog = ref(false)
@@ -106,6 +108,7 @@ function openScrape() {
   scrapeQuery.value = series.value.title_zh || series.value.title
   candidates.value = []
   scrapeErrors.value = {}
+  subjectIdInput.value = ''
   scrapeDialog.value = true
   runScrapeSearch()
 }
@@ -113,8 +116,9 @@ function openScrape() {
 async function runScrapeSearch() {
   if (!scrapeQuery.value.trim() || scrapeLoading.value) return
   scrapeLoading.value = true
+  scrapeErrors.value = {}
   try {
-    const res = await mangaApi.searchMetadata(scrapeQuery.value.trim(), scrapeSources.value.join(','))
+    const res = await mangaApi.searchMetadata(scrapeQuery.value.trim())
     candidates.value = res.candidates
     scrapeErrors.value = res.errors || {}
   } finally {
@@ -124,9 +128,37 @@ async function runScrapeSearch() {
 
 async function applyCandidate(cand: MetadataCandidate) {
   if (!series.value) return
-  await mangaApi.matchSeriesMetadata(series.value.id, cand, true, true)
-  scrapeDialog.value = false
-  await loadDetail()
+  const key = `${cand.source}-${cand.id}`
+  if (applyingKey.value) return
+  applyingKey.value = key
+  try {
+    await mangaApi.matchSeriesMetadata(series.value.id, cand, true, true)
+    scrapeDialog.value = false
+    await loadDetail()
+  } finally {
+    applyingKey.value = ''
+  }
+}
+
+async function applyBySubjectId() {
+  const sid = subjectIdInput.value.trim()
+  if (!/^\d+$/.test(sid)) {
+    scrapeErrors.value = { bangumi: '请输入数字 Bangumi 条目 ID（例如 8491）' }
+    return
+  }
+  if (subjectLookupLoading.value || applyingKey.value) return
+  subjectLookupLoading.value = true
+  scrapeErrors.value = {}
+  try {
+    const res = await mangaApi.getBangumiSubject(sid)
+    await applyCandidate(res.candidate)
+  } finally {
+    subjectLookupLoading.value = false
+  }
+}
+
+function candidateKey(cand: MetadataCandidate): string {
+  return `${cand.source}-${cand.id}`
 }
 
 async function syncAllComicInfo() {
@@ -197,6 +229,18 @@ watch(seriesId, loadDetail)
             <VChip v-if="series.metadata_source" size="small" variant="tonal">
               {{ series.metadata_source }}
             </VChip>
+            <VBtn
+              v-if="series.metadata_source === 'bangumi' && series.metadata_id"
+              size="x-small"
+              variant="text"
+              color="primary"
+              prepend-icon="mdi-open-in-new"
+              :href="`https://bgm.tv/subject/${series.metadata_id}`"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              #{{ series.metadata_id }}
+            </VBtn>
             <VChip v-if="series.rating" size="small" color="amber-darken-2" variant="tonal">
               ★ {{ series.rating }}
             </VChip>
@@ -228,7 +272,7 @@ watch(seriesId, loadDetail)
           <p class="text-body-2 mb-3">{{ series.summary || '暂无简介，可点击「刮削匹配」自动获取或手动编辑。' }}</p>
 
           <div class="d-flex flex-wrap gap-2">
-            <VBtn color="primary" prepend-icon="mdi-magnify-scan" @click="openScrape">刮削 / 手动纠错匹配</VBtn>
+            <VBtn color="primary" prepend-icon="mdi-magnify-scan" @click="openScrape">Bangumi 刮削 / 手动纠错</VBtn>
             <VBtn variant="tonal" color="primary" prepend-icon="mdi-pencil" @click="openEdit">编辑元数据</VBtn>
             <VBtn variant="tonal" color="success" prepend-icon="mdi-file-xml-box" @click="syncAllComicInfo">
               回写全部 ComicInfo.xml
@@ -369,53 +413,115 @@ watch(seriesId, loadDetail)
     </VDialog>
 
     <!-- 在线刮削候选对话框 -->
-    <VDialog v-model="scrapeDialog" max-width="820" scrollable>
+    <VDialog v-model="scrapeDialog" max-width="900" scrollable>
       <VCard>
-        <VCardTitle>刮削与手动纠错匹配</VCardTitle>
+        <VCardTitle class="d-flex flex-wrap align-center gap-2">
+          <span>Bangumi 刮削与手动纠错匹配</span>
+          <VChip size="x-small" color="primary" variant="tonal">数据源：Bangumi</VChip>
+        </VCardTitle>
         <VDivider />
         <VCardText>
-          <div class="d-flex flex-wrap gap-2 mb-3 align-center">
+          <div class="d-flex flex-wrap gap-2 mb-2 align-center">
             <VTextField
               v-model="scrapeQuery"
               label="搜索关键词（支持中日英标题）"
               variant="outlined"
               density="compact"
               hide-details
+              clearable
               class="flex-grow-1"
+              style="min-width: 240px"
               @keyup.enter="runScrapeSearch"
             />
             <VBtn color="primary" :loading="scrapeLoading" @click="runScrapeSearch">检索</VBtn>
           </div>
+          <div class="d-flex flex-wrap gap-2 mb-3 align-center">
+            <VTextField
+              v-model="subjectIdInput"
+              label="或输入 Bangumi 条目 ID 精确匹配"
+              placeholder="例如 8491"
+              variant="outlined"
+              density="compact"
+              hide-details
+              clearable
+              style="max-width: 320px"
+              @keyup.enter="applyBySubjectId"
+            />
+            <VBtn
+              variant="tonal"
+              color="secondary"
+              prepend-icon="mdi-link-variant"
+              :loading="subjectLookupLoading"
+              @click="applyBySubjectId"
+            >
+              按 ID 匹配
+            </VBtn>
+          </div>
           <VAlert v-for="(msg, src) in scrapeErrors" :key="src" type="warning" variant="tonal" density="compact" class="mb-2">
-            {{ src }} 查询失败：{{ msg }}
+            {{ src === 'bangumi' ? 'Bangumi' : src }} 查询失败：{{ msg }}
           </VAlert>
           <VList lines="three">
-            <VListItem v-for="cand in candidates" :key="`${cand.source}-${cand.id}`" class="border rounded mb-2">
+            <VListItem v-for="cand in candidates" :key="candidateKey(cand)" class="border rounded mb-2">
               <template #prepend>
-                <VAvatar rounded size="56" class="mr-3">
+                <VAvatar rounded size="72" class="mr-3">
                   <VImg v-if="cand.cover_url" :src="cand.cover_url" cover />
                   <VIcon v-else icon="mdi-book-open-variant" />
                 </VAvatar>
               </template>
               <VListItemTitle class="font-weight-bold">
                 {{ cand.title }}
-                <VChip size="x-small" class="ml-1" color="primary" variant="tonal">{{ cand.source }}</VChip>
                 <VChip v-if="cand.year" size="x-small" class="ml-1">{{ cand.year }}</VChip>
                 <VChip v-if="cand.status !== 'unknown'" size="x-small" class="ml-1">
                   {{ (MANGA_STATUS_LABELS[cand.status] || MANGA_STATUS_LABELS.unknown).label }}
                 </VChip>
+                <VChip v-if="cand.volumes" size="x-small" class="ml-1" variant="tonal">全 {{ cand.volumes }} 卷</VChip>
+                <VChip v-if="cand.chapters" size="x-small" class="ml-1" variant="tonal">{{ cand.chapters }} 话</VChip>
+                <VChip v-if="cand.rating" size="x-small" class="ml-1" color="amber-darken-2" variant="tonal">
+                  ★ {{ cand.rating }}
+                  <span v-if="cand.rating_rank"> · #{{ cand.rating_rank }}</span>
+                </VChip>
               </VListItemTitle>
               <VListItemSubtitle>
+                <div v-if="cand.title_zh || cand.title_ja" class="text-body-2">
+                  <span v-if="cand.title_zh">{{ cand.title_zh }}</span>
+                  <span v-if="cand.title_ja" class="ml-2 text-medium-emphasis">{{ cand.title_ja }}</span>
+                </div>
                 <div v-if="cand.authors.length">作者：{{ cand.authors.join(' / ') }}</div>
+                <div v-if="cand.publisher">出版：{{ cand.publisher }}</div>
                 <div v-if="cand.aliases.length" class="text-truncate">别名：{{ cand.aliases.slice(0, 5).join(' / ') }}</div>
                 <div v-if="cand.summary" class="text-truncate">{{ cand.summary }}</div>
+                <div v-if="cand.tags.length" class="mt-1">
+                  <VChip v-for="tag in cand.tags.slice(0, 8)" :key="tag" size="x-small" variant="outlined" class="mr-1 mb-1">
+                    {{ tag }}
+                  </VChip>
+                </div>
               </VListItemSubtitle>
               <template #append>
-                <VBtn color="success" size="small" @click="applyCandidate(cand)">使用并回写</VBtn>
+                <div class="d-flex flex-column align-end gap-1">
+                  <VBtn
+                    color="success"
+                    size="small"
+                    :loading="applyingKey === candidateKey(cand)"
+                    :disabled="Boolean(applyingKey)"
+                    @click="applyCandidate(cand)"
+                  >
+                    使用并回写
+                  </VBtn>
+                  <VBtn
+                    v-if="cand.url"
+                    size="x-small"
+                    variant="text"
+                    :href="cand.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Bangumi 页面
+                  </VBtn>
+                </div>
               </template>
             </VListItem>
             <div v-if="!candidates.length && !scrapeLoading" class="text-center text-medium-emphasis py-6">
-              暂无候选结果，可更换日文原名/英文名重试。
+              暂无 Bangumi 候选，可尝试日文原名/别名重试，或直接输入条目 ID 匹配。
             </div>
           </VList>
         </VCardText>

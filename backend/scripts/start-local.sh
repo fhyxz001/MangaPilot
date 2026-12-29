@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-MOVIEPILOT_BIN="$PROJECT_ROOT/moviepilot"
+MANGAPILOT_BIN="$PROJECT_ROOT/mangapilot"
 VENV_PYTHON="$PROJECT_ROOT/venv/bin/python"
 if [[ -x "$PROJECT_ROOT/.venv/bin/python" ]]; then
   VENV_PYTHON="$PROJECT_ROOT/.venv/bin/python"
@@ -28,22 +28,22 @@ if [[ "${1:-}" == "help" || "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   exit 0
 fi
 
-if [[ ! -x "$MOVIEPILOT_BIN" ]]; then
-  printf '未找到本地 CLI：%s\n' "$MOVIEPILOT_BIN" >&2
+if [[ ! -x "$MANGAPILOT_BIN" ]]; then
+  printf '未找到本地 CLI：%s\n' "$MANGAPILOT_BIN" >&2
   exit 1
 fi
 
 if [[ ! -x "$VENV_PYTHON" ]]; then
-  printf '未找到项目虚拟环境：%s\n请先执行：%s install deps\n' "$VENV_PYTHON" "$MOVIEPILOT_BIN" >&2
+  printf '未找到项目虚拟环境：%s\n请先执行：%s install deps\n' "$VENV_PYTHON" "$MANGAPILOT_BIN" >&2
   exit 1
 fi
 
-# 显式传入配置目录，避免被仓库中的临时 .moviepilot.env 覆盖。
+# 显式传入配置目录，避免被仓库中的临时 .mangapilot.env 覆盖。
 if [[ -z "${CONFIG_DIR:-}" ]]; then
-  if [[ -n "${MOVIEPILOT_CONFIG_DIR:-}" ]]; then
-    CONFIG_DIR="$MOVIEPILOT_CONFIG_DIR"
-  elif [[ -d "${HOME:-}/Documents/moviepilot" ]]; then
-    CONFIG_DIR="${HOME}/Documents/moviepilot"
+  if [[ -n "${MANGAPILOT_CONFIG_DIR:-}" ]]; then
+    CONFIG_DIR="$MANGAPILOT_CONFIG_DIR"
+  elif [[ -d "${HOME:-}/Documents/mangapilot" ]]; then
+    CONFIG_DIR="${HOME}/Documents/mangapilot"
   else
     CONFIG_DIR="$PROJECT_ROOT/config"
   fi
@@ -74,10 +74,10 @@ case "$command_name" in
     if [[ "$#" -eq 0 ]]; then
       set -- start
     fi
-    exec "$MOVIEPILOT_BIN" "$@"
+    exec "$MANGAPILOT_BIN" "$@"
     ;;
   stop|restart|status|logs|doctor|config|version)
-    exec "$MOVIEPILOT_BIN" "$command_name" "$@"
+    exec "$MANGAPILOT_BIN" "$command_name" "$@"
     ;;
   help|--help|-h)
     show_usage

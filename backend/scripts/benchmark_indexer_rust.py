@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-使用 MoviePilot-Build 的真实站点配置比较 Rust 与 Python 索引解析耗时。
+使用 MangaPilot-Build 的真实站点配置比较 Rust 与 Python 索引解析耗时。
 
 输入为本地构造的 HTML，不向站点发起请求；结果取多轮运行的耗时中位数。
 """
@@ -27,7 +27,7 @@ from app.modules.indexer.spider import SiteSpider
 
 def _load_site_config(sites_dir: Path, site_id: str) -> dict:
     """
-    从 MoviePilot-Build sites 目录读取指定站点配置。
+    从 MangaPilot-Build sites 目录读取指定站点配置。
     """
     candidates = list(sites_dir.rglob(f"{site_id}.yml"))
     if not candidates:
@@ -194,12 +194,12 @@ def parse_args() -> argparse.Namespace:
     """
     解析命令行参数。
     """
-    parser = argparse.ArgumentParser(description="Benchmark MoviePilot Rust indexer parser")
+    parser = argparse.ArgumentParser(description="Benchmark MangaPilot Rust indexer parser")
     parser.add_argument(
         "--sites-dir",
         type=Path,
         default=Path("/Users/jxxghp/PycharmProjects/MoviePilot-Build/sites"),
-        help="MoviePilot-Build sites directory",
+        help="MangaPilot-Build sites directory",
     )
     parser.add_argument("--rows", type=int, default=80, help="Rows per fixture page")
     parser.add_argument("--loops", type=int, default=50, help="Loops per timing sample")

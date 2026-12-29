@@ -125,7 +125,7 @@ def test(self) -> Optional[Tuple[bool, str]]:
 
 ## MCP Protocol
 
-MoviePilot exposes an MCP (Model Context Protocol) interface for AI agent integration.
+MangaPilot exposes an MCP (Model Context Protocol) interface for AI agent integration.
 
 - **Transport:** HTTP, JSON-RPC 2.0
 - **Base path:** `/api/v1/mcp`

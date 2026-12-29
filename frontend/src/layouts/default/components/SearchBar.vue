@@ -13,7 +13,7 @@ const searchBar = ref<InstanceType<typeof SearchBarDialog> | null>(null)
 
 /** 原生搜索作为独立入口替换当前地址，业务栏目位置由导航宿主保留。 */
 function openSearch() {
-  if (nativeChromeActive.value && window.MoviePilotNative?.searchPageVersion === 1) {
+  if (nativeChromeActive.value && window.MangaPilotNative?.searchPageVersion === 1) {
     void router.replace('/search')
     return false
   }
@@ -31,10 +31,10 @@ useNativeGlobalAction({
   id: 'search',
   title: () => t('common.search'),
   icon: 'search',
-  dataAttr: window.MoviePilotNative?.searchPageVersion === 1 ? 'native-search-page' : undefined,
+  dataAttr: window.MangaPilotNative?.searchPageVersion === 1 ? 'native-search-page' : undefined,
   invoke: openSearch,
   panel: () =>
-    window.MoviePilotNative?.searchPageVersion === 1 && router.currentRoute.value.path === '/search'
+    window.MangaPilotNative?.searchPageVersion === 1 && router.currentRoute.value.path === '/search'
       ? searchBar.value?.nativeSearchPage()
       : searchBar.value?.nativePanel(),
 })

@@ -162,7 +162,7 @@ async def user_message(
     body = await request.body()
     form = await request.form()
     args = dict(request.query_params)
-    channel_token = request.headers.get("X-MoviePilot-Channel-Token")
+    channel_token = request.headers.get("X-MangaPilot-Channel-Token")
     if channel_token:
         args["channel_token"] = channel_token
     source = args.get("source")

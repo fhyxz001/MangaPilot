@@ -281,7 +281,7 @@
     "数据库备份过期天数必须是大于等于 0 的整数": "Database backup retention days must be an integer greater than or equal to 0",
     "数据库备份最大保留份数必须是大于等于 0 的整数": "The maximum number of database backups must be an integer greater than or equal to 0",
     "记录不存在": "Record does not exist",
-    "MoviePilot智能助手未启用": "MoviePilot Assistant is not enabled",
+    "MangaPilot智能助手未启用": "MangaPilot Assistant is not enabled",
     "整理记录不存在": "Organization record does not exist",
     "未提供有效的整理记录": "No valid organization record was provided",
     "请配置LLM提供商和模型": "Please configure the LLM provider and model",
@@ -640,12 +640,12 @@
     "资产缺少ID信息": "Asset is missing ID information",
     "压缩包内容为空": "Archive content is empty",
     "压缩包中无可写入文件": "Archive contains no writable files",
-    "连接MoviePilot服务器失败": "Failed to connect to MoviePilot server",
+    "连接MangaPilot服务器失败": "Failed to connect to MangaPilot server",
     "当前没有开启订阅数据共享功能": "Subscription data sharing is not enabled",
     "当前没有开启工作流数据共享功能": "Workflow data sharing is not enabled",
     "请分享有动作和流程的工作流": "Please share a workflow that contains actions and flows",
     "升级模式仅支持 release 或 dev": "Upgrade mode only supports release or dev",
-    "当前实例不是由 moviepilot CLI 启动，无法执行内建重启！": "The current instance was not started by moviepilot CLI, so built-in restart cannot be performed!",
+    "当前实例不是由 mangapilot CLI 启动，无法执行内建重启！": "The current instance was not started by mangapilot CLI, so built-in restart cannot be performed!",
     "已检测到自动升级模式 dev，正在重启并执行升级": "Auto-upgrade mode dev detected. Restarting and upgrading",
     "已检测到自动升级已开启，正在重启并执行升级": "Auto-upgrade is enabled. Restarting and upgrading",
     "获取容器ID失败！": "Failed to get container ID!",
@@ -750,16 +750,16 @@
     "登记字段不能包含控制字符": "Registration fields cannot contain control characters.",
     "源文件与目标文件不能是同一地址": "The source and destination cannot have the same address.",
     "电影登记不能包含季集信息": "Movie registration cannot include season or episode information.",
-    "请登录 MoviePilot 网页账号生成关联码": "Sign in to a MoviePilot web account to generate a linking code",
-    "请登录 MoviePilot 网页账号管理个人 MCP API 密钥": "Sign in to a MoviePilot web account to manage personal MCP API keys",
-    "请使用 MoviePilot 系统管理员账号管理用户 MCP API 密钥": "Use a MoviePilot system administrator account to manage user MCP API keys",
-    "请使用 MoviePilot 系统管理员网页登录会话查看 MCP 审计日志，不支持 API_TOKEN 访问": "Sign in with a MoviePilot system administrator web session to view MCP audit logs; API_TOKEN access is not supported",
-    "请使用 MoviePilot 系统管理员网页账号查看 MCP 审计日志": "Use a MoviePilot system administrator web account to view MCP audit logs",
+    "请登录 MangaPilot 网页账号生成关联码": "Sign in to a MangaPilot web account to generate a linking code",
+    "请登录 MangaPilot 网页账号管理个人 MCP API 密钥": "Sign in to a MangaPilot web account to manage personal MCP API keys",
+    "请使用 MangaPilot 系统管理员账号管理用户 MCP API 密钥": "Use a MangaPilot system administrator account to manage user MCP API keys",
+    "请使用 MangaPilot 系统管理员网页登录会话查看 MCP 审计日志，不支持 API_TOKEN 访问": "Sign in with a MangaPilot system administrator web session to view MCP audit logs; API_TOKEN access is not supported",
+    "请使用 MangaPilot 系统管理员网页账号查看 MCP 审计日志": "Use a MangaPilot system administrator web account to view MCP audit logs",
     "since 必须是有效的 ISO-8601 时间戳": "since must be a valid ISO-8601 timestamp",
     "MCP 请求来源不受信任": "Untrusted MCP request origin",
     "个人 MCP API 密钥请求过于频繁，请稍后重试": "Personal MCP API key rate limit exceeded, please retry later",
     "渠道授权服务尚未就绪": "The channel authorization service is not ready",
-    "请使用 MoviePilot 系统管理员账号管理渠道授权": "Use a MoviePilot system administrator account to manage channel authorization",
+    "请使用 MangaPilot 系统管理员账号管理渠道授权": "Use a MangaPilot system administrator account to manage channel authorization",
     "目标渠道不存在或尚未启用": "The target channel does not exist or is disabled",
     "渠道授权服务不可用": "The channel authorization service is unavailable",
     "用户未激活": "User is inactive",
@@ -1432,12 +1432,12 @@
       "target": "The plugin system version range format is invalid: {range}. Use PEP 440 version specifier format, for example >=2.12.0,<3"
     },
     {
-      "source": "当前 MoviePilot 版本 {version} 无法解析，已拒绝安装带版本限制的插件",
-      "target": "Current MoviePilot version {version} cannot be parsed. Installation of the version-restricted plugin was rejected"
+      "source": "当前 MangaPilot 版本 {version} 无法解析，已拒绝安装带版本限制的插件",
+      "target": "Current MangaPilot version {version} cannot be parsed. Installation of the version-restricted plugin was rejected"
     },
     {
-      "source": "插件要求 MoviePilot 版本 {range}，当前版本 {version} 不满足，已拒绝安装",
-      "target": "The plugin requires MoviePilot version {range}, but current version {version} does not satisfy it. Installation was rejected"
+      "source": "插件要求 MangaPilot 版本 {range}，当前版本 {version} 不满足，已拒绝安装",
+      "target": "The plugin requires MangaPilot version {range}, but current version {version} does not satisfy it. Installation was rejected"
     },
     {
       "source": "插件依赖与当前运行环境的{dependency}冲突：{reason}。为避免共享运行环境被污染，已拒绝安装。",

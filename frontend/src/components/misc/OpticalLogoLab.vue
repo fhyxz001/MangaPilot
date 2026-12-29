@@ -131,7 +131,7 @@ const emit = defineEmits<{
   'logo-click': []
 }>()
 
-const STORAGE_KEY = 'moviepilot-optical-logo-lab-v2'
+const STORAGE_KEY = 'mangapilot-optical-logo-lab-v2'
 const LOGO_VIEWBOX_CENTER = 96
 const LOGO_COORDINATE_SCALE = 1 / 80
 const INITIAL_CAMERA_Z = 5.15
@@ -415,7 +415,7 @@ const text = computed(() =>
         energy: '体积能量',
         entranceGroup: '进场方式',
         lightIntensity: 'Logo 光效强度',
-        logo: '可交互的 MoviePilot 3D 光学 Logo',
+        logo: '可交互的 MangaPilot 3D 光学 Logo',
         logoSize: 'Logo 尺寸',
         matte: '哑光金属',
         materialGroup: 'Logo 材质',
@@ -427,7 +427,7 @@ const text = computed(() =>
         resetLab: '清空预设并恢复默认',
         staticMotionGroup: '静态运动方式',
         steady: '匀速旋转',
-        staticLogo: 'MoviePilot Logo',
+        staticLogo: 'MangaPilot Logo',
         unmute: '开启声音',
         unpin: '取消固定组合',
         useSplitPalette: '使用分色配色',
@@ -442,7 +442,7 @@ const text = computed(() =>
         energy: 'Volumetric energy',
         entranceGroup: 'Entrance mode',
         lightIntensity: 'Logo light intensity',
-        logo: 'Interactive MoviePilot 3D optical logo',
+        logo: 'Interactive MangaPilot 3D optical logo',
         logoSize: 'Logo size',
         matte: 'Matte metal',
         materialGroup: 'Logo material',
@@ -454,7 +454,7 @@ const text = computed(() =>
         resetLab: 'Clear preset and restore defaults',
         staticMotionGroup: 'Idle motion',
         steady: 'Steady rotation',
-        staticLogo: 'MoviePilot logo',
+        staticLogo: 'MangaPilot logo',
         unmute: 'Enable sound',
         unpin: 'Unpin combination',
         useSplitPalette: 'Use split palette',

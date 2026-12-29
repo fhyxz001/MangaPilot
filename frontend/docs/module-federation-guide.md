@@ -1,8 +1,8 @@
-# MoviePilot前端远程模块开发指南
+# MangaPilot前端远程模块开发指南
 
 ## 1. 概述
 
-MoviePilot前端采用模块联邦(Module Federation)技术实现插件的动态加载和集成。本文档详细说明如何开发符合要求的远程模块，以便在MoviePilot中作为插件使用。
+MangaPilot前端采用模块联邦(Module Federation)技术实现插件的动态加载和集成。本文档详细说明如何开发符合要求的远程模块，以便在MangaPilot中作为插件使用。
 
 关联阅读后端插件开发文档：[第三方插件开发说明](https://github.com/jxxghp/MoviePilot-Plugins/blob/main/README.md)
 
@@ -349,19 +349,19 @@ const emit = defineEmits(['action'])
 | 认证 API         | ✓    | ✓      | ✓         | ✓       | ✓        | `api` prop                                                        |
 | 当前实例 ID      | ✓    | ✓      | ✓         | ✓       | ✓        | `pluginId` prop                                                   |
 | 共享源码 ID      | ✓    | ✓      | ✓         | ✓       | ✓        | `sourcePluginId` prop；普通插件为空                               |
-| 原生订阅交互     | ✓    | ✓      | ✓         | ✓       |          | `nativeSubscribe` prop 或 `inject('moviepilot:nativeSubscribe')`  |
-| 原生订阅管理     | ✓    | ✓      | ✓         | ✓       |          | `inject('moviepilot:subscriptionManager')`                        |
-| 主应用统一 Toast | ✓    | ✓      | ✓         | ✓       |          | `inject('moviepilot:toast')`                                      |
-| 主应用公共弹窗   | ✓    | ✓      | ✓         | ✓       |          | `inject('moviepilot:dialog')`                                     |
-| 主应用确认弹窗   | ✓    | ✓      | ✓         | ✓       |          | `inject('moviepilot:confirm')`                                    |
-| Agent 宿主能力   | ✓    | ✓      | ✓         | ✓       | ✓        | `inject('moviepilot:agent')`，AgentPet 另有 `agent` prop，见 5.11 |
+| 原生订阅交互     | ✓    | ✓      | ✓         | ✓       |          | `nativeSubscribe` prop 或 `inject('mangapilot:nativeSubscribe')`  |
+| 原生订阅管理     | ✓    | ✓      | ✓         | ✓       |          | `inject('mangapilot:subscriptionManager')`                        |
+| 主应用统一 Toast | ✓    | ✓      | ✓         | ✓       |          | `inject('mangapilot:toast')`                                      |
+| 主应用公共弹窗   | ✓    | ✓      | ✓         | ✓       |          | `inject('mangapilot:dialog')`                                     |
+| 主应用确认弹窗   | ✓    | ✓      | ✓         | ✓       |          | `inject('mangapilot:confirm')`                                    |
+| Agent 宿主能力   | ✓    | ✓      | ✓         | ✓       | ✓        | `inject('mangapilot:agent')`，AgentPet 另有 `agent` prop，见 5.11 |
 
 `nativeSubscribe`、Toast、公共弹窗和确认弹窗都由主应用宿主提供。插件不应复制主程序订阅弹窗、创建另一套 Toast 容器或自行挂载全局弹窗。插件在旧版主程序或能力不存在的环境中运行时，应保留空值判断和必要的页面内 fallback。
 
 V3 新建插件分身会复用源插件的同一份联邦产物。宿主传入的 `api` 已绑定当前
 `pluginId`：即使旧组件仍调用 `plugin/<sourcePluginId>/...`，也会被映射到实例 API。
 新组件应直接用 `pluginId` 拼接路径，并始终优先使用 `api` prop；只读取全局
-`window.MoviePilotAPI` 会绕过实例作用域，不适合多实例插件。
+`window.MangaPilotAPI` 会绕过实例作用域，不适合多实例插件。
 
 ### 5.6 玻璃光学表面
 
@@ -383,13 +383,13 @@ V3 新建插件分身会复用源插件的同一份联邦产物。宿主传入�
 
 ### 统一的前端插件 SDK
 
-新插件优先通过 `hostSdk` prop 或 `inject('moviepilot:sdk')` 获取版本化宿主能力。SDK v1 提供实例 API、公共界面、媒体选择与详情、资源搜索下载、订阅新增与管理、文件整理刮削、公共目录、环境权限、偏好、事件、导航工具栏、工作流及 Agent 能力；使用 `supports()` 检测具体能力，旧注入键继续兼容。公开类型及 ESM 文件位于前端部署目录的 `plugin-sdk/v1/`，由同一份契约源生成。
+新插件优先通过 `hostSdk` prop 或 `inject('mangapilot:sdk')` 获取版本化宿主能力。SDK v1 提供实例 API、公共界面、媒体选择与详情、资源搜索下载、订阅新增与管理、文件整理刮削、公共目录、环境权限、偏好、事件、导航工具栏、工作流及 Agent 能力；使用 `supports()` 检测具体能力，旧注入键继续兼容。公开类型及 ESM 文件位于前端部署目录的 `plugin-sdk/v1/`，由同一份契约源生成。
 
 完整类型、能力矩阵、管理动作、错误码和迁移示例见[插件前端 SDK v1](plugin-frontend-sdk.md)。SDK 随包含该实现的前端发行包提供，不应单凭主程序版本号推断支持情况。
 
 ### 5.7 调用主应用原生订阅
 
-`Page`、`Config`、`Dashboard` 与 `AppPage` 都会收到 `nativeSubscribe(mediaInfo)` prop。插件传入媒体信息后，电视剧会打开主应用的选季抽屉，电影会进入现有电影订阅流程。宿主也会用 `moviepilot:nativeSubscribe` 键提供同一个方法，深层子组件可以使用 `inject`，无需逐层传递 prop。
+`Page`、`Config`、`Dashboard` 与 `AppPage` 都会收到 `nativeSubscribe(mediaInfo)` prop。插件传入媒体信息后，电视剧会打开主应用的选季抽屉，电影会进入现有电影订阅流程。宿主也会用 `mangapilot:nativeSubscribe` 键提供同一个方法，深层子组件可以使用 `inject`，无需逐层传递 prop。
 
 媒体信息必须包含：
 
@@ -408,7 +408,7 @@ const props = defineProps<{
   nativeSubscribe?: (mediaInfo: Record<string, unknown>) => Promise<NativeSubscribeResult>
 }>()
 
-const nativeSubscribe = inject('moviepilot:nativeSubscribe', props.nativeSubscribe)
+const nativeSubscribe = inject('mangapilot:nativeSubscribe', props.nativeSubscribe)
 
 /** 使用主应用订阅交互，宿主不接受时保留插件自己的 fallback。 */
 async function subscribeMedia(mediaInfo: Record<string, unknown>) {
@@ -437,7 +437,7 @@ interface HostToast {
   warning(message: string): unknown
 }
 
-const toast = inject<HostToast | null>('moviepilot:toast', null)
+const toast = inject<HostToast | null>('mangapilot:toast', null)
 
 // 保存完成后调用主应用的统一通知。
 function saveComplete() {
@@ -469,7 +469,7 @@ type HostDialog = (
   options?: { closeOn?: string[] | false; replace?: boolean },
 ) => DialogController
 
-const openDialog = inject<HostDialog | null>('moviepilot:dialog', null)
+const openDialog = inject<HostDialog | null>('mangapilot:dialog', null)
 
 function openPluginDialog(DialogComponent: Component, props: Record<string, unknown>) {
   return openDialog?.(
@@ -515,7 +515,7 @@ interface ConfirmOptions {
 
 type HostConfirm = (options?: ConfirmOptions) => Promise<boolean>
 
-const confirm = inject<HostConfirm | null>('moviepilot:confirm', null)
+const confirm = inject<HostConfirm | null>('mangapilot:confirm', null)
 
 async function removeItem() {
   const confirmed = await confirm?.({
@@ -589,12 +589,12 @@ exposes: {
 
 ### 5.10.1 管理现有订阅
 
-`Page`、`Config`、`Dashboard` 与 `AppPage` 可使用 SDK 的 `subscriptions.manage`、`subscriptionManager` prop，或兼容的 `moviepilot:subscriptionManager` 注入键：
+`Page`、`Config`、`Dashboard` 与 `AppPage` 可使用 SDK 的 `subscriptions.manage`、`subscriptionManager` prop，或兼容的 `mangapilot:subscriptionManager` 注入键：
 
 ```js
 import { inject } from 'vue'
 
-const manageSubscription = inject('moviepilot:subscriptionManager', null)
+const manageSubscription = inject('mangapilot:subscriptionManager', null)
 const result = await manageSubscription?.({
   action: 'edit',
   subscriptionId: subscription.id,
@@ -718,7 +718,7 @@ exposes: {
 
 ```ts
 {
-  agent: MoviePilotAgentHost // 已按当前实例绑定
+  agent: MangaPilotAgentHost // 已按当前实例绑定
   pet: AgentPetContext
   api: object // 与其他联邦组件相同的实例作用域 api
   pluginId: string
@@ -770,12 +770,12 @@ interface AgentPetContext {
 
 renderer 模式下 `motionActive` 合并了页面活动、面板开合、贴边、锚定状态和系统“减少动态效果”，与 stage 模式读取的 `motionAllowed` 口径一致，插件不需要再单独检查 `reducedMotion`。`motionActive` 为 `false` 时形象应保持静止，即使 `action` 仍有值。
 
-#### 宿主能力 `moviepilot:agent`
+#### 宿主能力 `mangapilot:agent`
 
-所有联邦宿主（Page、Config、Dashboard、AppPage）都以 `inject('moviepilot:agent')` 提供同一个 Agent 宿主核心的实例视图，形象组件以 `agent` prop 收到同样的视图。它们共用一条事件总线，同插件和跨插件的自定义事件都能送达。Agent 未启用或入口被隐藏时 `available` 为 `false`，`open` 为空操作。
+所有联邦宿主（Page、Config、Dashboard、AppPage）都以 `inject('mangapilot:agent')` 提供同一个 Agent 宿主核心的实例视图，形象组件以 `agent` prop 收到同样的视图。它们共用一条事件总线，同插件和跨插件的自定义事件都能送达。Agent 未启用或入口被隐藏时 `available` 为 `false`，`open` 为空操作。
 
 ```ts
-interface MoviePilotAgentHost {
+interface MangaPilotAgentHost {
   version: 1
   getState(): AgentHostState
   /** 立即以当前快照回调一次，之后每次变化回调。返回取消函数。 */
@@ -982,7 +982,7 @@ onBeforeUnmount(() => stops.forEach(stop => stop()))
 import { inject, ref } from 'vue'
 
 const props = defineProps<{ initialConfig: Record<string, any> }>()
-const agent = inject<any>('moviepilot:agent', null)
+const agent = inject<any>('mangapilot:agent', null)
 const config = ref({ ...props.initialConfig })
 
 function previewScale(scale: number) {
@@ -1108,7 +1108,7 @@ shared: {
 yarn dev
 ```
 
-将 `dev` 脚本配置为 `vite build --watch` 后，源码变化会自动重新构建。使用本地插件仓并启用 `DEV` 或 `PLUGIN_AUTO_RELOAD` 时，MoviePilot 会同步新的构建产物；刷新页面即可看到修改。
+将 `dev` 脚本配置为 `vite build --watch` 后，源码变化会自动重新构建。使用本地插件仓并启用 `DEV` 或 `PLUGIN_AUTO_RELOAD` 时，MangaPilot 会同步新的构建产物；刷新页面即可看到修改。
 
 ## 9. 示例代码
 

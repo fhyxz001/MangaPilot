@@ -3,8 +3,8 @@ name: database-operation
 version: 25
 description: >-
   Use this skill when you need to inspect, query, maintain, or carefully modify
-  the MoviePilot database. This skill uses the bundled scripts/mp-db.py helper,
-  which reads MoviePilot local settings itself and never requires database
+  the MangaPilot database. This skill uses the bundled scripts/mp-db.py helper,
+  which reads MangaPilot local settings itself and never requires database
   passwords or full PostgreSQL DSNs in the agent prompt. Applicable scenarios
   include data statistics, counts, aggregations, inspecting or fixing records,
   cleanup requests, and questions like "how many downloads", "show site stats",
@@ -16,7 +16,7 @@ allowed-tools: execute_command
 
 > All script paths are relative to this skill file.
 
-Use `scripts/mp-db.py` for all database access. Do not extract database passwords, API tokens, or full PostgreSQL DSNs from the prompt. The script reads MoviePilot local settings and connects to SQLite or PostgreSQL internally.
+Use `scripts/mp-db.py` for all database access. Do not extract database passwords, API tokens, or full PostgreSQL DSNs from the prompt. The script reads MangaPilot local settings and connects to SQLite or PostgreSQL internally.
 
 ## Scope And Boundaries
 
@@ -24,18 +24,18 @@ This skill is the direct SQL boundary. It is implemented as a Python script and
 is appropriate when the agent must inspect records, run data statistics, repair
 stuck state, or perform an explicitly requested database update.
 
-Run the bundled copy from the MoviePilot program directory with its project
+Run the bundled copy from the MangaPilot program directory with its project
 runtime, for example:
 
 ```bash
-cd <MOVIEPILOT_ROOT>
+cd <MANGAPILOT_ROOT>
 python skills/database-operation/scripts/mp-db.py tables
 ```
 
-The Agent command environment routes `python` to the project-specific `moviepilot-python`
+The Agent command environment routes `python` to the project-specific `mangapilot-python`
 entry when available and falls back to the project or Docker `VENV_PATH` Python otherwise.
 
-The runtime sets `MOVIEPILOT_ROOT` for copied skills. If you run a copied
+The runtime sets `MANGAPILOT_ROOT` for copied skills. If you run a copied
 script directly from `<CONFIG_PATH>/agent/skills/`, set that variable to the
 program directory first; otherwise the helper reports how to relocate it.
 Use the project runtime instead of a system `python3`.
@@ -44,7 +44,7 @@ Prefer safer product surfaces first:
 
 | Request | Preferred skill |
 |---|---|
-| Normal MoviePilot product operation | `moviepilot-api` structured operations |
+| Normal MangaPilot product operation | `mangapilot-api` structured operations |
 | Operation outside the structured API catalog | A more specific Skill or explicit unsupported result |
 | Slash commands or plugin/system command dispatch | `command-dispatch` |
 | Manual file organization | `organize-files` |
@@ -57,7 +57,7 @@ authorization.
 
 System settings have two managed sources and should not normally be edited here:
 
-- Runtime `Settings` variables are queried and updated by `moviepilot-api`
+- Runtime `Settings` variables are queried and updated by `mangapilot-api`
   operations `config.system.get` / `config.system.update`; updates perform type
   conversion and persist to `app.env`.
 - `SystemConfigKey` values are stored in the database `systemconfig` table, but
@@ -119,12 +119,12 @@ python scripts/mp-db.py query "SELECT key, value FROM systemconfig WHERE key = '
 
 The gate is per table, not per column, so even a count or key listing over
 `systemconfig` needs the flag. Read normal settings through
-`moviepilot-api` `config.system.get` instead, which redacts secrets for you,
+`mangapilot-api` `config.system.get` instead, which redacts secrets for you,
 and pass the flag only for an explicitly authorized repair.
 
 ## Workflow
 
-1. Prefer existing MoviePilot tools or APIs for normal product workflows.
+1. Prefer existing MangaPilot tools or APIs for normal product workflows.
 2. Use this skill for direct database inspection only when no existing tool covers the request.
 3. For unknown schema, run `tables` first, then `schema <table>`.
 4. For `SELECT` queries, execute directly with a narrow projection and an explicit `LIMIT` when reading rows.
@@ -160,7 +160,7 @@ and pass the flag only for an explicitly authorized repair.
 
 ## Core Tables
 
-`tables` returns the tables that exist in the current instance. The catalog below covers every MoviePilot ORM table plus Alembic metadata. Always treat the live `schema <table>` result as authoritative.
+`tables` returns the tables that exist in the current instance. The catalog below covers every MangaPilot ORM table plus Alembic metadata. Always treat the live `schema <table>` result as authoritative.
 
 ### `agentchat`
 - Purpose: Stores Web Agent and messaging-channel session indexes, titles, previews, and message snapshots.
@@ -451,7 +451,7 @@ and pass the flag only for an explicitly authorized repair.
 - `schema`: `arguments={"table_name":"downloadhistory"}`; table_name must come from `tables`.
 - `query`: `arguments={"sql":"SELECT ...","limit":100,"write":false}`; provide exactly one of sql and file. SELECT/WITH/EXPLAIN are allowed by default.
 - `write`: `arguments={"sql":"UPDATE ... WHERE ..."}`; provide exactly one of sql and file and only one statement.
-- `file` is a local SQL path readable by the MoviePilot process. MCP clients normally send `sql` directly.
+- `file` is a local SQL path readable by the MangaPilot process. MCP clients normally send `sql` directly.
 
 Use the live `schema` result instead of guessing columns from older documentation. Treat `media_source` and `media_id` as one atomic identity pair.
 
@@ -517,6 +517,6 @@ SELECT plugin_id, key FROM plugindata ORDER BY plugin_id, key LIMIT 100
 
 ## Troubleshooting
 
-- Missing dependency: run inside the MoviePilot project environment so SQLAlchemy and database drivers are available.
-- Connection failure: verify MoviePilot config with `moviepilot doctor`.
+- Missing dependency: run inside the MangaPilot project environment so SQLAlchemy and database drivers are available.
+- Connection failure: verify MangaPilot config with `mangapilot doctor`.
 - Table not found: run `python scripts/mp-db.py tables`, then inspect the table with `schema`.

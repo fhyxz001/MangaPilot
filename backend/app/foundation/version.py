@@ -33,7 +33,7 @@ def compare_version(
     verbose: bool = False,
 ) -> Optional[bool] | Tuple[Optional[bool], str | Exception]:
     """
-    按 MoviePilot 历史规则比较版本号。
+    按 MangaPilot 历史规则比较版本号。
 
     :param source: 待比较版本，允许 v 或 V 前缀
     :param comparison: 比较操作：ge、gt、le、lt、eq 或对应比较符号

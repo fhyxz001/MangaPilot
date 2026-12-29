@@ -53,7 +53,7 @@ def _legacy_storage_id(storage_type: Optional[str], ordinal: int) -> str:
     """
     if storage_type == "local":
         return "local"
-    identity = uuid5(NAMESPACE_URL, f"moviepilot/storage/{storage_type}/{ordinal}")
+    identity = uuid5(NAMESPACE_URL, f"mangapilot/storage/{storage_type}/{ordinal}")
     return f"{_GENERATED_ID_PREFIX}{identity.hex}"
 
 

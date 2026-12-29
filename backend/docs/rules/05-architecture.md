@@ -2,7 +2,7 @@
 
 This document defines the package boundaries, dependency directions, persistence
 and extension contracts, and machine-enforced architecture gates for the
-MoviePilot V3 backend.
+MangaPilot V3 backend.
 
 ## Core Direction
 
@@ -13,9 +13,9 @@ Entrypoints (app/api, app/command, app/monitor, app/scheduler, app/agent, app/wo
             -> Stateless Primitives (app/foundation)
 ```
 
-- `app/foundation` holds stateless, MoviePilot-agnostic Python primitives with
+- `app/foundation` holds stateless, MangaPilot-agnostic Python primitives with
   zero `app.*` imports and no runtime logging.
-- `app/domain` holds pure MoviePilot business rules, media metadata parsing,
+- `app/domain` holds pure MangaPilot business rules, media metadata parsing,
   immutable provider projections and offline vocabularies with no I/O, runtime
   config, cache, HTTP or database access (importing only `app/foundation` and
   pure value contracts in `app/schemas`).
@@ -44,7 +44,7 @@ Entrypoints (app/api, app/command, app/monitor, app/scheduler, app/agent, app/wo
 
 | Package | Responsibility and Ownership Boundary |
 | --- | --- |
-| `app/foundation/` | Generic reflection, collection/text/time utilities and pure helpers independent of MoviePilot state |
+| `app/foundation/` | Generic reflection, collection/text/time utilities and pure helpers independent of MangaPilot state |
 | `app/domain/` | Pure business rules — `meta/` and `metainfo.py` (title/release recognition), `projection/` (immutable TMDB/Douban/Bangumi/AniList to `MediaInfo` mappers imported directly by host callers instead of legacy `MediaInfo` setters), media identity source policy (`media.py`), music release/disc/cover rules (`music.py`), torrent identity and episode file selection (`torrent.py`), bounded filter-rule conflict proof (`filtering.py`), search collection rules (`search.py`), `classification/`, `plugin.py` and `chat.py` |
 | `app/application/` | Typed use-case services, deeply frozen snapshots and port `Protocol` definitions (`subscription/`, `history/`, `transfer/`, `download/`, `search/`, `site/`, `plugin/`, `security/`, `server/`, `chain/`, `outbox.py`, `agent.py`, `workflow.py`, `scheduling.py`, `commands.py`, `filtering.py`, `rules.py`, `system.py`, `network.py`, `notification.py`, `mediaserver.py`, `rss.py`) |
 | `app/chain/` | Shared workflow orchestrators (`subscribe/`, `download/`, `transfer/`, `search/`, `media/` same-named packages plus focused chains and `_recognition.py`, `_messaging.py`, `_interaction.py`, `_music.py` mixins) |
@@ -52,14 +52,14 @@ Entrypoints (app/api, app/command, app/monitor, app/scheduler, app/agent, app/wo
 | `app/adapters/` | Technical I/O boundaries — `cache/backends.py` (Redis/file), `network/` (HTTP, browser, WebPush), `web/` (dynamic plugin route registry, correlation, priority, security and monitoring middleware/endpoints), `observability/` (telemetry exporters), `system/` (plugin package/dependency/health managers, resource installer, `rust.py` `moviepilot_rust` bridge, `code/`, display, timeout-guarded `fsproxy.py`) and `external/` (market transport, WeChat crypto and vendor clients) |
 | `app/db/` | `models/` (SQLAlchemy entities, `load_all_models()` explicit registration and `_identity.py` mapper normalization), `oper/` (entity data access), and `adapters/` (short-UoW repository, staging, `chain.py` settlement and Outbox implementations) |
 | `app/runtime/` | `config.py` / `settings.py`, `log.py` (dependency leaf), `cache.py`, `stop.py` (`StopState`), `tasks.py` (`TaskRegistry`), `execution.py` (`OwnedThreadPoolExecutor`), `correlation.py`, `topology.py`, `event/` bus owners, `extensions/` (`module/`, `plugin/`, `resource.py`) and `compat/` |
-| `app/agent/` | Session manager, lifecycle, background tasks, `MoviePilotAgent` orchestrator, `app/agent/graph.py` (`AgentGraphCache` / `GraphResources` owner), shell/terminal owners and `llm/` (`provider.py` facade over `catalog`, `discovery`, `auth`, `session`, `runtime`, plus `helper.py`) |
-| `app/startup/` | `composition/` (`HostRuntime` wiring where `startup/composition/server.py` owns MoviePilot Server report/share composition, `startup/composition/chain.py` owns `ChainRuntimeContext`, wallpaper and legacy transfer-command composition, and `app/startup/composition/outbox.py` owns replay handlers) and `initializers/` (ordered normal/safe-mode startup and bounded shutdown hooks) |
+| `app/agent/` | Session manager, lifecycle, background tasks, `MangaPilotAgent` orchestrator, `app/agent/graph.py` (`AgentGraphCache` / `GraphResources` owner), shell/terminal owners and `llm/` (`provider.py` facade over `catalog`, `discovery`, `auth`, `session`, `runtime`, plus `helper.py`) |
+| `app/startup/` | `composition/` (`HostRuntime` wiring where `startup/composition/server.py` owns MangaPilot Server report/share composition, `startup/composition/chain.py` owns `ChainRuntimeContext`, wallpaper and legacy transfer-command composition, and `app/startup/composition/outbox.py` owns replay handlers) and `initializers/` (ordered normal/safe-mode startup and bounded shutdown hooks) |
 | `app/sdk/` | Curated plugin-facing contracts (`plugin/`, `media`, `services`, `scheduler.py`, and private `_legacy/` compatibility shims) |
 
 ## Placement Decision Order
 
-1. Generic, stateless, independent of MoviePilot state and free of I/O -> `app/foundation`
-2. Pure MoviePilot business rule, metadata parser or provider projection -> `app/domain`
+1. Generic, stateless, independent of MangaPilot state and free of I/O -> `app/foundation`
+2. Pure MangaPilot business rule, metadata parser or provider projection -> `app/domain`
 3. Shared data contract or value schema -> `app/schemas`
 4. Focused application use case or port definition -> `app/application` (`messaging/` for message rendering, routing and interaction, and `site/` as the sole home for site resources)
 5. Multi-module workflow shared across entrypoints -> `app/chain`

@@ -73,7 +73,7 @@ def invalidate_openapi(app: FastAPI) -> None:
     """
     让应用的 OpenAPI 字节投影及 FastAPI 缓存从下次请求起重新生成。
     """
-    document = getattr(getattr(app, "state", None), "moviepilot_openapi_document", None)
+    document = getattr(getattr(app, "state", None), "mangapilot_openapi_document", None)
     if document is not None:
         document.invalidate()
     else:
@@ -95,7 +95,7 @@ def install_api_docs_routes(
     """
 
     document = _OpenAPIDocument(app)
-    app.state.moviepilot_openapi_document = document
+    app.state.mangapilot_openapi_document = document
 
     def ensure_enabled() -> None:
         """

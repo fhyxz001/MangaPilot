@@ -1,6 +1,6 @@
 # 单元测试规范
 
-本文档定义 MoviePilot 后端（`app/`）单元测试的统一约定：运行入口、隔离模型、编写规范、`unittest → pytest` 演进路线，以及排查测试问题的常用手段。目标是让 `tests/` 在 **CI / 全新环境**下可**离线、可重复、零外部依赖**地跑完。
+本文档定义 MangaPilot 后端（`app/`）单元测试的统一约定：运行入口、隔离模型、编写规范、`unittest → pytest` 演进路线，以及排查测试问题的常用手段。目标是让 `tests/` 在 **CI / 全新环境**下可**离线、可重复、零外部依赖**地跑完。
 
 ## 运行入口：统一 pytest
 
@@ -114,7 +114,7 @@ AppPush 的所有用户范围由 `tests/integration/messaging/test_notification_
 `tests/integration/site/test_site_auth.py` 验证用户认证参数规范化、切换站点后过滤其他站点前缀、仅持久化成功
 配置，以及启动认证的环境变量优先级。`tests/integration/site/test_site_chain_ports.py` 覆盖错误 HTTP 响应、
 Cloudflare、空浏览器页面和通用检测的连通提示；这些检测不会验证用户认证页的 UID 或 Passkey。
-认证扩展的传输诊断与各平台 ABI 由 MoviePilot-Build 的离线回放和编译资源验证负责。
+认证扩展的传输诊断与各平台 ABI 由 MangaPilot-Build 的离线回放和编译资源验证负责。
 
 `tests/integration/modules/test_module_manager_capability_adapter.py` 覆盖关闭音乐后的首次启动：
 站点资源构造经域名协议回调时，复用正在启动的唯一模块目录，先就绪索引模块再连接媒体服务；

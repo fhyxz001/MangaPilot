@@ -45,7 +45,7 @@ def build_wechat_image_url(image_url: Optional[str]) -> Optional[str]:
     """
     为企业微信通知图片生成可由微信服务器访问的签名代理地址。
 
-    企业微信服务器不会携带 MoviePilot 的登录 Cookie，只有配置了对外域名时
+    企业微信服务器不会携带 MangaPilot 的登录 Cookie，只有配置了对外域名时
     才能访问本地代理；未配置时保留原始地址，避免改变现有通知行为。
     """
     normalized_url = (image_url or "").strip()

@@ -2,7 +2,7 @@ import { onScopeDispose, provide, toValue, type MaybeRefOrGetter } from 'vue'
 import { agentHost, type ScopedAgentHost } from '@/utils/agentHost'
 
 /** 联邦宿主注入 Agent 宿主能力使用的 key。 */
-export const AGENT_HOST_INJECTION_KEY = 'moviepilot:agent'
+export const AGENT_HOST_INJECTION_KEY = 'mangapilot:agent'
 
 /**
  * 创建按插件实例绑定的 Agent 宿主视图，组件作用域销毁时自动清空该实例的订阅。
@@ -14,7 +14,7 @@ export function useScopedAgentHost(pluginId: MaybeRefOrGetter<string | undefined
   return scoped
 }
 
-/** 联邦宿主以 `moviepilot:agent` 注入按实例绑定的 Agent 宿主视图，并返回该视图供 prop 透传。 */
+/** 联邦宿主以 `mangapilot:agent` 注入按实例绑定的 Agent 宿主视图，并返回该视图供 prop 透传。 */
 export function provideScopedAgentHost(pluginId: MaybeRefOrGetter<string | undefined | null>): ScopedAgentHost {
   const scoped = useScopedAgentHost(pluginId)
   provide(AGENT_HOST_INJECTION_KEY, scoped)

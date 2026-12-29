@@ -45,7 +45,7 @@ class _NotificationRouteLookup:
     """
     通知路由状态机请求读取指定用户的渠道设置。
 
-    :param username: 需要查询个人通知设置的 MoviePilot 用户名；None 表示查询所有启用账号
+    :param username: 需要查询个人通知设置的 MangaPilot 用户名；None 表示查询所有启用账号
     :param log_message: 执行本次路由查询前记录的中文诊断说明
     :param owner_identity: 已确认的稳定业务归属，为空时使用用户名兼容读取
     """
