@@ -275,3 +275,36 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
         # 恢复 Agent 自主定时任务
         if config.ai_agent_enable:
             self.init_agent_task_jobs()
+
+        # 漫画定时增量扫描与下载自动入库
+        def _manga_maintenance() -> None:
+            import time as _time
+            from app.application.manga.ingest import run_qbittorrent_ingest
+            from app.application.manga.scanner import get_scan_status, run_shelf_scan
+            from app.application.manga.settings import load_manga_settings
+
+            cfg = load_manga_settings()
+            if cfg.auto_ingest_enabled:
+                run_qbittorrent_ingest()
+            if cfg.auto_scan_interval_minutes > 0 and cfg.library_dirs:
+                st = get_scan_status()
+                last_done = float(st.get("finished_at") or 0.0)
+                if not st.get("running") and (_time.time() - last_done) >= cfg.auto_scan_interval_minutes * 60:
+                    run_shelf_scan(force=False)
+
+        manga_job = JobSpec(
+            "manga_maintenance",
+            "漫画书架扫描与下载入库",
+            _manga_maintenance,
+            "manga",
+        ).to_runtime_state()
+        self._assign_job_generation("manga_maintenance", manga_job)
+        self._jobs["manga_maintenance"] = manga_job
+        self._scheduler.add_job(
+            self.start,
+            "interval",
+            id="manga_maintenance",
+            name="漫画书架扫描与下载入库",
+            minutes=5,
+            kwargs={"job_id": "manga_maintenance"},
+        )

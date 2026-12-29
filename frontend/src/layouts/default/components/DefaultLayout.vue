@@ -8,7 +8,6 @@ import SearchBar from './SearchBar.vue'
 import ShortcutBar from './ShortcutBar.vue'
 import UserProfile from './UserProfile.vue'
 import HeaderTab from './HeaderTab.vue'
-import AgentAssistantWidget from '@/components/agent/AgentAssistantWidget.vue'
 import ThemeCustomizer from '@/components/theme/ThemeCustomizer.vue'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
@@ -760,7 +759,6 @@ onMounted(() => {
   <ThemeCustomizer v-if="showThemeCustomizer" @close="showThemeCustomizer = false" />
 
   <!-- 👉 Agent Assistant -->
-  <AgentAssistantWidget v-if="showAgentAssistant" />
 </template>
 
 <style lang="scss" scoped>

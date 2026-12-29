@@ -1043,6 +1043,8 @@ export default {
   },
   navItems: {
     dashboard: 'Dashboard',
+    mangaShelf: 'Manga Shelf',
+    mangaIngest: 'Auto Ingest',
     mediaInfo: 'Media Library',
     recommend: 'Recommend',
     site: 'Sites',

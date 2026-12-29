@@ -60,9 +60,20 @@
 - **硬编码临时鉴权**：在 `backend/app/api/endpoints/user.py` 新增 `POST /user/login`，写死账号密码均为 `admin` / `admin`，校验通过返回固定管理员 token 与资料；保留 `GET /user/current`。
 - **资源搜索骨架**：按指令暂时保持现状。
 
+## 已完成（第四批：漫画核心功能 + Docker ACR 工作流）
+
+- **书架扫描**（`backend/app/application/manga/{parser,archive,scanner}.py`）：扫描 NAS Manga 目录，识别系列/卷/话/作者/社团，支持 `cbz/zip/cbr/rar/pdf/图片文件夹`；自动抽封面缩略图（Pillow 缩放缓存至 `{CONFIG_DIR}/manga_covers`）、增量扫描（`mtime_ns + file_size`）、坏包检测（Zip CRC/空包/RAR 头与 CLI 列表/PDF 头尾与页数）、重复检测（快速内容指纹 + 同系列同卷话号分组）、缺失记录标记与清理。
+- **元数据刮削与 ComicInfo.xml**（`backend/app/application/manga/{metadata,comicinfo}.py`）：集成 Bangumi / MangaDex / AniList 三源检索，归一化中日英别名、作者/社团、标签、连载状态，支持手动纠错匹配与锁定防覆盖；完整读写兼容 Komga/Kavita/LocalViewer 的 `ComicInfo.xml`（CBZ/ZIP 内嵌原子写入，RAR/PDF/文件夹写 sidecar）。
+- **下载与整理入库**（`backend/app/application/manga/ingest.py`）：复用现有 `QbittorrentModule` 下载器骨架（支持 Docker 路径前缀映射、标签筛选、回写 `已入库` 标签），下载完成后自动解压嵌套合集包、转标准 CBZ、写 `ComicInfo.xml`、按「系列/卷」模板归位（支持 `hardlink/copy/move`），并支持手动路径入库；已在 `scheduler/catalog.py` 注册 5 分钟周期检查任务。
+- **数据库与 API**（`backend/app/db/models/manga.py`、`backend/app/api/endpoints/manga.py`）：新增 `MangaSeries` / `MangaItem` / `MangaIngestRecord` 三表并修复空 Alembic 迁移目录启动兜底；全套 REST API 挂载于 `/api/v1/manga`。
+- **前端界面**（`frontend/src/api/manga.ts`、`frontend/src/pages/manga/{index,detail,ingest}.vue`）：新增书架总览与扫描/坏包/重复/设置页、系列详情与在线刮削/手动编辑/ComicInfo.xml 编辑器、qBittorrent 下载整理入库页，并注册路由与多语言菜单。
+- **Docker 与 GitHub Actions**：新增根目录 `Dockerfile`、`.dockerignore`、`docker/{nginx.conf,supervisord.conf,entrypoint.sh}` 与 `.github/workflows/docker-publish.yml`，推送至 `registry.cn-hangzhou.aliyuncs.com/docker-hexb/mangapilot`。
+- **验证与顺手修复**：
+  - 修复 `backend/app/startup/composition/system.py` 一处缩进错误与 `backend/app/chain/download/submission.py` 最后 1 处 `app.chain.media` 悬空引用。
+  - 修复 `frontend/src/views/setting/AccountSettingSearch.vue` 第 298 行残留的失效闭合标签。
+  - Python 3.14.7 全量扫描：**647 个文件，0 语法错误，0 悬空导入**；解析器与 `ComicInfo.xml` 读写测试通过；前端 `npx vite build` **构建成功（exit code 0）**。
+
 ## 遗留待办
 
-- 后端 `app/` 全量 AST 静态扫描悬空导入已清零（**0 处**）。
-  - 本批已清理 `startup/composition/{agent,cliagent,system}.py`、`startup/initializers/{agent,modules}.py`、`application/messaging/webagent/stream.py` 的 22 处 `app.agent.*` 引用（保留最小空桩）。
-- 前端 `src/api/types.ts`、`locales/` 及部分引用 `components/agent` 的页面/设置区块待同步清理后跑 `yarn install` + `build`。
-- 下一步建议：清理前端 Agent 残留引用并跑构建验证，之后开始设计漫画订阅/下载/阅读功能。
+- GitHub 仓库需在 `Settings → Secrets and variables → Actions` 配置 `ACR_USERNAME` 与 `ACR_PASSWORD` 后即可自动推送镜像到阿里云 ACR。
+- 待提交并推送本批改动到 GitHub 触发首次 Docker 自动构建。

@@ -67,6 +67,8 @@ def _validate_migration_lineage(
     """
     拒绝无法沿当前迁移链安全升级的数据库版本。
     """
+    if len(target_heads) == 0 and len(current_heads) == 0:
+        return
     if len(target_heads) != 1:
         raise RuntimeError(
             f"数据库迁移脚本必须只有一个 head，当前为 {target_heads}"
@@ -171,6 +173,9 @@ def update_db(alembic_cfg: Config | None = None) -> None:
     """
     try:
         alembic_cfg = alembic_cfg or _build_alembic_config()
+        script = ScriptDirectory.from_config(alembic_cfg)
+        if not script.get_heads():
+            return
         upgrade(alembic_cfg, 'head')
     except Exception as error:
         logger.error(

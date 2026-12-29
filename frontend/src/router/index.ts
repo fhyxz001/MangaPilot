@@ -27,6 +27,21 @@ const router = createRouter({
           meta: { keepAlive: true, permission: 'admin' },
         },
         {
+          path: '/manga',
+          component: () => import('../pages/manga/index.vue'),
+          meta: { keepAlive: true, permission: 'manage' },
+        },
+        {
+          path: '/manga/detail',
+          component: () => import('../pages/manga/detail.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
+          path: '/manga/ingest',
+          component: () => import('../pages/manga/ingest.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
           path: '/resource',
           component: () => import('../pages/resource.vue'),
           meta: { keepAlive: true, permission: 'search', feature: PERMISSION_FEATURE.SEARCH_RESOURCE },

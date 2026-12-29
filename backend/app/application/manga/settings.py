@@ -1,0 +1,159 @@
+"""
+漫画功能配置读写（存储在 SystemConfig 表键 `MangaSettings` 下）。
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.db.oper.systemconfig import SystemConfigOper
+from app.runtime.settings import get_runtime_setting
+
+MANGA_SETTINGS_KEY = "MangaSettings"
+
+
+class MangaSettings(BaseModel):
+    """漫画书架扫描、元数据刮削与下载整理入库配置。"""
+
+    library_dirs: list[str] = Field(
+        default_factory=list,
+        description="NAS 漫画书架根目录列表（支持多个挂载路径）",
+    )
+    auto_scan_interval_minutes: int = Field(
+        default=0,
+        ge=0,
+        le=10080,
+        description="定时增量扫描间隔（分钟），0 表示仅手动扫描",
+    )
+    verify_zip_crc: bool = Field(
+        default=False,
+        description="扫描时是否对 zip/cbz 执行完整 CRC 校验（较慢但可发现静默损坏）",
+    )
+    extract_covers: bool = Field(
+        default=True,
+        description="扫描时是否自动抽取封面缩略图",
+    )
+    preferred_sources: list[str] = Field(
+        default_factory=lambda: ["bangumi", "mangadex", "anilist"],
+        description="元数据刮削优先级顺序",
+    )
+    bangumi_token: str = Field(
+        default="",
+        description="可选的 Bangumi Personal Access Token（提高配额与 R18/受限条目可访问性）",
+    )
+    auto_sync_comicinfo: bool = Field(
+        default=True,
+        description="匹配或修改元数据后是否自动回写 ComicInfo.xml",
+    )
+    # 下载与整理入库设置
+    auto_ingest_enabled: bool = Field(
+        default=False,
+        description="是否开启已完成下载任务自动整理入库",
+    )
+    ingest_downloader: str = Field(
+        default="",
+        description="限定读取的 qBittorrent 下载器名称，留空表示所有已启用下载器",
+    )
+    ingest_target_tags: list[str] = Field(
+        default_factory=list,
+        description="仅入库包含这些标签的种子（留空表示自动检测漫画文件）",
+    )
+    ingest_done_tag: str = Field(
+        default="已入库",
+        description="整理完成后写回 qBittorrent 任务的标签，留空不写入",
+    )
+    downloader_path_prefix: str = Field(
+        default="",
+        description="下载器报告的路径前缀（用于 Docker/NAS 路径映射）",
+    )
+    local_path_prefix: str = Field(
+        default="",
+        description="本容器/本机对应的实际挂载路径前缀",
+    )
+    ingest_library_dir: str = Field(
+        default="",
+        description="下载整理入库的目标书架目录（留空取 library_dirs[0]）",
+    )
+    ingest_mode: str = Field(
+        default="hardlink",
+        description="原样入库文件操作模式：hardlink / copy / move",
+    )
+    ingest_convert_cbz: bool = Field(
+        default=True,
+        description="入库时是否自动解压并转换为标准 cbz",
+    )
+    ingest_write_comicinfo: bool = Field(
+        default=True,
+        description="入库时是否自动写入 ComicInfo.xml",
+    )
+    ingest_auto_scrape: bool = Field(
+        default=False,
+        description="入库后是否自动在线刮削元数据并回写 ComicInfo.xml",
+    )
+    ingest_folder_template: str = Field(
+        default="{series}",
+        description="入库目录模板，可用变量：{series}、{author}、{year}",
+    )
+    ingest_file_template: str = Field(
+        default="{series} {number_label}",
+        description="入库文件名模板（不含扩展名），可用变量：{series}、{number_label}、{volume}、{chapter}、{author}、{year}",
+    )
+    ingest_min_images: int = Field(
+        default=3,
+        ge=1,
+        le=100,
+        description="识别为漫画图片文件夹的最少图片数量",
+    )
+
+
+def get_manga_config_dir() -> Path:
+    """返回配置根目录（兼容本地与容器环境）。"""
+    try:
+        cfg = get_runtime_setting("CONFIG_PATH", None)
+        if cfg:
+            path = Path(str(cfg))
+            path.mkdir(parents=True, exist_ok=True)
+            return path
+    except Exception:
+        pass
+    env_dir = os.environ.get("CONFIG_DIR")
+    path = Path(env_dir) if env_dir else (Path(__file__).resolve().parents[3] / "config")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_cover_cache_dir() -> Path:
+    """返回封面缩略图缓存目录。"""
+    cover_dir = get_manga_config_dir() / "manga_covers"
+    cover_dir.mkdir(parents=True, exist_ok=True)
+    return cover_dir
+
+
+def load_manga_settings() -> MangaSettings:
+    """读取并规范化当前漫画配置。"""
+    try:
+        raw = SystemConfigOper().get(MANGA_SETTINGS_KEY)
+        if isinstance(raw, dict):
+            return MangaSettings.model_validate(raw)
+    except Exception:
+        pass
+    # Docker 场景常见挂载点自动兜底（不落库，仅作为展示建议）
+    default_dirs = []
+    if Path("/manga").is_dir():
+        default_dirs.append("/manga")
+    return MangaSettings(library_dirs=default_dirs, ingest_library_dir=default_dirs[0] if default_dirs else "")
+
+
+def save_manga_settings(settings: MangaSettings | dict[str, Any]) -> MangaSettings:
+    """校验并保存漫画配置到 SystemConfig 表。"""
+    model = settings if isinstance(settings, MangaSettings) else MangaSettings.model_validate(settings)
+    if model.ingest_mode not in {"hardlink", "copy", "move"}:
+        model.ingest_mode = "hardlink"
+    if not model.ingest_library_dir and model.library_dirs:
+        model.ingest_library_dir = model.library_dirs[0]
+    SystemConfigOper().set(MANGA_SETTINGS_KEY, model.model_dump())
+    return model

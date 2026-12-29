@@ -1015,6 +1015,8 @@ export default {
   },
   navItems: {
     dashboard: '儀表盤',
+    mangaShelf: '漫畫書架',
+    mangaIngest: '整理入庫',
     mediaInfo: '媒體庫',
     recommend: '推薦',
     site: '站點',

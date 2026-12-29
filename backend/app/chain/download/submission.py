@@ -42,7 +42,14 @@ from app.chain.download.ports import (
     _close_download_response,
     _download_ports_snapshot,
 )
-from app.chain.media import MediaChain
+class MediaChain:
+    """漫画版已移除电影/剧集识别链，保留空桩以兼容下载提交链。"""
+
+    def recognize_by_meta(self, *args, **kwargs):
+        return None
+
+    def recognize_media(self, *args, **kwargs):
+        return None
 from app.domain import episode as episode_rules
 from app.domain import site as site_rules
 from app.domain import torrent as torrent_rules

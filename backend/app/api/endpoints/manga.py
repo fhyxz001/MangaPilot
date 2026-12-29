@@ -1,0 +1,780 @@
+"""
+漫画 REST API 端点（挂载于 `/api/v1/manga`）：
+- 配置与概览统计
+- 书架扫描（增量/全量、进度、坏包、重复、缺失清理、封面服务）
+- 系列与卷/话 CRUD、手动纠错匹配、多源刮削、ComicInfo.xml 在线读写与批量回写
+- 单项转换 CBZ
+- qBittorrent 下载完成自动整理入库与手动路径入库
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, or_, select
+
+from app.api.dependencies.auth import get_current_active_superuser
+from app.api.response import ResponseAPIRouter
+from app.application.manga.archive import convert_to_cbz
+from app.application.manga.comicinfo import comicinfo_from_series_and_item
+from app.application.manga.ingest import (
+    get_ingest_status,
+    ingest_source_path,
+    list_completed_candidates,
+    start_qbittorrent_ingest_background,
+)
+from app.application.manga.metadata import (
+    apply_candidate_to_series,
+    read_item_comicinfo,
+    scrape_unmatched_series,
+    search_metadata_candidates,
+    sync_series_comicinfo,
+    write_item_comicinfo,
+)
+from app.application.manga.scanner import (
+    get_scan_status,
+    recompute_duplicates,
+    run_shelf_scan,
+    start_shelf_scan_background,
+)
+from app.application.manga.settings import (
+    MangaSettings,
+    get_cover_cache_dir,
+    load_manga_settings,
+    save_manga_settings,
+)
+from app.db.models.manga import MangaIngestRecord, MangaItem, MangaSeries
+from app.db.session import SessionFactory
+from app.schemas.response import Response as _SchemaResponse
+
+router = ResponseAPIRouter()
+
+
+def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    stats = item_stats or {}
+    return {
+        "id": series.id,
+        "title": series.title,
+        "title_zh": series.title_zh,
+        "title_ja": series.title_ja,
+        "title_en": series.title_en,
+        "aliases": series.aliases or [],
+        "authors": series.authors or [],
+        "circles": series.circles or [],
+        "tags": series.tags or [],
+        "status": series.status,
+        "publisher": series.publisher,
+        "year": series.year,
+        "summary": series.summary,
+        "rating": series.rating,
+        "language": series.language,
+        "cover_url": f"/api/v1/manga/covers/{series.cover_path}" if series.cover_path else None,
+        "folder_path": series.folder_path,
+        "metadata_source": series.metadata_source,
+        "metadata_id": series.metadata_id,
+        "metadata_locked": bool(series.metadata_locked),
+        "metadata_updated_at": series.metadata_updated_at,
+        "item_count": int(stats.get("item_count", 0)),
+        "corrupt_count": int(stats.get("corrupt_count", 0)),
+        "duplicate_count": int(stats.get("duplicate_count", 0)),
+        "total_size": int(stats.get("total_size", 0)),
+        "created_at": series.created_at,
+        "updated_at": series.updated_at,
+    }
+
+
+def _serialize_item(item: MangaItem) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "series_id": item.series_id,
+        "title": item.title,
+        "kind": item.kind,
+        "volume_no": item.volume_no,
+        "chapter_no": item.chapter_no,
+        "number_label": item.number_label,
+        "file_path": item.file_path,
+        "file_name": item.file_name,
+        "file_format": item.file_format,
+        "file_size": item.file_size,
+        "page_count": item.page_count,
+        "cover_url": f"/api/v1/manga/covers/{item.cover_path}" if item.cover_path else None,
+        "is_corrupt": bool(item.is_corrupt),
+        "corrupt_reason": item.corrupt_reason,
+        "is_duplicate": bool(item.is_duplicate),
+        "duplicate_group": item.duplicate_group,
+        "has_comicinfo": bool(item.has_comicinfo),
+        "comicinfo": item.comicinfo_json,
+        "missing": bool(item.missing),
+        "last_scanned_at": item.last_scanned_at,
+        "updated_at": item.updated_at,
+    }
+
+
+class ScanRequest(BaseModel):
+    roots: Optional[list[str]] = None
+    force: bool = False
+
+
+class SeriesUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    title_zh: Optional[str] = None
+    title_ja: Optional[str] = None
+    title_en: Optional[str] = None
+    aliases: Optional[list[str]] = None
+    authors: Optional[list[str]] = None
+    circles: Optional[list[str]] = None
+    tags: Optional[list[str]] = None
+    status: Optional[str] = None
+    publisher: Optional[str] = None
+    year: Optional[int] = None
+    summary: Optional[str] = None
+    rating: Optional[float] = None
+    language: Optional[str] = None
+    metadata_locked: Optional[bool] = None
+    sync_comicinfo: bool = True
+
+
+class SeriesCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=512)
+    title_zh: Optional[str] = None
+    title_ja: Optional[str] = None
+    title_en: Optional[str] = None
+    aliases: list[str] = Field(default_factory=list)
+    authors: list[str] = Field(default_factory=list)
+    circles: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    status: str = "unknown"
+    publisher: Optional[str] = None
+    year: Optional[int] = None
+    summary: Optional[str] = None
+    folder_path: Optional[str] = None
+
+
+class MetadataMatchRequest(BaseModel):
+    candidate: dict[str, Any]
+    lock: bool = True
+    sync_comicinfo: bool = True
+
+
+class ComicInfoWriteRequest(BaseModel):
+    comicinfo: dict[str, Any]
+
+
+class IngestRunRequest(BaseModel):
+    download_hash: Optional[str] = None
+    source_path: Optional[str] = None
+    torrent_name: Optional[str] = None
+    force: bool = False
+
+
+class ScrapeAllRequest(BaseModel):
+    limit: int = Field(default=20, ge=1, le=200)
+
+
+# ==================== 设置与统计 ====================
+
+
+@router.get("/settings", summary="获取漫画功能配置")
+def get_settings(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    return _SchemaResponse(success=True, data=load_manga_settings().model_dump())
+
+
+@router.put("/settings", summary="保存漫画功能配置")
+def update_settings(
+    payload: MangaSettings,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    saved = save_manga_settings(payload)
+    return _SchemaResponse(success=True, message="漫画配置已保存", data=saved.model_dump())
+
+
+@router.get("/stats", summary="漫画书架统计概览")
+def get_stats(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        series_count = session.execute(select(func.count(MangaSeries.id))).scalar() or 0
+        item_count = session.execute(
+            select(func.count(MangaItem.id)).where(MangaItem.missing.is_(False))
+        ).scalar() or 0
+        corrupt_count = session.execute(
+            select(func.count(MangaItem.id)).where(MangaItem.missing.is_(False), MangaItem.is_corrupt.is_(True))
+        ).scalar() or 0
+        dup_count = session.execute(
+            select(func.count(MangaItem.id)).where(MangaItem.missing.is_(False), MangaItem.is_duplicate.is_(True))
+        ).scalar() or 0
+        missing_count = session.execute(
+            select(func.count(MangaItem.id)).where(MangaItem.missing.is_(True))
+        ).scalar() or 0
+        total_size = session.execute(
+            select(func.coalesce(func.sum(MangaItem.file_size), 0)).where(MangaItem.missing.is_(False))
+        ).scalar() or 0
+        comicinfo_count = session.execute(
+            select(func.count(MangaItem.id)).where(MangaItem.missing.is_(False), MangaItem.has_comicinfo.is_(True))
+        ).scalar() or 0
+        ingest_completed = session.execute(
+            select(func.count(MangaIngestRecord.id)).where(MangaIngestRecord.status == "completed")
+        ).scalar() or 0
+        return _SchemaResponse(
+            success=True,
+            data={
+                "series_count": int(series_count),
+                "item_count": int(item_count),
+                "corrupt_count": int(corrupt_count),
+                "duplicate_count": int(dup_count),
+                "missing_count": int(missing_count),
+                "comicinfo_count": int(comicinfo_count),
+                "total_size": int(total_size),
+                "ingest_completed": int(ingest_completed),
+                "scan": get_scan_status(),
+                "ingest": get_ingest_status(),
+            },
+        )
+    finally:
+        session.close()
+
+
+# ==================== 封面静态资源 ====================
+
+
+@router.get("/covers/{filename}", summary="读取提取的封面缩略图")
+def get_cover(filename: str) -> FileResponse:
+    safe_name = Path(filename).name
+    if safe_name != filename or ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="非法封面文件名")
+    target = (get_cover_cache_dir() / safe_name).resolve()
+    root = get_cover_cache_dir().resolve()
+    if not str(target).startswith(str(root)) or not target.is_file():
+        raise HTTPException(status_code=404, detail="封面不存在")
+    return FileResponse(target, media_type="image/jpeg")
+
+
+# ==================== 书架扫描 ====================
+
+
+@router.post("/scan", summary="启动书架扫描（增量或全量）")
+def trigger_scan(
+    payload: ScanRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    status = start_shelf_scan_background(roots=payload.roots, force=payload.force)
+    return _SchemaResponse(
+        success=True,
+        message="已启动全量扫描" if payload.force else "已启动增量扫描",
+        data=status,
+    )
+
+
+@router.get("/scan/status", summary="查询书架扫描进度")
+def scan_status(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    return _SchemaResponse(success=True, data=get_scan_status())
+
+
+@router.delete("/missing", summary="清理已缺失文件记录")
+def purge_missing(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        rows = session.execute(select(MangaItem).where(MangaItem.missing.is_(True))).scalars().all()
+        removed = len(rows)
+        for row in rows:
+            session.delete(row)
+        session.flush()
+        recompute_duplicates(session)
+        session.commit()
+        return _SchemaResponse(success=True, message=f"已清理 {removed} 条缺失记录", data={"removed": removed})
+    finally:
+        session.close()
+
+
+# ==================== 系列管理 ====================
+
+
+@router.get("/series", summary="分页查询漫画系列列表")
+def list_series(
+    q: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    tag: Optional[str] = Query(default=None),
+    author: Optional[str] = Query(default=None),
+    only_issues: bool = Query(default=False),
+    sort: str = Query(default="updated_at"),
+    page: int = Query(default=1, ge=1),
+    count: int = Query(default=30, ge=1, le=200),
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        stmt = select(MangaSeries)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    MangaSeries.title.ilike(like),
+                    MangaSeries.title_zh.ilike(like),
+                    MangaSeries.title_ja.ilike(like),
+                    MangaSeries.title_en.ilike(like),
+                    MangaSeries.summary.ilike(like),
+                )
+            )
+        if status and status != "all":
+            stmt = stmt.where(MangaSeries.status == status)
+
+        rows = session.execute(stmt).scalars().all()
+
+        # 聚合各系列条目统计
+        item_rows = session.execute(
+            select(MangaItem).where(MangaItem.missing.is_(False))
+        ).scalars().all()
+        stats_map: dict[int, dict[str, int]] = {}
+        for item in item_rows:
+            if item.series_id is None:
+                continue
+            bucket = stats_map.setdefault(
+                item.series_id,
+                {"item_count": 0, "corrupt_count": 0, "duplicate_count": 0, "total_size": 0},
+            )
+            bucket["item_count"] += 1
+            if item.is_corrupt:
+                bucket["corrupt_count"] += 1
+            if item.is_duplicate:
+                bucket["duplicate_count"] += 1
+            bucket["total_size"] += int(item.file_size or 0)
+
+        # JSON 字段在应用层兼容 SQLite / PostgreSQL 过滤
+        filtered: list[MangaSeries] = []
+        tag_kw = (tag or "").strip().lower()
+        author_kw = (author or "").strip().lower()
+        q_kw = (q or "").strip().lower()
+        for r in rows:
+            if tag_kw and not any(tag_kw in str(t).lower() for t in (r.tags or [])):
+                continue
+            if author_kw and not any(author_kw in str(a).lower() for a in [*(r.authors or []), *(r.circles or [])]):
+                continue
+            if only_issues:
+                st = stats_map.get(r.id) or {}
+                if not st.get("corrupt_count") and not st.get("duplicate_count"):
+                    continue
+            filtered.append(r)
+
+        # 若带 q 且前面 SQL 没覆盖别名/作者，补充一次宽松匹配
+        if q_kw and not filtered:
+            all_rows = session.execute(select(MangaSeries)).scalars().all()
+            for r in all_rows:
+                haystack = [
+                    r.title, r.title_zh or "", r.title_ja or "", r.title_en or "",
+                    *(r.aliases or []), *(r.authors or []), *(r.circles or []), *(r.tags or []),
+                ]
+                if any(q_kw in str(h).lower() for h in haystack):
+                    filtered.append(r)
+
+        if sort == "title":
+            filtered.sort(key=lambda r: (r.title or "").lower())
+        elif sort == "year":
+            filtered.sort(key=lambda r: (r.year or 0, r.updated_at or 0), reverse=True)
+        elif sort == "rating":
+            filtered.sort(key=lambda r: (r.rating or 0.0, r.updated_at or 0), reverse=True)
+        else:
+            filtered.sort(key=lambda r: r.updated_at or 0, reverse=True)
+
+        total = len(filtered)
+        start = (page - 1) * count
+        page_rows = filtered[start: start + count]
+        return _SchemaResponse(
+            success=True,
+            data={
+                "items": [_serialize_series(r, stats_map.get(r.id)) for r in page_rows],
+                "total": total,
+                "page": page,
+                "count": count,
+            },
+        )
+    finally:
+        session.close()
+
+
+@router.get("/series/{series_id}", summary="获取系列详情与卷/话列表")
+def get_series_detail(
+    series_id: int,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        series = session.get(MangaSeries, series_id)
+        if series is None:
+            raise HTTPException(status_code=404, detail="漫画系列不存在")
+        items = session.execute(
+            select(MangaItem).where(MangaItem.series_id == series_id)
+        ).scalars().all()
+        items.sort(key=lambda i: (
+            1 if i.missing else 0,
+            i.volume_no if i.volume_no is not None else 1e9,
+            i.chapter_no if i.chapter_no is not None else 1e9,
+            i.file_name.lower(),
+        ))
+        stats = {
+            "item_count": sum(1 for i in items if not i.missing),
+            "corrupt_count": sum(1 for i in items if not i.missing and i.is_corrupt),
+            "duplicate_count": sum(1 for i in items if not i.missing and i.is_duplicate),
+            "total_size": sum(int(i.file_size or 0) for i in items if not i.missing),
+        }
+        return _SchemaResponse(
+            success=True,
+            data={
+                "series": _serialize_series(series, stats),
+                "items": [_serialize_item(i) for i in items],
+            },
+        )
+    finally:
+        session.close()
+
+
+@router.post("/series", summary="手动创建漫画系列")
+def create_series(
+    payload: SeriesCreateRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        now = time.time()
+        series = MangaSeries(
+            title=payload.title.strip(),
+            title_zh=payload.title_zh,
+            title_ja=payload.title_ja,
+            title_en=payload.title_en,
+            aliases=payload.aliases,
+            authors=payload.authors,
+            circles=payload.circles,
+            tags=payload.tags,
+            status=payload.status,
+            publisher=payload.publisher,
+            year=payload.year,
+            summary=payload.summary,
+            folder_path=payload.folder_path,
+            metadata_source="manual",
+            metadata_locked=True,
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(series)
+        session.commit()
+        session.refresh(series)
+        return _SchemaResponse(success=True, message="已创建漫画系列", data=_serialize_series(series))
+    finally:
+        session.close()
+
+
+@router.put("/series/{series_id}", summary="编辑系列元数据并可选同步 ComicInfo.xml")
+def update_series(
+    series_id: int,
+    payload: SeriesUpdateRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        series = session.get(MangaSeries, series_id)
+        if series is None:
+            raise HTTPException(status_code=404, detail="漫画系列不存在")
+        data = payload.model_dump(exclude_unset=True)
+        do_sync = bool(data.pop("sync_comicinfo", True))
+        for key, val in data.items():
+            setattr(series, key, val)
+        if "metadata_locked" not in data:
+            series.metadata_locked = True
+        series.metadata_source = series.metadata_source or "manual"
+        series.metadata_updated_at = time.time()
+        series.updated_at = time.time()
+        session.commit()
+        session.refresh(series)
+        serialized = _serialize_series(series)
+    finally:
+        session.close()
+
+    synced = sync_series_comicinfo(series_id) if do_sync else None
+    return _SchemaResponse(
+        success=True,
+        message="元数据已更新" + (f"，已同步 {synced['ok']} 个 ComicInfo.xml" if synced else ""),
+        data={"series": serialized, "synced": synced},
+    )
+
+
+@router.delete("/series/{series_id}", summary="删除系列记录（默认不删除磁盘文件）")
+def delete_series(
+    series_id: int,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        series = session.get(MangaSeries, series_id)
+        if series is None:
+            raise HTTPException(status_code=404, detail="漫画系列不存在")
+        session.delete(series)
+        session.commit()
+        return _SchemaResponse(success=True, message="已删除系列记录（磁盘文件未动）")
+    finally:
+        session.close()
+
+
+# ==================== 条目、坏包、重复、ComicInfo ====================
+
+
+@router.get("/items", summary="查询漫画卷/话条目（支持坏包/重复/缺失/格式筛选）")
+def list_items(
+    series_id: Optional[int] = Query(default=None),
+    is_corrupt: Optional[bool] = Query(default=None),
+    is_duplicate: Optional[bool] = Query(default=None),
+    missing: Optional[bool] = Query(default=False),
+    file_format: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    count: int = Query(default=50, ge=1, le=200),
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        stmt = select(MangaItem)
+        if series_id is not None:
+            stmt = stmt.where(MangaItem.series_id == series_id)
+        if is_corrupt is not None:
+            stmt = stmt.where(MangaItem.is_corrupt.is_(is_corrupt))
+        if is_duplicate is not None:
+            stmt = stmt.where(MangaItem.is_duplicate.is_(is_duplicate))
+        if missing is not None:
+            stmt = stmt.where(MangaItem.missing.is_(missing))
+        if file_format and file_format != "all":
+            stmt = stmt.where(MangaItem.file_format == file_format)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(or_(MangaItem.title.ilike(like), MangaItem.file_name.ilike(like)))
+        rows = session.execute(stmt.order_by(desc(MangaItem.updated_at))).scalars().all()
+        total = len(rows)
+        start = (page - 1) * count
+        return _SchemaResponse(
+            success=True,
+            data={"items": [_serialize_item(r) for r in rows[start: start + count]], "total": total, "page": page, "count": count},
+        )
+    finally:
+        session.close()
+
+
+@router.get("/duplicates", summary="按分组查询重复漫画条目")
+def list_duplicates(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[list[dict[str, Any]]]:
+    session = SessionFactory()
+    try:
+        rows = session.execute(
+            select(MangaItem).where(MangaItem.missing.is_(False), MangaItem.is_duplicate.is_(True))
+        ).scalars().all()
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            key = r.duplicate_group or "unknown"
+            groups.setdefault(key, []).append(_serialize_item(r))
+        result = [
+            {
+                "group": key,
+                "reason": "内容哈希一致" if key.startswith("hash:") else "同系列同卷/话号重复",
+                "items": items,
+            }
+            for key, items in sorted(groups.items(), key=lambda kv: -len(kv[1]))
+        ]
+        return _SchemaResponse(success=True, data=result)
+    finally:
+        session.close()
+
+
+@router.get("/items/{item_id}/comicinfo", summary="读取条目的 ComicInfo.xml")
+def api_read_comicinfo(
+    item_id: int,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        return _SchemaResponse(success=True, data=read_item_comicinfo(item_id))
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.put("/items/{item_id}/comicinfo", summary="写入条目的 ComicInfo.xml")
+def api_write_comicinfo(
+    item_id: int,
+    payload: ComicInfoWriteRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        res = write_item_comicinfo(item_id, payload.comicinfo)
+        return _SchemaResponse(success=True, message=res["message"], data=res)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except RuntimeError as error:
+        return _SchemaResponse(success=False, message=str(error))
+
+
+@router.post("/items/{item_id}/convert-cbz", summary="将单个条目转换为标准 CBZ 并保留 ComicInfo.xml")
+def api_convert_item_cbz(
+    item_id: int,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        item = session.get(MangaItem, item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="漫画条目不存在")
+        src = Path(item.file_path)
+        if not src.exists():
+            return _SchemaResponse(success=False, message="源文件不存在")
+        series = session.get(MangaSeries, item.series_id) if item.series_id else None
+        dest = src.with_suffix(".cbz") if src.is_file() else src.parent / f"{src.name}.cbz"
+        ci = comicinfo_from_series_and_item(series, item) if series else item.comicinfo_json
+        ok, msg, pages = convert_to_cbz(src, dest, comicinfo=ci)
+        if not ok:
+            return _SchemaResponse(success=False, message=msg)
+        run_shelf_scan(roots=[str(dest.parent.resolve())], force=False)
+        return _SchemaResponse(success=True, message=msg, data={"dest": str(dest), "page_count": pages})
+    finally:
+        session.close()
+
+
+# ==================== 元数据刮削 ====================
+
+
+@router.get("/metadata/search", summary="在线检索漫画元数据候选（Bangumi/MangaDex/AniList）")
+def api_search_metadata(
+    q: str = Query(..., min_length=1),
+    sources: Optional[str] = Query(default=None, description="逗号分隔，例如 bangumi,mangadex,anilist"),
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    src_list = [s.strip() for s in sources.split(",") if s.strip()] if sources else None
+    candidates, errors = search_metadata_candidates(q.strip(), sources=src_list)
+    return _SchemaResponse(success=True, data={"candidates": candidates, "errors": errors})
+
+
+@router.post("/series/{series_id}/metadata/match", summary="手动绑定元数据源结果并可选回写 ComicInfo.xml")
+def api_match_series_metadata(
+    series_id: int,
+    payload: MetadataMatchRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        res = apply_candidate_to_series(
+            series_id,
+            payload.candidate,
+            lock=payload.lock,
+            sync_comicinfo=payload.sync_comicinfo,
+        )
+        return _SchemaResponse(success=True, message="元数据匹配已应用", data=res)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.post("/series/{series_id}/metadata/sync-comicinfo", summary="批量将该系列元数据回写至所有 ComicInfo.xml")
+def api_sync_series_comicinfo(
+    series_id: int,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        res = sync_series_comicinfo(series_id)
+        return _SchemaResponse(
+            success=True,
+            message=f"同步完成：成功 {res['ok']}，失败 {res['failed']}",
+            data=res,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.post("/metadata/scrape-all", summary="批量自动刮削未锁定/未匹配的系列")
+def api_scrape_all(
+    payload: ScrapeAllRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    res = scrape_unmatched_series(limit=payload.limit)
+    return _SchemaResponse(
+        success=True,
+        message=f"处理 {res['processed']} 个系列：匹配 {res['matched']}，未命中 {res['missed']}",
+        data=res,
+    )
+
+
+# ==================== 下载与整理入库 ====================
+
+
+@router.get("/ingest/candidates", summary="列出 qBittorrent 已完成待入库种子")
+def api_ingest_candidates(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    items, warning = list_completed_candidates()
+    return _SchemaResponse(
+        success=True,
+        message=warning or "",
+        data={"items": items, "warning": warning, "status": get_ingest_status()},
+    )
+
+
+@router.post("/ingest/run", summary="执行 qBittorrent 自动入库或手动本地路径入库")
+def api_ingest_run(
+    payload: IngestRunRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    if payload.source_path:
+        src = Path(payload.source_path)
+        name = payload.torrent_name or src.name
+        digest = hashlib.sha1(f"{src.resolve()}".encode("utf-8", errors="ignore")).hexdigest()[:16]
+        try:
+            res = ingest_source_path(
+                src,
+                download_hash=f"manual:{digest}",
+                torrent_name=name,
+                downloader="manual",
+                force=payload.force,
+            )
+            return _SchemaResponse(
+                success=res["status"] in {"completed", "skipped"},
+                message=res["message"],
+                data=res,
+            )
+        except (ValueError, FileNotFoundError) as error:
+            return _SchemaResponse(success=False, message=str(error))
+
+    status = start_qbittorrent_ingest_background(
+        download_hash=payload.download_hash,
+        force=payload.force,
+    )
+    return _SchemaResponse(success=True, message="已启动下载整理入库任务", data=status)
+
+
+@router.get("/ingest/status", summary="查询当前入库任务进度")
+def api_ingest_status(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    return _SchemaResponse(success=True, data=get_ingest_status())
+
+
+@router.get("/ingest/records", summary="分页查询入库历史记录")
+def api_ingest_records(
+    page: int = Query(default=1, ge=1),
+    count: int = Query(default=30, ge=1, le=200),
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    session = SessionFactory()
+    try:
+        rows = session.execute(
+            select(MangaIngestRecord).order_by(desc(MangaIngestRecord.updated_at))
+        ).scalars().all()
+        total = len(rows)
+        start = (page - 1) * count
+        items = [
+            {
+                "id": r.id,
+                "download_hash": r.download_hash,
+                "downloader": r.downloader,
+                "torrent_name": r.torrent_name,
+                "source_path": r.source_path,
+                "series_id": r.series_id,
+                "target_paths": r.target_paths or [],
+                "status": r.status,
+                "message": r.message,
+                "created_at": r.created_at,
+                "updated_at": r.updated_at,
+            }
+            for r in rows[start: start + count]
+        ]
+        return _SchemaResponse(success=True, data={"items": items, "total": total, "page": page, "count": count})
+    finally:
+        session.close()

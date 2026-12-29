@@ -463,8 +463,6 @@ class _LlmCapabilityAdapter(LlmCapabilityPort):
         拒绝所选模型不支持的强制内建联网搜索。
         """
         return None
-            return None
-        return str(ServerToolUnavailableError(provider=provider, model=model, tool_id="web_search"))
 
 
 def compose_system_service(
