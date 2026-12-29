@@ -5,6 +5,7 @@ import api from '@/api'
 import { requestCookieCloudSync, resetSiteData } from '@/api/site'
 import { useI18n } from 'vue-i18n'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
+import { exploreApi } from '@/api/manga'
 
 // 国际化
 const { t } = useI18n()
@@ -27,6 +28,44 @@ const resetSitesText = ref(t('setting.site.resetSites'))
 
 // 站点重置按钮可用状态
 const resetSitesDisabled = ref(false)
+
+// kzz.moe 探索 Cookie 设置
+const exploreCookieConfigured = ref(false)
+const exploreCookieValue = ref('')
+const showExploreCookie = ref(false)
+const savingExploreCookie = ref(false)
+
+async function loadExploreCookieConfig() {
+  try {
+    const cfg = await exploreApi.getConfig()
+    exploreCookieConfigured.value = Boolean(cfg?.configured)
+  } catch {
+    // 忽略加载失败
+  }
+}
+
+async function saveExploreCookieConfig() {
+  const cookie = exploreCookieValue.value.trim()
+  if (!cookie) {
+    $toast.warning('请输入有效的 Cookie')
+    return
+  }
+  savingExploreCookie.value = true
+  try {
+    const res = await exploreApi.saveConfig({ cookie })
+    exploreCookieConfigured.value = Boolean(res?.configured)
+    exploreCookieValue.value = ''
+    $toast.success('kzz.moe Cookie 已保存')
+  } catch {
+    $toast.error('kzz.moe Cookie 保存失败')
+  } finally {
+    savingExploreCookie.value = false
+  }
+}
+
+onMounted(() => {
+  void loadExploreCookieConfig()
+})
 
 // CookieCloud 手工同步状态
 const syncingCookieCloud = ref(false)
@@ -402,6 +441,56 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
               </div>
             </div>
           </VForm>
+        </div>
+      </VCard>
+    </VCol>
+  </VRow>
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <template #append>
+            <VChip
+              v-if="exploreCookieConfigured"
+              color="success"
+              variant="tonal"
+              size="small"
+              prepend-icon="mdi-check-circle-outline"
+            >
+              Cookie 已配置
+            </VChip>
+            <VChip v-else color="warning" variant="tonal" size="small" prepend-icon="mdi-alert-circle-outline">
+              未配置 Cookie
+            </VChip>
+          </template>
+          <VCardTitle>kzz.moe 探索 Cookie</VCardTitle>
+          <VCardSubtitle>用于访问 kzz.moe 获取探索漫画海报墙与详情，留空提交将保留现有配置</VCardSubtitle>
+        </VCardItem>
+        <VCardText>
+          <VTextarea
+            v-model="exploreCookieValue"
+            :type="showExploreCookie ? 'text' : 'password'"
+            label="Cookie 请求头"
+            placeholder="粘贴登录 kzz.moe 后的完整 Cookie 值..."
+            rows="3"
+            auto-grow
+            :append-inner-icon="showExploreCookie ? 'mdi-eye-off' : 'mdi-eye'"
+            @click:append-inner="showExploreCookie = !showExploreCookie"
+          />
+        </VCardText>
+        <div class="mp-setting-card-footer">
+          <div class="mp-setting-toolbar">
+            <div class="mp-setting-toolbar__group">
+              <VBtn
+                color="primary"
+                prepend-icon="mdi-content-save-outline"
+                :loading="savingExploreCookie"
+                @click="saveExploreCookieConfig"
+              >
+                {{ t('common.save') }}
+              </VBtn>
+            </div>
+          </div>
         </div>
       </VCard>
     </VCol>

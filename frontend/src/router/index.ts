@@ -6,7 +6,7 @@ import { PERMISSION_FEATURE } from '@/utils/permission'
 
 configureNProgress()
 
-// MangaPilot 保留路由：dashboard 骨架 / resource / downloading / filemanager / site / setting。
+// MangaPilot 保留路由：dashboard / manga / resource / explore / downloading / filemanager / site / setting。
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, savedPosition) {
@@ -40,6 +40,16 @@ const router = createRouter({
           path: '/manga/ingest',
           component: () => import('../pages/manga/ingest.vue'),
           meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
+          path: '/explore',
+          component: () => import('../pages/explore/index.vue'),
+          meta: { keepAlive: true, permission: 'search' },
+        },
+        {
+          path: '/explore/detail',
+          component: () => import('../pages/explore/detail.vue'),
+          meta: { keepAlive: false, permission: 'search' },
         },
         {
           path: '/resource',

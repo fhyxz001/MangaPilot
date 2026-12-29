@@ -33,6 +33,16 @@ from app.application.manga.ingest import (
     list_completed_candidates,
     start_qbittorrent_ingest_background,
 )
+from app.application.manga.kzz import (
+    KzzAuthError,
+    KzzError,
+    KzzNotFound,
+    fetch_explore_detail,
+    fetch_explore_image,
+    fetch_explore_list,
+    load_kzz_settings,
+    save_kzz_settings,
+)
 from app.application.manga.metadata import (
     apply_candidate_to_series,
     get_bangumi_subject_candidate,
@@ -172,6 +182,10 @@ class ComicInfoWriteRequest(BaseModel):
     comicinfo: dict[str, Any]
 
 
+class KzzSettingsUpdateRequest(BaseModel):
+    cookie: str = ""
+
+
 class IngestRunRequest(BaseModel):
     download_hash: Optional[str] = None
     source_path: Optional[str] = None
@@ -199,6 +213,99 @@ def update_settings(
 ) -> _SchemaResponse[dict[str, Any]]:
     saved = save_manga_settings(payload)
     return _SchemaResponse(success=True, message="漫画配置已保存", data=saved.model_dump())
+
+
+# ==================== 探索（kzz.moe） ====================
+
+
+@router.get("/explore/settings", summary="获取探索模块 kzz.moe Cookie 配置")
+def get_explore_settings(_: Any = Depends(get_current_active_superuser)) -> _SchemaResponse[dict[str, Any]]:
+    settings = load_kzz_settings()
+    cookie = settings.cookie or ""
+    return _SchemaResponse(
+        success=True,
+        data={
+            "cookie": cookie,
+            "cookie_configured": bool(cookie.strip()),
+        },
+    )
+
+
+@router.put("/explore/settings", summary="保存探索模块 kzz.moe Cookie 配置")
+def update_explore_settings(
+    payload: KzzSettingsUpdateRequest,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    settings = save_kzz_settings(payload.cookie)
+    return _SchemaResponse(
+        success=True,
+        message="探索模块 Cookie 已保存",
+        data={"cookie": settings.cookie, "cookie_configured": bool(settings.cookie)},
+    )
+
+
+@router.get("/explore/list", summary="获取 kzz.moe 探索海报墙列表")
+def explore_list(
+    page: int = Query(1, ge=1, le=999),
+    category: str = Query("", description="分类，如 幽默/熱血，空为全部"),
+    region: str = Query("all", description="地区：all/日本/歐美/港臺/大陸/韓國"),
+    status: str = Query("all", description="状态：all/完結/連載"),
+    sort: str = Query("sortpoint", description="排序：sortpoint/score/count_push/count_rise/random/newadd/lastupdate"),
+    lang: str = Query("all", description="语言：all/chn/cht/chs/jpn/eng/oth"),
+    size: str = Query("all", description="篇幅：all/s/m/l"),
+    color: bool = Query(False, description="彩色"),
+    hd: bool = Query(False, description="高清"),
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        data = fetch_explore_list(
+            page,
+            category=category,
+            region=region,
+            status=status,
+            sort=sort,
+            lang=lang,
+            size=size,
+            color=color,
+            hd=hd,
+        )
+    except KzzAuthError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+    except KzzError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return _SchemaResponse(success=True, data=data)
+
+
+@router.get("/explore/detail/{comic_id}", summary="获取 kzz.moe 漫画详情")
+def explore_detail(
+    comic_id: str,
+    _: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    try:
+        data = fetch_explore_detail(comic_id)
+    except KzzAuthError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+    except KzzNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except KzzError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return _SchemaResponse(success=True, data=data)
+
+
+@router.get("/explore/image", summary="代理加载 kzz.moe 封面图片")
+def explore_image(
+    url: str = Query(..., min_length=8),
+    _: Any = Depends(get_current_active_superuser),
+) -> FastAPIResponse:
+    try:
+        content, content_type = fetch_explore_image(url)
+    except KzzError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return FastAPIResponse(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.get("/stats", summary="漫画书架统计概览")

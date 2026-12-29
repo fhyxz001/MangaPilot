@@ -286,3 +286,73 @@ export const mangaApi = {
   getIngestRecords: (page = 1, count = 30) =>
     api.get<{ items: IngestRecord[]; total: number }>('manga/ingest/records', { params: { page, count } }),
 }
+
+export interface ExploreComic {
+  comic_id: string
+  title: string
+  authors: string[]
+  cover_url: string
+  last_update: string
+  score: number | null
+  status: string
+  language: string
+}
+
+export interface ExploreList {
+  items: ExploreComic[]
+  total_pages: number
+  current_page: number
+  page: number
+}
+
+export interface ExploreVolume {
+  vol_id: string
+  title: string
+  file_count: number
+  size_mobi_mb: number
+  size_epub_mb: number
+}
+
+export interface ExploreComicDetail {
+  comic_id: string
+  book_id: string
+  title: string
+  authors: string[]
+  status: string
+  region: string
+  language: string
+  categories: string[]
+  score: number | null
+  cover_url: string
+  description: string
+  volumes: ExploreVolume[]
+  source_url: string
+}
+
+export interface ExploreSettings {
+  cookie: string
+  cookie_configured: boolean
+}
+
+export interface ExploreListParams {
+  page?: number
+  category?: string
+  region?: string
+  status?: string
+  sort?: string
+  lang?: string
+  size?: string
+  color?: boolean
+  hd?: boolean
+}
+
+export const exploreApi = {
+  getSettings: () => api.get<ExploreSettings>('manga/explore/settings', { feedback: 'silent' }),
+  saveSettings: (cookie: string) =>
+    api.put<ExploreSettings>('manga/explore/settings', { cookie }, { feedback: 'all' }),
+  list: (params: ExploreListParams = {}) =>
+    api.get<ExploreList>('manga/explore/list', { params, feedback: 'silent' }),
+  detail: (comicId: string) =>
+    api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, { feedback: 'silent' }),
+  imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,
+}

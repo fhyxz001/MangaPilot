@@ -2,7 +2,7 @@ import type { NavMenu, NavMenuTabItem } from '@/@layouts/types'
 import type { Composer } from 'vue-i18n'
 import { PERMISSION_FEATURE } from '@/utils/permission'
 
-/** MangaPilot 主导航：仅保留 dashboard/resource/downloading/filemanager/site/setting。 */
+/** MangaPilot 主导航：dashboard / manga / explore / resource / downloading / filemanager / site / setting。 */
 export function getNavMenus(t: Composer['t']): NavMenu[] {
   return [
     {
@@ -24,6 +24,16 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       admin: false,
       footer: true,
       permission: 'manage',
+    },
+    {
+      title: t('navItems.explore'),
+      icon: 'mdi-compass-outline',
+      iconColor: 'primary',
+      to: '/explore',
+      header: t('menu.start'),
+      admin: false,
+      footer: true,
+      permission: 'search',
     },
     {
       title: t('navItems.mangaIngest'),
