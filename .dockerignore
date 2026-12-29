@@ -10,7 +10,14 @@
 **/.ruff_cache
 backend/config
 backend/frontend-dist
+backend/docs
+backend/skills
+backend/native
 frontend/dist
+frontend/docs
+frontend/design
+frontend/examples
 PROGRESS.md
 REMOVAL_PLAN.md
+*.md
 *.log

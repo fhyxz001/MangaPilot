@@ -10,8 +10,9 @@ FROM node:${NODE_VERSION}-bookworm-slim AS frontend-builder
 
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/yarn.lock ./
-RUN corepack enable \
-    && (yarn install --frozen-lockfile --ignore-scripts --network-timeout 180000 || yarn install --ignore-scripts --network-timeout 180000)
+RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
+    corepack enable \
+    && yarn install --frozen-lockfile --ignore-scripts --network-timeout 180000
 
 COPY frontend/ ./
 RUN yarn build:icons && npx vite build
@@ -32,9 +33,9 @@ RUN apt-get update \
 WORKDIR /build
 COPY --from=uv /uv /usr/local/bin/uv
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN python3 -m venv --without-pip "${VENV_PATH}" \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    python3 -m venv --without-pip "${VENV_PATH}" \
     && UV_PROJECT_ENVIRONMENT="${VENV_PATH}" uv sync \
-        --locked \
         --no-default-groups \
         --group runtime-standard \
         --no-install-project
