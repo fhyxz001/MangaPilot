@@ -27,17 +27,50 @@ from app.chain.download.submission import (
     explicit_meta_seasons,
     is_tmdb_recognize_source,
 )
-from app.chain.media import MediaChain
-from app.chain.music_interaction.music import (
-    format_music_candidate,
-    media_exists_retry_prompt,
-    post_music_aware_torrents,
-    post_music_candidates,
-    resolve_media_action,
-    search_music_candidates,
-    selected_music_type,
-)
-from app.chain.music_interaction.subscribe import submit_media_subscription, subscribe_media
+class MediaChain:
+    """漫画版已移除电影/剧集识别链，保留空桩以兼容交互链。"""
+
+    def recognize_media(self, *args, **kwargs):
+        return None
+
+    def search(self, *args, **kwargs):
+        return None, []
+
+
+def format_music_candidate(*args, **kwargs):
+    return ""
+
+
+def media_exists_retry_prompt(*args, **kwargs):
+    return ""
+
+
+def post_music_aware_torrents(*args, **kwargs):
+    return None
+
+
+def post_music_candidates(*args, **kwargs):
+    return None
+
+
+def resolve_media_action(*args, **kwargs):
+    return None
+
+
+def search_music_candidates(*args, **kwargs):
+    return []
+
+
+def selected_music_type(*args, **kwargs):
+    return None
+
+
+def submit_media_subscription(*args, **kwargs):
+    return None
+
+
+def subscribe_media(*args, **kwargs):
+    return None
 from app.chain.search.facade import SearchChain
 from app.domain import episode as episode_rules
 from app.domain.context import Context, MediaInfo, MusicInfo

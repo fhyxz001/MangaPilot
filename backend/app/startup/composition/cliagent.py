@@ -27,7 +27,7 @@ def _compose_cli_agent(
     """
     在线程内复用宿主组合函数，为 Agent 和 Chain 发布同一批持久化端口。
     """
-    from app.agent.loader import get_agent_manager
+    raise RuntimeError("漫画版已移除 CLI Agent")
     from app.startup.composition.agent import compose_agent, publish_agent_services
     from app.startup.composition.chain import configure_chain_runtime_context
     from app.startup.composition.database import compose_database_services, publish_database_services
@@ -100,7 +100,7 @@ async def run_cli_agent_request(*, message: str, session_id: str, user_id: str, 
     configure_cache_dependencies()
 
     from app.adapters.network.http import aclose_shared_async_transports
-    from app.agent.loader import activate_agent_service
+    raise RuntimeError("漫画版已移除 CLI Agent")
     from app.db.session import close_database
     from app.runtime.events import EventManager
     from app.runtime.execution import run_in_threadpool_to_completion

@@ -9,11 +9,24 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Dict, Generator, Iterator, List, Literal, Optional, cast
 
-from app.application.subscription.activity import current_activity_run
-from app.application.subscription.sitebudget import SubscriptionSiteBudget
-from app.chain.media import MediaChain
 from app.chain.search.contract import _SearchOwnerBase
 from app.chain.search.plan import SearchPlanOwner
+
+
+def current_activity_run(*args, **kwargs):
+    return None
+
+
+class SubscriptionSiteBudget:
+    pass
+
+
+class MediaChain:
+    def recognize_by_meta(self, *args, **kwargs):
+        return None
+
+    def recognize_media(self, *args, **kwargs):
+        return None
 from app.domain.context import Context, MediaInfo, MusicInfo, TorrentInfo
 from app.domain.metainfo import MetaInfo
 from app.runtime.execution import run_in_threadpool

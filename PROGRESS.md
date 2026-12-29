@@ -39,9 +39,30 @@
 
 按主人 2026-12-29 指令「只需要按照自己理解删除代码，不需要构建和验证」，本批**未做构建验证**：后端未跑全量 compileall/import 主入口（本机 Python 3.12，上游要求 ≥3.14 且无 fastapi 等依赖；删除过程中多数改过文件逐个 py_compile 过，静态 import 检查悬空从 133 降到约 31 个保留模块后按指令停止）；前端 `yarn install` 多次网络中断，未跑 build/typecheck/test，`yarn.lock` 未同步。**当前代码不保证能启动。**
 
+## 已完成（第二批：后端非 Agent 悬空引用解耦）
+
+已对 `backend/app/` 下所有非 Agent 的运行时悬空导入进行解耦（保留最小空桩，避免大面积重写上游文件）：
+- `api/endpoints/download.py`：移除 `organize_existing_source`、`MediaChain`、`_SchemaMusicInfo` 悬空导入，`MediaChain` 改为空桩，`classify_source` 返回未启用提示。
+- `api/endpoints/storage.py`：移除 `MediaChain`、`TransferChain` 悬空导入，`recursive` 识别重命名返回未启用提示。
+- `chain/interaction.py`：`MediaChain` 与 `music_interaction` 相关函数改为空桩。
+- `chain/message.py`：`PluginInputInteractionHandler`、`subscribe_interaction_manager`、`SubscribeChain`、`TransferChain` 改为空桩。
+- `chain/search/{execution,facade,manual,plan,provider,result,scan}.py`：`subscription`、`media`、`music`、`recommend`、`subtitle`、`metamusic` 相关导入改为空桩。
+- `modules/filemanager/module.py`：`transfer`、`metamusic`、`transhandler`、`mediaserver`、`tmdb` 相关导入改为空桩。
+- 复扫结果（`backend/app/`，Python 3.11 AST 扫描，含 `.pyi` 识别）：**非 Agent 运行时悬空导入 0 处**；仅余 `adapters/external/server.py` 的 3 处 `if TYPE_CHECKING:` 引用，以及 `app/agent/**` 下的 27 处悬空引用（未挂载，待主人决定去留）。
+
+## 已完成（第三批：移除 Agent、删除 tests、硬编码鉴权）
+
+按主人 2026-12-29 指令完成以下精简：
+- **移除后端 Agent/AI 代码**：删除 `backend/app/agent/` 整目录及未挂载的 `api/endpoints/{agent,anthropic,llm,mcp,mcpkey,openai}.py`。
+- **清理 `server.py` 类型悬空引用**：移除 `adapters/external/server.py` 中的 3 处 `if TYPE_CHECKING:` 悬空导入（`server.report`、`server.share`、`workflow`）。
+- **移除前端 Agent 组件**：删除 `frontend/src/components/agent/` 目录。
+- **删除全部测试目录**：删除 `backend/tests/`、`frontend/tests/` 以及 `frontend/src/**/__tests__/`。
+- **硬编码临时鉴权**：在 `backend/app/api/endpoints/user.py` 新增 `POST /user/login`，写死账号密码均为 `admin` / `admin`，校验通过返回固定管理员 token 与资料；保留 `GET /user/current`。
+- **资源搜索骨架**：按指令暂时保持现状。
+
 ## 遗留待办
 
-- 后端悬空引用未逐个解耦：`api/endpoints/{download,storage}.py`、`chain/{message,interaction,search/*,download/submission}.py`、`modules/filemanager/module.py`、`adapters/external/server.py`、`schemas/exports.py`、`runtime/compat/manifest.py` 等仍引用已删模块；Agent 保留代码仍引用已删 security 模块。
-- 前端 dormant 死代码未彻底清理（通知模板插件类型、resource 字幕/媒体分支、loginPresentation 等）；Agent 设置区块保留。
-- 待主人决定：Agent/MCP/LLM 去留、资源搜索骨架去留、无用配置/权限表/types 清理、tests 处置、无鉴权部署范围。
-- 下一步建议：先让后端能 import/启动（清悬空引用），再前端 yarn install + build，最后在此骨架上加漫画订阅/下载/阅读功能。
+- 后端 `app/` 全量 AST 静态扫描悬空导入已清零（**0 处**）。
+  - 本批已清理 `startup/composition/{agent,cliagent,system}.py`、`startup/initializers/{agent,modules}.py`、`application/messaging/webagent/stream.py` 的 22 处 `app.agent.*` 引用（保留最小空桩）。
+- 前端 `src/api/types.ts`、`locales/` 及部分引用 `components/agent` 的页面/设置区块待同步清理后跑 `yarn install` + `build`。
+- 下一步建议：清理前端 Agent 残留引用并跑构建验证，之后开始设计漫画订阅/下载/阅读功能。

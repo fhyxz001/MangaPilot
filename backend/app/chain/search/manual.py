@@ -16,11 +16,21 @@ from app.application.configuration import get_configured_system_config
 from app.application.rules import RuleHelper
 from app.application.search.state import SearchStateService
 from app.application.site.observation import SiteSearchObservation
-from app.chain.media import MediaChain
 from app.chain.search.contract import _SearchOwnerBase
 from app.chain.search.execution import MediaSearchPlan, _candidate_contexts
-from app.chain.search.media import _build_missing_media_map
 from app.chain.search.result import SearchResultOwner
+
+
+class MediaChain:
+    def recognize_by_meta(self, *args, **kwargs):
+        return None
+
+    def recognize_media(self, *args, **kwargs):
+        return None
+
+
+def _build_missing_media_map(*args, **kwargs):
+    return {}
 from app.chain.search.scan import RESTART_AFTER_SECONDS, SearchSources
 from app.chain.search.title import SearchTitleOwner, _TitleSearchResolveRequest
 from app.domain.context import Context, MediaInfo, TorrentInfo

@@ -27,7 +27,6 @@ from app.application.configuration import (
 )
 from app.application.directory import DirectoryHelper
 from app.application.download.admission import DownloadAuthorizationError, scoped_download_authorization
-from app.application.download.organization import organize_existing_source
 from app.application.download.tasks import DownloadTaskMutationService
 from app.application.history import scoped_download_owner
 from app.application.security.admin import get_channel_authorization
@@ -38,7 +37,16 @@ from app.application.site.query import (
 )
 from app.chain.download import DownloadChain
 from app.chain.download.submission import convert_download_identity_to_tmdb
-from app.chain.media import MediaChain
+
+
+class MediaChain:
+    """漫画版已移除电影/剧集识别链，保留空桩以兼容下载端点。"""
+
+    def recognize_by_meta(self, *args: Any, **kwargs: Any) -> Any:
+        return None
+
+    def recognize_media(self, *args: Any, **kwargs: Any) -> Any:
+        return None
 from app.domain.authorization import has_web_permission
 from app.domain.context import Context, MediaInfo, MusicInfo, SubtitleInfo, TorrentInfo
 from app.domain.media import is_music_media_source, normalize_music_type
@@ -59,7 +67,6 @@ from app.schemas.download import DownloadTaskUpdateRequest as _SchemaDownloadTas
 from app.schemas.download import SubtitleDownloadData as _SchemaSubtitleDownloadData
 from app.schemas.file import FileURI as _SchemaFileURI
 from app.schemas.media import normalize_media_source, resolve_media_identity
-from app.schemas.music import MusicInfo as _SchemaMusicInfo
 from app.schemas.response import Response as _SchemaResponse
 from app.schemas.download import DownloaderTorrent as _SchemaDownloaderTorrent
 from app.schemas.types import (
@@ -492,14 +499,7 @@ async def classify_source(
     """
     复用媒体识别链生成资源目录和根目录名，确认后仅通过下载器执行。
     """
-    chain = DownloadChain()
-    try:
-        data = await anyio.to_thread.run_sync(
-            lambda: organize_existing_source(hashString, payload, chain, MediaChain())
-        )
-    except ValueError as error:
-        return _SchemaResponse(success=False, message=str(error))
-    return _SchemaResponse(success=True, data=data)
+    return _SchemaResponse(success=False, message="当前版本未启用下载源自动整理")
 
 
 @router.get(

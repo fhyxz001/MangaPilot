@@ -28,9 +28,7 @@ from app.api.response import (
 from app.application.configuration import get_api_runtime_config_snapshot, get_configured_system_config
 from app.application.directory import DirectoryHelper
 from app.application.storage import StorageHelper
-from app.chain.media import MediaChain
 from app.chain.storage import StorageChain
-from app.chain.transfer.facade import TransferChain
 from app.foundation import text as text_tools
 from app.runtime.localization import LocaleHelper
 from app.runtime.progress import ProgressHelper
@@ -677,53 +675,7 @@ def rename(
 
     # 重命名目录内文件
     if recursive:
-        transferchain = TransferChain()
-        runtime_config = get_api_runtime_config_snapshot()
-        media_exts = (
-            tuple(runtime_config.media_extensions)
-            + tuple(runtime_config.subtitle_extensions)
-            + tuple(getattr(runtime_config, "lyrics_extensions", ()))
-            + tuple(runtime_config.audio_extensions)
-        )
-        # 递归修改目录内文件（智能识别命名）
-        sub_files: List[_SchemaFileItem] = StorageChain().list_files(fileitem, recursion=True) or []
-        if sub_files:
-            # 开始进度
-            progress = ProgressHelper(ProgressKey.BatchRename)
-            progress.start()
-            total = len(sub_files)
-            handled = 0
-            for sub_file in sub_files:
-                handled += 1
-                progress.update(value=handled / total * 100, text=f"正在处理 {sub_file.name} ...")
-                if sub_file.type == "dir":
-                    continue
-                if not sub_file.extension:
-                    continue
-                if f".{sub_file.extension.lower()}" not in media_exts:
-                    continue
-                sub_path = Path(sub_file.path or "")
-                context = MediaChain().recognize_by_path(
-                    sub_path,
-                    obtain_images=False,
-                )
-                if not context or not context.media_info:
-                    progress.end()
-                    return _SchemaResponse(success=False, message=f"{sub_path.name} 未识别到媒体信息")
-                new_path = transferchain.recommend_name(meta=context.meta_info, mediainfo=context.media_info)
-                if not new_path:
-                    progress.end()
-                    return _SchemaResponse(success=False, message=f"{sub_path.name} 未识别到新名称")
-                ret: _SchemaResponse[Any] = rename(
-                    fileitem=sub_file,
-                    new_name=Path(new_path).name,
-                    recursive=False,
-                    _=_,
-                )
-                if not ret.success:
-                    progress.end()
-                    return _SchemaResponse(success=False, message=f"{sub_path.name} 重命名失败！")
-            progress.end()
+        return _SchemaResponse(success=False, message="当前版本未启用媒体识别重命名")
     # 重命名自己
     result = StorageChain().rename_file(fileitem, new_name)
     if result:

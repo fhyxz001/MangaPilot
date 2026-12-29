@@ -6,24 +6,40 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, cast
 
-from app.application.subscription.sitebudget import (
-    SubscriptionSiteBudget,
-    SubscriptionSiteBudgetDeferral,
-)
 from app.chain.base import ChainBase
 from app.chain.search.cache import SearchCacheOwner
 from app.chain.search.contract import _SearchOwnerBase
 from app.chain.search.manual import SearchManualOwner
-from app.chain.search.media import SearchMediaOwner
-from app.chain.search.music import SearchMusicOwner
 from app.chain.search.pagination import SearchPaginationOwner
 from app.chain.search.plan import SearchPlanOwner
 from app.chain.search.provider import SearchProviderOwner
-from app.chain.search.recommend import SearchRecommendOwner
 from app.chain.search.result import SearchResultOwner
 from app.chain.search.site import SearchSiteOwner
-from app.chain.search.subtitle import SearchSubtitleOwner
 from app.chain.search.title import SearchTitleOwner
+
+
+class SubscriptionSiteBudget:
+    pass
+
+
+class SubscriptionSiteBudgetDeferral(Exception):
+    pass
+
+
+class SearchMediaOwner:
+    pass
+
+
+class SearchMusicOwner:
+    pass
+
+
+class SearchRecommendOwner:
+    pass
+
+
+class SearchSubtitleOwner:
+    pass
 from app.domain.context import Context, MediaInfo, MusicInfo, SubtitleInfo
 from app.runtime.events import Event, eventmanager
 from app.schemas.download import NotExistMediaInfo

@@ -9,7 +9,10 @@ from app.application.configuration import (
     get_chain_runtime_config_snapshot,
 )
 from app.chain.search.contract import _SearchOwnerBase
-from app.chain.search.music import SearchMusicOwner
+
+
+class SearchMusicOwner:
+    pass
 from app.domain.context import MediaInfo, MusicInfo
 from app.domain.metainfo import MetaInfo
 from app.schemas.media import build_media_key, resolve_media_identity

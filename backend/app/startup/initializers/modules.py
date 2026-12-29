@@ -279,11 +279,9 @@ def reset_event_services() -> None:
 
 def reset_tool_services() -> None:
     """
-    撤销工具管理器持有的 Agent 数据上下文与目录快照。
+    漫画版已移除 Agent 工具管理器，保留空桩。
     """
-    from app.agent.tools.manager import moviepilot_tool_manager
-
-    moviepilot_tool_manager.reset_data_context()
+    return None
 
 
 def _module_provider_reset_steps() -> tuple[tuple[str, Callable[[], object]], ...]:
@@ -757,9 +755,6 @@ async def _initialize_modules() -> HostRuntime:
         agent_composition,
         data_context_registrar=configure_agent_data_context,
     )
-    from app.agent.tools.manager import moviepilot_tool_manager
-
-    moviepilot_tool_manager.set_data_context(agent_composition.data)
     configure_scheduler_agent_tasks(agent_composition.tasks)
     # 托管资源只在这里装配声明与 adapter，具体资源仍由首个消费者显式激活。
     init_managed_resources()

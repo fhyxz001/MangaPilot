@@ -44,11 +44,9 @@ from app.application.messaging.interaction.agent import (
 )
 from app.application.messaging.media import media_interaction_manager
 from app.application.messaging.message import scoped_message_reply
-from app.application.messaging.plugin import PluginInputInteractionHandler
 from app.application.messaging.session import MessageSessionService
 from app.application.messaging.site import site_interaction_manager
 from app.application.messaging.skill import SkillInteractionHandler, skill_interaction_manager
-from app.application.messaging.subscribe import subscribe_interaction_manager
 from app.application.notification import channel_interaction_is_enabled, get_notification_configs
 from app.application.security.admin import (
     ChannelAuthorizationService,
@@ -58,9 +56,46 @@ from app.application.security.admin import (
 from app.chain.base import ChainBase
 from app.chain.interaction import MediaInteractionChain as _MediaInteractionChain
 from app.chain.site import SiteChain
-from app.chain.subscribe.facade import SubscribeChain
 from app.chain.system import SystemChain
-from app.chain.transfer.facade import TransferChain
+
+
+class _DisabledInteractionManager:
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+class PluginInputInteractionHandler:
+    """漫画版已移除插件交互，保留空桩。"""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+subscribe_interaction_manager = _DisabledInteractionManager()
+
+
+class SubscribeChain:
+    """漫画版已移除订阅链，保留空桩。"""
+
+    def handle_text_interaction(self, *args, **kwargs):
+        return False
+
+    def handle_callback_interaction(self, *args, **kwargs):
+        return False
+
+
+class TransferChain:
+    """漫画版已移除整理链，保留空桩。"""
+
+    @staticmethod
+    def parse_failed_transfer_callback(data):
+        return None
+
+    def handle_failed_transfer_callback(self, *args, **kwargs):
+        return False
 from app.domain.admission import AdmissionProof
 from app.domain.authorization import has_web_agent_permission
 from app.runtime.log import logger

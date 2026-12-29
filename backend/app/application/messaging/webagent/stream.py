@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, AsyncIterator, Awaitable, Callable, Coroutine, Optional, cast
 
-from app.agent.steering import SteeringMessage
+class SteeringMessage:
+    """漫画版已移除 Agent，保留空桩。"""
+    pass
 from app.application import agent as agent_application
 from app.application.messaging.interaction.agent import agent_interaction_manager
 from app.runtime.log import logger

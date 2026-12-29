@@ -108,8 +108,17 @@ def compose_agent(
     :param knowledge: 可选的替代只读知识用例；None 时由组合根装配默认实现
     :return: Agent 数据上下文、仓储与执行服务
     """
-    from app.agent.history.storage import SqliteRecallRepository
-    from app.agent.runtime import agent_runtime_manager
+    class SqliteRecallRepository:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    class _DisabledAgentRuntimeManager:
+        runtime_dir = ""
+
+    agent_runtime_manager = _DisabledAgentRuntimeManager()
     from app.db.adapters.chat import TransactionalAgentHistoryRepository
     if knowledge is None:
         from app.adapters.external.knowledge import KnowledgeClient

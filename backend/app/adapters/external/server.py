@@ -51,12 +51,6 @@ from app.schemas.types import (
     media_type_to_agent,
 )
 
-if TYPE_CHECKING:
-    from app.application.server.report import ServerReportService
-    from app.application.server.share import ServerSharingService
-    from app.application.workflow import WorkflowSnapshot
-
-
 # 中心服务适配器只通过 runtime 读取端口消费组合根的最新配置。
 
 
