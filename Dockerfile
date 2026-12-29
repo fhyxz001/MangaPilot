@@ -32,7 +32,7 @@ RUN apt-get update \
 
 WORKDIR /build
 COPY --from=uv /uv /usr/local/bin/uv
-COPY backend/pyproject.toml backend/uv.lock ./
+COPY backend/pyproject.toml backend/uv.lock backend/version.py ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     python3 -m venv --without-pip "${VENV_PATH}" \
     && UV_PROJECT_ENVIRONMENT="${VENV_PATH}" uv sync \
