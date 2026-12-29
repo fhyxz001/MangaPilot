@@ -11,7 +11,7 @@ FROM node:${NODE_VERSION}-bookworm-slim AS frontend-builder
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/yarn.lock ./
 RUN corepack enable \
-    && (yarn install --frozen-lockfile --network-timeout 180000 || yarn install --network-timeout 180000)
+    && (yarn install --frozen-lockfile --ignore-scripts --network-timeout 180000 || yarn install --ignore-scripts --network-timeout 180000)
 
 COPY frontend/ ./
 RUN yarn build:icons && npx vite build

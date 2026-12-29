@@ -1,0 +1,25 @@
+services:
+  mangapilot:
+    image: registry.cn-hangzhou.aliyuncs.com/docker-hexb/mangapilot:latest
+    container_name: mangapilot
+    restart: unless-stopped
+    ports:
+      - "6262:3000"
+    environment:
+      TZ: Asia/Shanghai
+      CONFIG_DIR: /config
+      PORT: "3001"
+      UMASK: "000"
+    volumes:
+      # 配置文件、数据库与提取的封面缩略图缓存
+      - ./config:/config
+      # NAS 漫画书架目录
+      - /vol1/1000/Manga:/manga
+      # qBittorrent 下载目录（与漫画目录同盘挂载，支持硬链接保种）
+      - /vol1/1000/Manga:/downloads
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --connect-timeout 2 --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
