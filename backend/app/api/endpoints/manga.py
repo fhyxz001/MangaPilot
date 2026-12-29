@@ -13,9 +13,11 @@ import hashlib
 import time
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response as FastAPIResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
 
@@ -249,9 +251,48 @@ def get_cover(filename: str) -> FileResponse:
         raise HTTPException(status_code=400, detail="非法封面文件名")
     target = (get_cover_cache_dir() / safe_name).resolve()
     root = get_cover_cache_dir().resolve()
-    if not str(target).startswith(str(root)) or not target.is_file():
+    if not target.is_relative_to(root) or not target.is_file():
         raise HTTPException(status_code=404, detail="封面不存在")
     return FileResponse(target, media_type="image/jpeg")
+
+
+_ALLOWED_PROXY_HOSTS = frozenset({
+    "uploads.mangadex.org",
+    "lain.bgm.tv",
+    "cover.bangumi.tv",
+    "api.bgm.tv",
+    "s4.anilist.co",
+})
+
+
+@router.get("/proxy-image", summary="代理加载外部刮削源封面缩略图（解决 ORB/防盗链拦截）")
+def proxy_cover_image(url: str = Query(..., min_length=8)) -> FastAPIResponse:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or (parsed.hostname or "").lower() not in _ALLOWED_PROXY_HOSTS:
+        raise HTTPException(status_code=400, detail="不支持的图片代理域名")
+    try:
+        with httpx.Client(
+            timeout=10.0,
+            headers={"User-Agent": "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"},
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+            final_host = (resp.url.host or "").lower()
+            if final_host not in _ALLOWED_PROXY_HOSTS:
+                raise HTTPException(status_code=400, detail="图片重定向目标不在允许列表")
+            ctype = (resp.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip()
+            if not ctype.startswith("image/"):
+                raise HTTPException(status_code=502, detail="目标响应不是图片")
+            return FastAPIResponse(
+                content=resp.content,
+                media_type=ctype,
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"拉取外部封面失败：{error}") from error
 
 
 # ==================== 书架扫描 ====================
@@ -511,9 +552,14 @@ def delete_series(
         series = session.get(MangaSeries, series_id)
         if series is None:
             raise HTTPException(status_code=404, detail="漫画系列不存在")
+        items = session.execute(select(MangaItem).where(MangaItem.series_id == series_id)).scalars().all()
+        for item in items:
+            session.delete(item)
         session.delete(series)
+        session.flush()
+        recompute_duplicates(session)
         session.commit()
-        return _SchemaResponse(success=True, message="已删除系列记录（磁盘文件未动）")
+        return _SchemaResponse(success=True, message=f"已删除系列及 {len(items)} 条索引记录（磁盘文件未动）")
     finally:
         session.close()
 
@@ -574,10 +620,17 @@ def list_duplicates(_: Any = Depends(get_current_active_superuser)) -> _SchemaRe
         result = [
             {
                 "group": key,
-                "reason": "内容哈希一致" if key.startswith("hash:") else "同系列同卷/话号重复",
+                "reason": (
+                    "内容哈希一致"
+                    if key.startswith("hash:")
+                    else "内容哈希或同系列卷/话号重复"
+                    if key.startswith("mixed:")
+                    else "同系列同卷/话号重复"
+                ),
                 "items": items,
             }
             for key, items in sorted(groups.items(), key=lambda kv: -len(kv[1]))
+            if len(items) >= 2
         ]
         return _SchemaResponse(success=True, data=result)
     finally:
@@ -629,7 +682,13 @@ def api_convert_item_cbz(
         ok, msg, pages = convert_to_cbz(src, dest, comicinfo=ci)
         if not ok:
             return _SchemaResponse(success=False, message=msg)
-        run_shelf_scan(roots=[str(dest.parent.resolve())], force=False)
+        settings = load_manga_settings()
+        dest_resolved = dest.resolve()
+        matched_root = next(
+            (str(Path(r).resolve()) for r in settings.library_dirs if r and dest_resolved.is_relative_to(Path(r).resolve())),
+            str(dest.parent.resolve()),
+        )
+        run_shelf_scan(roots=[matched_root], force=False)
         return _SchemaResponse(success=True, message=msg, data={"dest": str(dest), "page_count": pages})
     finally:
         session.close()

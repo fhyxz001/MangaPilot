@@ -794,7 +794,7 @@ window.addEventListener(SYSTEM_UPDATE_MENU_EVENT, handleMenuUpdate)
 <style scoped>
 .system-update-prompt {
   --system-update-footer-height: env(safe-area-inset-bottom, 0px);
-  --system-update-prompt-bottom-gap: 20px;
+  --system-update-prompt-bottom-gap: 88px;
 
   position: fixed;
   /* 更新提醒属于页面浮层，必须低于 Vuetify 确认对话框及其遮罩（2400）。 */

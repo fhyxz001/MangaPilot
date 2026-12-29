@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.application.manga.archive import (
+    can_render_pdf,
     detect_format,
     inspect_manga,
     is_manga_image_folder,
@@ -141,7 +142,7 @@ def _find_or_create_series(
     else:
         if not series.cover_path and cover_path:
             series.cover_path = cover_path
-        if not series.folder_path and folder_path:
+        if (not series.folder_path or Path(series.folder_path).is_file()) and folder_path:
             series.folder_path = folder_path
         if not series.metadata_locked:
             if author_hint and not (series.authors or []):
@@ -236,37 +237,75 @@ def _apply_comicinfo_to_series(series: MangaSeries, ci: dict[str, Any]) -> None:
 
 def recompute_duplicates(session: Session) -> int:
     """
-    全量重算重复条目标记：
+    全量重算重复条目标记（使用并查集归并，确保每个分组至少包含 2 条记录）：
     1. 相同 `content_hash`（内容完全一致）
     2. 同系列下相同 `(series_id, kind, volume_no, chapter_no)` 且编号非空（重复收录不同版本）
     """
     items = session.execute(select(MangaItem).where(MangaItem.missing.is_(False))).scalars().all()
-    hash_groups: dict[str, list[MangaItem]] = defaultdict(list)
-    slot_groups: dict[str, list[MangaItem]] = defaultdict(list)
+    if not items:
+        return 0
 
-    for item in items:
+    parent: dict[int, int] = {i: i for i in range(len(items))}
+    has_hash_edge: set[int] = set()
+    has_slot_edge: set[int] = set()
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    hash_groups: dict[str, list[int]] = defaultdict(list)
+    slot_groups: dict[str, list[int]] = defaultdict(list)
+
+    for idx, item in enumerate(items):
         item.is_duplicate = False
         item.duplicate_group = None
         if item.content_hash and not item.is_corrupt:
-            hash_groups[item.content_hash].append(item)
+            hash_groups[item.content_hash].append(idx)
         if item.series_id is not None and (item.volume_no is not None or item.chapter_no is not None):
             slot = f"{item.series_id}:{item.kind}:{item.volume_no}:{item.chapter_no}"
-            slot_groups[slot].append(item)
+            slot_groups[slot].append(idx)
+
+    for idxs in hash_groups.values():
+        if len(idxs) > 1:
+            for i in idxs:
+                has_hash_edge.add(i)
+                _union(idxs[0], i)
+    for idxs in slot_groups.values():
+        if len(idxs) > 1:
+            for i in idxs:
+                has_slot_edge.add(i)
+                _union(idxs[0], i)
+
+    components: dict[int, list[int]] = defaultdict(list)
+    for idx in range(len(items)):
+        components[_find(idx)].append(idx)
 
     dup_count = 0
-    for digest, group in hash_groups.items():
-        if len(group) > 1:
-            for item in group:
-                item.is_duplicate = True
-                item.duplicate_group = f"hash:{digest[:12]}"
-    for slot, group in slot_groups.items():
-        if len(group) > 1:
-            for item in group:
-                if not item.is_duplicate:
-                    item.is_duplicate = True
-                    item.duplicate_group = f"slot:{slot}"
-    for item in items:
-        if item.is_duplicate:
+    for idxs in components.values():
+        if len(idxs) < 2:
+            continue
+        any_hash = any(i in has_hash_edge for i in idxs)
+        any_slot = any(i in has_slot_edge for i in idxs)
+        first = items[idxs[0]]
+        if any_hash and any_slot:
+            key_seed = first.content_hash or f"{first.series_id}:{first.kind}:{first.volume_no}:{first.chapter_no}"
+            group_key = f"mixed:{key_seed[:12]}"
+        elif any_hash:
+            digest = next((items[i].content_hash for i in idxs if items[i].content_hash), "")
+            group_key = f"hash:{digest[:12]}"
+        else:
+            slot_item = next((items[i] for i in idxs if i in has_slot_edge), first)
+            group_key = f"slot:{slot_item.series_id}:{slot_item.kind}:{slot_item.volume_no}:{slot_item.chapter_no}"
+        for i in idxs:
+            items[i].is_duplicate = True
+            items[i].duplicate_group = group_key
             dup_count += 1
     return dup_count
 
@@ -303,6 +342,7 @@ def run_shelf_scan(
             raise ValueError("尚未配置漫画书架目录（library_dirs）")
 
         cover_dir = get_cover_cache_dir()
+        pdf_renderable = can_render_pdf()
         discovered: list[tuple[Path, Path]] = []
         valid_roots: list[Path] = []
         for root in target_roots:
@@ -338,13 +378,21 @@ def run_shelf_scan(
 
                 existing = existing_by_path.get(resolved)
                 cover_exists = bool(existing and existing.cover_path and (cover_dir / existing.cover_path).is_file())
+                needs_cover = bool(
+                    settings.extract_covers
+                    and existing is not None
+                    and not existing.is_corrupt
+                    and not cover_exists
+                    and (existing.file_format != "pdf" or pdf_renderable)
+                )
                 if (
                     existing is not None
+                    and existing.series_id is not None
                     and not force
                     and not existing.missing
                     and existing.mtime_ns == mtime_ns
                     and existing.file_size == file_size
-                    and (not settings.extract_covers or existing.is_corrupt or cover_exists)
+                    and not needs_cover
                 ):
                     skipped += 1
                     _update_state(skipped=skipped)
@@ -357,7 +405,7 @@ def run_shelf_scan(
                     verify_crc=settings.verify_zip_crc,
                 )
                 comicinfo = read_comicinfo(entry) if not inspection.is_corrupt else None
-                folder_path = str(entry.parent.resolve()) if entry.parent.resolve() != root.resolve() else str(entry.resolve())
+                folder_path = str(entry.resolve()) if entry.is_dir() else str(entry.parent.resolve())
 
                 series = _find_or_create_series(
                     session,
@@ -437,7 +485,7 @@ def run_shelf_scan(
             for path_str, row in existing_by_path.items():
                 if path_str in seen_paths:
                     continue
-                if any(path_str.startswith(str(vr)) for vr in valid_roots):
+                if any(Path(path_str).is_relative_to(vr) for vr in valid_roots):
                     if not row.missing:
                         row.missing = True
                         row.updated_at = now

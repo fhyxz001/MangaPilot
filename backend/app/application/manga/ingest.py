@@ -394,9 +394,9 @@ def ingest_source_path(
                             write_comicinfo(dest_path, comicinfo_from_series_and_item(mock_series, mock_item))
                     target_paths.append(str(dest_path))
 
-        # 触发局部增量扫描，立即更新书架索引
+        # 触发书架根目录增量扫描，保持 parent_series 与 folder_path 语义一致
         if touched_dirs:
-            run_shelf_scan(roots=sorted(touched_dirs), force=False)
+            run_shelf_scan(roots=[str(library_root.resolve())], force=False)
 
         # 可选自动在线刮削
         series_id = None

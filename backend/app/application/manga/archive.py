@@ -146,8 +146,11 @@ def _pick_cover_entry(names: list[str]) -> Optional[str]:
     return images[0]
 
 
-def _save_cover_bytes(raw_bytes: bytes, source_key: str) -> Optional[str]:
-    """将图片字节缩放并保存为封面 JPEG 缩略图，返回缓存文件名。"""
+_RAW_COVER_FALLBACK_EXTS = frozenset({".avif", ".heif", ".heic"})
+
+
+def _save_cover_bytes(raw_bytes: bytes, source_key: str, *, ext: str = ".jpg") -> Optional[str]:
+    """将图片字节缩放并保存为封面 JPEG 缩略图，返回缓存文件名；拒绝损坏的标准图片字节。"""
     filename = f"{hashlib.sha1(source_key.encode('utf-8', errors='ignore')).hexdigest()}.jpg"
     dest = get_cover_cache_dir() / filename
     try:
@@ -163,14 +166,24 @@ def _save_cover_bytes(raw_bytes: bytes, source_key: str) -> Optional[str]:
             img.save(dest, format="JPEG", quality=85, optimize=True)
         return filename
     except Exception:
-        # Pillow 不可用或特殊格式（如 AVIF 无插件）时，直接落盘原字节
-        try:
-            if raw_bytes:
+        # 仅在 Pillow 可能缺乏解码器的扩展名（如 AVIF/HEIF）上允许原字节兜底，避免把损坏字节落盘为伪 JPEG
+        if raw_bytes and ext.lower() in _RAW_COVER_FALLBACK_EXTS:
+            try:
                 dest.write_bytes(raw_bytes)
                 return filename
-        except OSError:
-            pass
+            except OSError:
+                pass
     return None
+
+
+def can_render_pdf() -> bool:
+    """判断当前环境是否具备渲染 PDF 封面的能力（PyMuPDF 或 pdftoppm）。"""
+    try:
+        import fitz  # type: ignore[import-not-found]  # noqa: F401
+
+        return True
+    except Exception:
+        return _which_any("pdftoppm") is not None
 
 
 def _which_any(*commands: str) -> Optional[str]:
@@ -225,7 +238,7 @@ def _extract_archive_with_cli(archive: Path, dest_dir: Path) -> tuple[bool, str]
                 dest_resolved = dest_dir.resolve()
                 for member in zf.infolist():
                     target = (dest_dir / member.filename).resolve()
-                    if not str(target).startswith(str(dest_resolved)):
+                    if not target.is_relative_to(dest_resolved):
                         continue
                     zf.extract(member, dest_dir)
             return True, "ok"
@@ -393,7 +406,9 @@ def inspect_manga(
                                 content_hash=content_hash,
                             )
                         if extract_cover:
-                            cover_filename = _save_cover_bytes(first_bytes, source_key)
+                            cover_filename = _save_cover_bytes(
+                                first_bytes, source_key, ext=Path(cover_entry).suffix.lower()
+                            )
                     except (zipfile.BadZipFile, RuntimeError, OSError) as error:
                         return ArchiveInspection(
                             file_format=fmt,
@@ -459,7 +474,9 @@ def inspect_manga(
                     imgs = list_folder_images(Path(tmp), recursive=True)
                     if imgs:
                         page_count = page_count or len(imgs)
-                        cover_filename = _save_cover_bytes(imgs[0].read_bytes(), source_key)
+                        cover_filename = _save_cover_bytes(
+                            imgs[0].read_bytes(), source_key, ext=imgs[0].suffix.lower()
+                        )
         return ArchiveInspection(
             file_format=fmt,
             page_count=page_count,
@@ -499,7 +516,9 @@ def inspect_manga(
     if extract_cover:
         cover_entry = next((p for p in images if _COVER_NAME_RE.match(p.name)), images[0])
         try:
-            cover_filename = _save_cover_bytes(cover_entry.read_bytes(), source_key)
+            cover_filename = _save_cover_bytes(
+                cover_entry.read_bytes(), source_key, ext=cover_entry.suffix.lower()
+            )
         except OSError:
             pass
     return ArchiveInspection(

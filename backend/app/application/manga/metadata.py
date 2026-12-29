@@ -9,6 +9,7 @@ import re
 import time
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy import select
@@ -25,6 +26,7 @@ from app.runtime.log import logger
 
 _USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_BANGUMI_VOLUME_SUFFIX_RE = re.compile(r"(?:\s*\(\d+\)|\s+第?\s*\d+\s*[卷册冊話话]|\s+(?:vol\.?|volume)\s*\d+)\s*$", re.I)
 
 
 def _strip_html(text: Optional[str]) -> str:
@@ -64,7 +66,7 @@ def _search_bangumi(query: str, *, limit: int = 8, token: str = "") -> list[dict
         resp = client.post(
             "https://api.bgm.tv/v0/search/subjects",
             json={"keyword": query, "filter": {"type": [1]}},  # type 1 = Book/Manga
-            params={"limit": limit},
+            params={"limit": min(max(limit * 3, 12), 20)},
         )
         resp.raise_for_status()
         items = (resp.json() or {}).get("data") or []
@@ -116,7 +118,16 @@ def _search_bangumi(query: str, *, limit: int = 8, token: str = "") -> list[dict
                 "cover_url": ((item.get("images") or {}).get("large") or (item.get("images") or {}).get("common")),
                 "language": "ja",
             })
-    return results
+    # 优先将系列条目（无单行本卷号后缀、或标题更贴合查询）排在单卷之前
+    q_lower = query.strip().lower()
+    results.sort(
+        key=lambda r: (
+            1 if _BANGUMI_VOLUME_SUFFIX_RE.search(r.get("title_ja") or r.get("title") or "") else 0,
+            0 if q_lower in (r.get("title_zh") or "").lower() or q_lower in (r.get("title_ja") or "").lower() else 1,
+            len(r.get("title") or ""),
+        )
+    )
+    return results[:limit]
 
 
 def _search_mangadex(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
@@ -168,7 +179,7 @@ def _search_mangadex(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
             ]
             tags = [t for t in tags if t][:20]
             cover_url = (
-                f"https://uploads.mangadex.org/covers/{item['id']}/{cover_file}.256.jpg"
+                f"/api/v1/manga/proxy-image?url={quote(f'https://uploads.mangadex.org/covers/{item['id']}/{cover_file}.256.jpg', safe='')}"
                 if cover_file
                 else None
             )
@@ -259,7 +270,16 @@ def _search_anilist(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
                 "cover_url": ((m.get("coverImage") or {}).get("large") or (m.get("coverImage") or {}).get("medium")),
                 "language": "ja",
             })
-    return results
+    # 优先将系列条目（无单行本卷号后缀、或标题更贴合查询）排在单卷之前
+    q_lower = query.strip().lower()
+    results.sort(
+        key=lambda r: (
+            1 if _BANGUMI_VOLUME_SUFFIX_RE.search(r.get("title_ja") or r.get("title") or "") else 0,
+            0 if q_lower in (r.get("title_zh") or "").lower() or q_lower in (r.get("title_ja") or "").lower() else 1,
+            len(r.get("title") or ""),
+        )
+    )
+    return results[:limit]
 
 
 def search_metadata_candidates(
@@ -367,7 +387,11 @@ def sync_series_comicinfo(series_id: int) -> dict[str, Any]:
         if series is None:
             raise ValueError(f"未找到系列 ID={series_id}")
         items = session.execute(
-            select(MangaItem).where(MangaItem.series_id == series_id, MangaItem.missing.is_(False))
+            select(MangaItem).where(
+                MangaItem.series_id == series_id,
+                MangaItem.missing.is_(False),
+                MangaItem.is_corrupt.is_(False),
+            )
         ).scalars().all()
         for item in items:
             path = Path(item.file_path)

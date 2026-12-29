@@ -33,6 +33,7 @@ const scrapeErrors = ref<Record<string, string>>({})
 const ciDialog = ref(false)
 const ciItem = ref<MangaItem | null>(null)
 const ciJsonText = ref('')
+const ciError = ref('')
 
 async function loadDetail() {
   if (!seriesId.value) return
@@ -110,7 +111,7 @@ function openScrape() {
 }
 
 async function runScrapeSearch() {
-  if (!scrapeQuery.value.trim()) return
+  if (!scrapeQuery.value.trim() || scrapeLoading.value) return
   scrapeLoading.value = true
   try {
     const res = await mangaApi.searchMetadata(scrapeQuery.value.trim(), scrapeSources.value.join(','))
@@ -137,13 +138,25 @@ async function syncAllComicInfo() {
 async function openComicInfo(item: MangaItem) {
   const res = await mangaApi.readComicInfo(item.id)
   ciItem.value = item
+  ciError.value = ''
   ciJsonText.value = JSON.stringify(res.comicinfo || {}, null, 2)
   ciDialog.value = true
 }
 
 async function saveComicInfo() {
   if (!ciItem.value) return
-  const parsed = JSON.parse(ciJsonText.value)
+  ciError.value = ''
+  let parsed: Record<string, any>
+  try {
+    parsed = JSON.parse(ciJsonText.value)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      ciError.value = 'ComicInfo 必须为 JSON 对象'
+      return
+    }
+  } catch (err) {
+    ciError.value = `JSON 格式错误：${err instanceof Error ? err.message : String(err)}`
+    return
+  }
   await mangaApi.writeComicInfo(ciItem.value.id, parsed)
   ciDialog.value = false
   await loadDetail()
@@ -422,6 +435,9 @@ watch(seriesId, loadDetail)
         <VCardText>
           <VAlert type="info" variant="tonal" density="compact" class="mb-2">
             兼容 Komga / Kavita / LocalViewer。CBZ/ZIP 会直接写入归档根目录，RAR/PDF 会写入 sidecar 文件。
+          </VAlert>
+          <VAlert v-if="ciError" type="error" variant="tonal" density="compact" class="mb-2">
+            {{ ciError }}
           </VAlert>
           <VTextarea v-model="ciJsonText" rows="16" variant="outlined" style="font-family: monospace" />
         </VCardText>

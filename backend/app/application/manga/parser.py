@@ -181,10 +181,10 @@ def _extract_number(text: str) -> tuple[Optional[float], Optional[float], str]:
         elif re.search(r"[\s._\-(\[（【](?:下卷|下册|下)[)\]\s._\-）】]?$", text):
             volume_no = 3.0
 
-    # 纯数字文件名兜底（如 01.cbz / 001.zip / 12 - title.cbz）
+    # 纯数字文件名兜底（如 01.cbz / 001.zip / 12 - title.cbz；排除四位年份）
     if volume_no is None and chapter_no is None:
         pure = _PURE_NUM_RE.match(cleaned.strip())
-        if pure:
+        if pure and not _YEAR_RE.fullmatch(pure.group(1)):
             val = float(pure.group(1))
             if len(pure.group(1).split(".")[0]) >= 3:
                 chapter_no = val
@@ -294,8 +294,8 @@ def parse_manga_path(path: Path, root: Optional[Path] = None) -> ParsedMangaInfo
     elif path.parent and path.parent.name and path.parent.name.lower() not in {"manga", "comics", "books", "downloads"}:
         parent_series = _clean_series_name(path.parent.name)
 
-    # 决策系列名：父目录存在且文件名只是编号/副标题时，优先用父目录
-    if parent_series and (not title_after_num or len(title_after_num) <= 2):
+    # 决策系列名：父目录存在且文件名只是编号/副标题/纯年份时，优先用父目录
+    if parent_series and (not title_after_num or len(title_after_num) <= 2 or _YEAR_RE.fullmatch(title_after_num)):
         series_title = parent_series
     elif parent_series and parent_series.lower() in (title_after_num or "").lower():
         series_title = parent_series
