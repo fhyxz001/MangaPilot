@@ -1,9 +1,13 @@
 <script setup lang="ts">
-/** 基于 Bangumi 标签计算六维类型倾向；无 Bangumi 数据或无可映射标签时不绘制假数据（#20）。 */
-const props = defineProps<{
-  tags: string[]
-  metadataSource?: string | null
-}>()
+/** 基于 Bangumi 标签计算六维类型倾向；支持右上角紧凑模式（#23），无数据时不画假数据（#20）。 */
+const props = withDefaults(
+  defineProps<{
+    tags: string[]
+    metadataSource?: string | null
+    compact?: boolean
+  }>(),
+  { compact: false },
+)
 
 interface Dimension {
   label: string
@@ -16,15 +20,15 @@ const DIMENSIONS: Dimension[] = [
     keywords: ['热血', '战斗', '格斗', '动作', '武侠', '忍', '机战', '冒险', '运动', '竞技', '战争', '超能力', '异能', '剑戟', '王道', '拳击', '少年'],
   },
   {
-    label: '恋爱感情',
+    label: '恋爱',
     keywords: ['恋爱', '爱情', '百合', '耽美', 'bl', 'gl', '后宫', '纯爱', '校园恋爱', '甜', '青梅', '婚姻', '暗恋', '虐恋', '情感', '胃痛', '乙女', '少女'],
   },
   {
-    label: '悬疑推理',
+    label: '悬疑',
     keywords: ['悬疑', '推理', '侦探', '惊悚', '恐怖', '犯罪', '黑暗', '致郁', '智斗', '心理', '猎奇', '生存', '谋杀', '密室', '黑道', '复仇', '罪案'],
   },
   {
-    label: '日常治愈',
+    label: '日常',
     keywords: ['日常', '治愈', '温馨', '慢生活', '校园', '美食', '萌', '家庭', '亲情', '友情', '音乐', '社团', '乡下', '芳文', '温暖', '生活', '成长'],
   },
   {
@@ -32,7 +36,7 @@ const DIMENSIONS: Dimension[] = [
     keywords: ['搞笑', '喜剧', '沙雕', '吐槽', '恶搞', '幽默', '颜艺', '无厘头', '荒诞', '欢乐', '四格', '轻松', '玩梗', '段子'],
   },
   {
-    label: '奇幻世界观',
+    label: '奇幻',
     keywords: ['奇幻', '异世界', '科幻', '魔幻', '魔法', '赛博', '末世', '废土', '灵异', '妖怪', '神话', '架空', '穿越', '龙', '时空', '蒸汽', '克苏鲁', '超自然', '西幻', '转生'],
   },
 ]
@@ -62,9 +66,9 @@ const normalized = computed(() => {
   }))
 })
 
-const CX = 150
-const CY = 132
-const R = 82
+const CX = 120
+const CY = 104
+const R = 66
 
 function point(index: number, scale: number): [number, number] {
   const angle = -Math.PI / 2 + (index * Math.PI * 2) / 6
@@ -90,101 +94,91 @@ const vertices = computed(() =>
 </script>
 
 <template>
-  <section class="radar-panel" aria-label="类型六维图">
+  <section class="radar-panel" :class="{ 'radar-panel--compact': compact }" aria-label="类型六维图">
     <div class="radar-head">
-      <h3>类型倾向六维图</h3>
-      <span v-if="hasData" class="radar-source">来源：Bangumi 标签</span>
+      <h3>类型倾向</h3>
+      <span v-if="hasData" class="radar-source">Bangumi</span>
     </div>
 
-    <div v-if="hasData" class="radar-body">
-      <svg viewBox="0 0 300 264" class="radar-svg" role="img" aria-label="六维类型雷达图">
-        <defs>
-          <pattern id="mp-radar-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-            <line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" stroke-width="1.6" stroke-opacity="0.42" />
-          </pattern>
-        </defs>
-        <polygon v-for="step in [0.33, 0.66, 1]" :key="step" :points="polygonPoints(step)" class="radar-grid" />
-        <line
-          v-for="(_, i) in DIMENSIONS"
-          :key="`axis-${i}`"
-          :x1="CX"
-          :y1="CY"
-          :x2="point(i, 1)[0]"
-          :y2="point(i, 1)[1]"
-          class="radar-axis"
-        />
-        <polygon :points="dataPoints" fill="url(#mp-radar-hatch)" class="radar-shape" />
-        <circle v-for="v in vertices" :key="`dot-${v.label}`" :cx="v.x" :cy="v.y" r="3.2" class="radar-dot" />
-        <text
-          v-for="v in vertices"
-          :key="`lbl-${v.label}`"
-          :x="v.lx"
-          :y="v.ly"
-          text-anchor="middle"
-          dominant-baseline="middle"
-          class="radar-label"
-        >
-          {{ v.label }}
-        </text>
-      </svg>
-
-      <div class="radar-scores">
-        <div v-for="d in normalized" :key="d.label" class="radar-score-row">
-          <span class="radar-score-name">{{ d.label }}</span>
-          <div class="radar-score-track">
-            <span class="radar-score-fill" :style="{ width: `${d.score}%` }" />
-          </div>
-          <b class="num radar-score-val">{{ d.hits }}</b>
-        </div>
-      </div>
-    </div>
+    <svg v-if="hasData" viewBox="0 0 240 208" class="radar-svg" role="img" aria-label="六维类型雷达图">
+      <defs>
+        <pattern id="mp-radar-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.45" />
+        </pattern>
+      </defs>
+      <polygon v-for="step in [0.33, 0.66, 1]" :key="step" :points="polygonPoints(step)" class="radar-grid" />
+      <line
+        v-for="(_, i) in DIMENSIONS"
+        :key="`axis-${i}`"
+        :x1="CX"
+        :y1="CY"
+        :x2="point(i, 1)[0]"
+        :y2="point(i, 1)[1]"
+        class="radar-axis"
+      />
+      <polygon :points="dataPoints" fill="url(#mp-radar-hatch)" class="radar-shape" />
+      <circle v-for="v in vertices" :key="`dot-${v.label}`" :cx="v.x" :cy="v.y" r="3" class="radar-dot" />
+      <text
+        v-for="v in vertices"
+        :key="`lbl-${v.label}`"
+        :x="v.lx"
+        :y="v.ly"
+        text-anchor="middle"
+        dominant-baseline="middle"
+        class="radar-label"
+      >
+        {{ v.label }}
+      </text>
+    </svg>
 
     <div v-else class="radar-empty">
-      {{ isBangumi ? '当前 Bangumi 标签不足以生成六维倾向' : '未关联 Bangumi 元数据，刮削后将按标签生成六维倾向' }}
+      {{ isBangumi ? '标签不足' : '刮削 Bangumi 后生成' }}
     </div>
   </section>
 </template>
 
 <style scoped>
 .radar-panel {
-  border-top: 1px solid var(--mp-ink-soft);
-  padding: 16px 0;
-  margin-bottom: 12px;
+  border: 1.5px solid var(--mp-ink, #111);
+  background: var(--mp-paper, #fff);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.radar-panel--compact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 240px;
+  margin-inline-start: auto;
+  box-shadow: 3px 3px 0 var(--mp-ink, #111);
 }
 .radar-head {
+  width: 100%;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 8px;
-  margin-bottom: 12px;
-  border-bottom: 4px solid transparent;
-  background-image: var(--mp-tone-line);
-  background-repeat: repeat-x;
-  background-position: bottom;
-  background-size: 8px 4px;
+  gap: 6px;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: 1.5px solid var(--mp-ink, #111);
 }
 .radar-head h3 {
-  font-size: 1rem;
-  font-weight: 800;
+  font-size: 0.78rem;
+  font-weight: 900;
   margin: 0;
+  letter-spacing: 0.04em;
 }
 .radar-source {
-  font-size: 0.74rem;
+  font-size: 0.66rem;
   color: var(--mp-muted-fg);
 }
-.radar-body {
-  display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  align-items: center;
-  gap: 20px;
-}
 .radar-svg {
+  display: block;
   width: 100%;
-  max-width: 300px;
+  max-width: 205px;
   height: auto;
   color: var(--mp-ink, #111);
-  margin-inline: auto;
 }
 .radar-grid {
   fill: none;
@@ -205,47 +199,25 @@ const vertices = computed(() =>
 }
 .radar-label {
   fill: var(--mp-ink, #111);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.radar-scores {
-  display: grid;
-  gap: 10px;
-}
-.radar-score-row {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) 26px;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.82rem;
-}
-.radar-score-name {
-  font-weight: 700;
-}
-.radar-score-track {
-  height: 8px;
-  border: 1px solid var(--mp-ink, #111);
-  background: var(--mp-paper, #fff);
-  overflow: hidden;
-}
-.radar-score-fill {
-  display: block;
-  height: 100%;
-  background: var(--mp-hatch-bar);
-}
-.radar-score-val {
-  text-align: end;
+  font-size: 12px;
+  font-weight: 800;
 }
 .radar-empty {
-  font-size: 0.85rem;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 112px;
+  font-size: 0.76rem;
+  text-align: center;
   color: var(--mp-muted-fg);
-  padding: 16px;
-  border: 1px dashed var(--mp-ink-soft);
+  padding: 10px;
   background-image: var(--mp-tone-soft);
+  border: 1px dashed var(--mp-ink-soft);
 }
-@media (max-width: 640px) {
-  .radar-body {
-    grid-template-columns: 100%;
+@media (max-width: 960px) {
+  .radar-panel--compact {
+    max-width: 240px;
+    margin-inline: auto;
   }
 }
 </style>

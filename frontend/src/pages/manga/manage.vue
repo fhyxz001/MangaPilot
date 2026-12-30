@@ -20,12 +20,6 @@ const sections = [
     view: defineAsyncComponent(() => import('@/components/manga/ReadingHub.vue')),
   },
   {
-    id: 'updates',
-    icon: 'mdi-calendar-month-outline',
-    name: '更新日历',
-    view: defineAsyncComponent(() => import('@/components/manga/UpdatesHub.vue')),
-  },
-  {
     id: 'collection',
     icon: 'mdi-image-edit-outline',
     name: '封面与备份',
@@ -113,11 +107,10 @@ const panelProps = computed(() =>
 nav {
   display: flex;
   flex-wrap: wrap;
-  padding: 6px;
+  padding: 4px;
   gap: 4px;
-  background: rgb(var(--v-theme-surface));
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  border-radius: 14px;
+  background: var(--mp-paper);
+  border: 1.5px solid var(--mp-ink);
 }
 nav a {
   display: flex;
@@ -127,17 +120,17 @@ nav a {
   gap: 7px;
   color: inherit;
   font-size: 0.9rem;
-  padding: 12px;
-  border-radius: 10px;
+  padding: 10px;
 }
 nav a:hover,
 nav a:focus-visible {
-  background: rgba(var(--v-theme-primary), 0.07);
+  background-image: var(--mp-tone-soft);
 }
 nav a[aria-current] {
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.12);
-  font-weight: 700;
+  color: var(--mp-ink);
+  background-image: var(--mp-tone-strong);
+  border: 1.5px solid var(--mp-ink);
+  font-weight: 800;
 }
 @media (max-width: 600px) {
   nav a {

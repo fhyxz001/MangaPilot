@@ -44,6 +44,7 @@ defineExpose({ refresh })
 
 <template>
   <aside class="standing-book-panel" aria-label="继续阅读">
+    <span class="standing-sfx" aria-hidden="true">ドン!</span>
     <div class="standing-head">
       <h2>继续阅读</h2>
       <VBtn icon="mdi-refresh" variant="text" size="x-small" aria-label="同步阅读进度" :loading="loading" @click="refresh" />
@@ -83,8 +84,9 @@ defineExpose({ refresh })
     <div v-else-if="!loading" class="standing-empty">
       <div class="standing-cover-placeholder">
         <VIcon icon="mdi-book-outline" size="36" />
+        <span class="placeholder-spark" aria-hidden="true">✦</span>
       </div>
-      <span>暂无在读记录</span>
+      <div class="speech-empty">暂无在读记录</div>
       <VBtn size="small" variant="outlined" to="/manga">前往书架</VBtn>
     </div>
 
@@ -94,14 +96,57 @@ defineExpose({ refresh })
 
 <style scoped>
 .standing-book-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
-  border: var(--mp-frame-border, 2.5px solid #111);
+  border-top: 2px solid var(--mp-ink, #111);
+  border-inline-start: 2px solid var(--mp-ink, #111);
+  border-inline-end: 3.5px solid var(--mp-ink, #111);
+  border-bottom: 3.5px solid var(--mp-ink, #111);
   background: var(--mp-paper, #fff);
+  background-image: radial-gradient(circle, rgba(17, 17, 17, 0.055) 1px, transparent 1.1px);
+  background-size: 7px 7px;
   padding: 14px;
-  box-shadow: 4px 4px 0 var(--mp-ink, #111);
+  box-shadow: 5px 5px 0 var(--mp-ink, #111);
   height: 100%;
   min-width: 0;
+}
+.standing-sfx {
+  position: absolute;
+  top: -10px;
+  inset-inline-start: 10px;
+  padding: 0 7px;
+  background: var(--mp-ink, #111);
+  color: var(--mp-paper, #fff);
+  font-size: 0.68rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  transform: rotate(-4deg);
+  pointer-events: none;
+  user-select: none;
+}
+.standing-cover-placeholder {
+  position: relative;
+  aspect-ratio: 0.68;
+  border: 1.5px dashed var(--mp-ink, #111);
+}
+.placeholder-spark {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 12px;
+  font-size: 0.9rem;
+  opacity: 0.55;
+}
+.speech-empty {
+  padding: 4px 12px;
+  border: 1.5px solid var(--mp-ink, #111);
+  border-radius: 999px;
+  background: var(--mp-paper, #fff);
+  color: var(--mp-ink, #111);
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 2px 2px 0 var(--mp-ink, #111);
 }
 .standing-head {
   display: flex;

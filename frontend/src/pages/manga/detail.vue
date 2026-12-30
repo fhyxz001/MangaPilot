@@ -441,7 +441,7 @@ watch(seriesId, loadDetail)
             <VIcon icon="mdi-book-open-page-variant-outline" size="48" color="grey" />
           </div>
         </VCol>
-        <VCol cols="12" sm="8" md="10">
+        <VCol cols="12" sm="8" md="7" lg="7">
           <div class="d-flex flex-wrap align-center gap-2 mb-2">
             <h2 class="text-h5 font-weight-bold text-break">{{ series.title_zh || series.title }}</h2>
             <VChip :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color" size="small">
@@ -565,10 +565,11 @@ watch(seriesId, loadDetail)
           <BatchRename ref="organize" hide-trigger :series-ids="[series.id]" @changed="loadDetail" />
           <SeriesBinding ref="merge" hide-trigger :source-id="seriesId" @saved="afterBinding" />
         </VCol>
+        <VCol cols="12" md="3" lg="3" class="d-flex align-start justify-md-end">
+          <SeriesRadarChart compact :tags="series.tags" :metadata-source="series.metadata_source" />
+        </VCol>
       </VRow>
     </VCard>
-
-    <SeriesRadarChart v-if="series" :tags="series.tags" :metadata-source="series.metadata_source" />
 
     <VAlert v-if="series?.scrape_error" type="info" variant="tonal" class="mb-3"
       >{{ series.scrape_error }}

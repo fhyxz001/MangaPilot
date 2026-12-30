@@ -121,7 +121,6 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
           @click="refresh"
         />
         <VBtn size="small" variant="text" @click="$emit('system')">系统看板</VBtn>
-        <VBtn size="small" variant="outlined" prepend-icon="mdi-cube-scan" @click="$emit('shelf')">3D 书架</VBtn>
         <VBtn size="small" variant="outlined" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
       </div>
     </header>
@@ -137,7 +136,10 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 
       <section v-if="stats" class="plain-section top-row__overview" aria-label="书库概况">
         <div class="section-head">
-          <h2>书库概况</h2>
+          <div class="section-title-wrap">
+            <h2>书库概况</h2>
+            <span class="manga-sfx" aria-hidden="true">バン!</span>
+          </div>
           <span class="muted num">近 14 天入库 {{ added14.toLocaleString() }} 项</span>
         </div>
         <div class="metrics-row">
@@ -162,7 +164,10 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
     <div v-if="stats" class="lower-grid">
       <section class="plain-section" aria-label="最近更新">
         <div class="section-head">
-          <h2>最近更新</h2>
+          <div class="section-title-wrap">
+            <h2>最近更新</h2>
+            <span class="manga-sfx" aria-hidden="true">✦ キラキラ</span>
+          </div>
           <RouterLink to="/manga" class="section-link">查看全部 →</RouterLink>
         </div>
         <div v-if="recentSeries.length" class="recent-grid">
@@ -190,7 +195,10 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 
       <section class="plain-section" aria-label="本地漫画库大小排行">
         <div class="section-head">
-          <h2>本地漫画库大小排行</h2>
+          <div class="section-title-wrap">
+            <h2>本地漫画库大小排行</h2>
+            <span class="manga-sfx" aria-hidden="true">No.1–10</span>
+          </div>
           <span v-if="stats.ranking.length" class="muted num">
             共 {{ formatBytes(rankedSize) }} · 占 {{ ((100 * rankedSize) / (stats.total_size || 1)).toFixed(1) }}%
           </span>
@@ -243,12 +251,47 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--mp-ink, #111);
+  background-image: linear-gradient(
+    90deg,
+    var(--mp-ink, #111) 0 18%,
+    transparent 18% 20%,
+    var(--mp-ink, #111) 20% 24%,
+    transparent 24%
+  );
+  background-repeat: no-repeat;
+  background-position: bottom left;
+  background-size: 100% 3px;
+}
+.section-title-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.manga-sfx {
+  font-size: 0.7rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: var(--mp-ink, #111);
+  opacity: 0.62;
+  user-select: none;
+  transform: rotate(-3deg);
+  display: inline-block;
 }
 .board-head h1 {
   font-size: 1.45rem;
   font-weight: 900;
   letter-spacing: 0.04em;
   margin: 0;
+}
+.board-head h1::after {
+  content: ' //';
+  font-size: 0.85rem;
+  font-style: italic;
+  opacity: 0.45;
+  margin-inline-start: 4px;
 }
 .board-actions {
   display: flex;
@@ -272,10 +315,35 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   background-image: var(--mp-tone);
 }
 .plain-section {
+  position: relative;
   min-width: 0;
-  padding: 0;
+  padding: 6px 2px 0;
   border: 0;
   background: transparent;
+}
+.plain-section::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: 14px;
+  height: 14px;
+  border-top: 2px solid var(--mp-ink, #111);
+  border-inline-start: 2px solid var(--mp-ink, #111);
+  pointer-events: none;
+  opacity: 0.65;
+}
+.plain-section::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  width: 14px;
+  height: 14px;
+  border-top: 2px solid var(--mp-ink, #111);
+  border-inline-end: 2px solid var(--mp-ink, #111);
+  pointer-events: none;
+  opacity: 0.65;
 }
 .section-head {
   display: flex;
@@ -283,6 +351,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  padding-inline: 6px;
   padding-bottom: 10px;
   margin-bottom: 14px;
   border-bottom: 4px solid transparent;
@@ -456,9 +525,15 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 92px;
-  font-size: 0.88rem;
-  color: var(--mp-muted-fg);
+  min-height: 82px;
+  padding: 12px 16px;
+  border: 1.5px solid var(--mp-ink, #111);
+  border-radius: 14px;
+  background: var(--mp-paper, #fff);
+  background-image: var(--mp-tone-soft);
+  box-shadow: 2px 2px 0 var(--mp-ink, #111);
+  font-size: 0.86rem;
+  color: var(--mp-ink, #111);
 }
 @container (max-width: 920px) {
   .lower-grid {
