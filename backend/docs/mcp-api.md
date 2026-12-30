@@ -1400,6 +1400,7 @@ REST 调用示例：
 
 以下均以 `/api/v1/manga` 为前缀，沿用管理员依赖和标准响应外壳，不自动暴露为 MCP 工具。存储策略与升级步骤见仓库根目录 `MANGA_UPGRADE.md`。
 
+- `POST /115/index/series/{series_id}/cover`：管理员传 `{}` 自动补齐缺图，或传 `{"source":"bangumi","subject_id":"123"}` 手动替换。返回 `status`（`saved`、`skipped`、`missed`）及 `cover_url`。索引列表和详情也提供 `cover_url`。仅缓存本地封面，不修改网盘文件。
 - `GET /reader/progress?ids=1,2,3`：传入最多 200 个逗号分隔的正整数系列编号，非法输入返回 422。`data` 按系列编号字符串索引，省略当前用户没有有效进度的系列。`volumes` 只含有记录的本地可读卷，按 `updated`（Unix 秒）倒序，每项包含 `id`、`page`、`total`、`finished` 和 `updated`。`latest` 为首项；`finished_count` 为读完的可读卷数，`readable_count` 包含尚未阅读的可读卷。
 - `GET /stats?dashboard=true`：`new_series` 与 `recent_series` 字段结构一致，分别按首次建档时间、最近更新时间倒序，各取最多 12 部，时间相同按系列编号倒序。普通统计不返回这两个列表。
 

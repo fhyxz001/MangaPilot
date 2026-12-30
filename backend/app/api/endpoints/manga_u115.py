@@ -17,9 +17,11 @@ from app.adapters.external.manga_u115 import clear_cache, read_cloud
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints.manga_reader import Mark, Position
 from app.api.response import ResponseAPIRouter
+from app.application.manga.bangumi import BangumiError
 from app.application.manga.parser import IMAGE_EXTENSIONS, MANGA_ARCHIVE_EXTENSIONS, natural_sort_key
 from app.application.manga.reader import ReaderError
 from app.application.manga.settings import U115MangaDir, load_manga_settings, save_manga_settings
+from app.application.manga.u115_cover import scrape_cover
 from app.application.manga.u115_index import (
     clear_index,
     cloud_id,
@@ -288,6 +290,39 @@ def index_series_detail(series_id: int) -> Response[dict]:
     if not detail:
         raise HTTPException(404, '索引系列不存在或已更新，请刷新云书架')
     return Response(success=True, data=detail)
+
+
+class IndexCoverRequest(BaseModel):
+    """
+    自动补齐封面时传空对象，手动换图需同时指定来源和作品编号。
+    """
+
+    source: str = Field(default='', max_length=24, description='刮削来源')
+    subject_id: str = Field(default='', max_length=64, description='来源内的作品编号')
+
+
+@router.post('/index/series/{series_id}/cover', summary='仅刮削 115 索引系列的封面')
+def index_cover(series_id: int, payload: IndexCoverRequest) -> Response[dict]:
+    """
+    只将图片写入本地缓存，不读取或修改网盘文件。
+
+    :param series_id: 当前账号下的索引系列编号。
+    :param payload: 自动匹配或手选候选参数。
+    :return: 刮削状态和封面地址。
+    """
+    _, scope = _account()
+    if not scope:
+        raise HTTPException(403, '请先授权 115 网盘')
+    if bool(payload.source) != bool(payload.subject_id):
+        raise HTTPException(422, '请同时指定来源和作品编号')
+    detail = get_indexed_series_detail(scope, series_id)
+    if not detail:
+        raise HTTPException(404, '索引已更新，请刷新书架')
+    try:
+        result = scrape_cover(scope, detail['series'], payload.source, payload.subject_id)
+    except (BangumiError, OSError) as exc:
+        raise HTTPException(502, '无法获取或保存封面，请稍后重试或更换来源') from exc
+    return Response(success=True, data=result)
 
 
 def _children(ref: str, cid: str) -> list[FileItem]:

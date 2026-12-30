@@ -116,7 +116,7 @@ export function mapU115IndexToShelfBook(entry: U115IndexSeries, index: number): 
     rating: null,
     summary: entry.path || '来自本地 115 索引，点击即可直接在线阅读。',
     ...PRINT_PALETTES[artKind],
-    coverUrl: null,
+    coverUrl: entry.cover_url ?? null,
     artKind,
   }
 }

@@ -102,6 +102,7 @@ export interface U115IndexStatus extends U115IndexConfig {
 
 export interface U115IndexSeries {
   id: number
+  cover_url?: string | null
   root_cid: string
   root_name: string
   folder_cid: string
@@ -176,4 +177,10 @@ export const mangaU115Api = {
     api.get<U115IndexSeriesList>(`${root}/index/series`, { ...quiet, params }),
   getIndexSeriesDetail: (seriesId: number) =>
     api.get<U115IndexSeriesDetail>(`${root}/index/series/${seriesId}`, quiet),
+  scrapeIndexCover: (seriesId: number, candidate?: { source: string; id: string }) =>
+    api.post<{ status: 'saved' | 'skipped' | 'missed'; cover_url: string | null }>(
+      `${root}/index/series/${seriesId}/cover`,
+      candidate ? { source: candidate.source, subject_id: String(candidate.id) } : {},
+      { ...quiet, timeout: 120000 },
+    ),
 }

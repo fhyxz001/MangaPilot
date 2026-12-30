@@ -730,6 +730,8 @@ counts afterward. This REST route does not add a gateway or provider action.
 
 ## 漫画书库管理
 
+管理员可调用 `POST /api/v1/manga/115/index/series/{series_id}/cover`，空对象只补缺图，指定 `source`、`subject_id` 则替换封面。只写本地图片缓存，不修改网盘或漫画资料。
+
 管理员 REST 查询：`GET /api/v1/manga/reader/progress?ids=1,2` 按当前用户批量查询最多 200 个系列的本地可读卷进度，未返回的系列没有有效进度。`GET /api/v1/manga/stats?dashboard=true` 的 `new_series` 按建档时间排序，`recent_series` 按更新时间排序，不要把两者混作新增章节。这些接口不增加 MCP 操作。
 
 参阅 `docs/mcp-api.md` 的「漫画书架 REST 管理接口」。查询使用各任务的独立状态接口，不能把任务入队当作处理完成。默认入库去重，`force` 仅复核。不得擅自请求 `create_copy`、合并系列、回写文件、清理索引或还原历史。需要执行时先核对系列和条目编号以及实际挂载路径。

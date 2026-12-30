@@ -24,6 +24,7 @@ from app.application.manga.parser import (
 )
 from app.application.manga.progress import TaskInterrupted, checkpoint
 from app.application.manga.settings import MangaSettings, U115MangaDir, get_manga_config_dir, load_manga_settings
+from app.application.manga.u115_cover import cached_cover_url, cover_path
 from app.application.storage import StorageHelper
 from app.chain.storage import StorageChain
 from app.runtime.log import logger
@@ -233,6 +234,7 @@ def _serialize_series_row(row: sqlite3.Row) -> dict[str, Any]:
         tags = []
     return {
         "id": int(row["id"]),
+        "cover_url": cached_cover_url(cover_path(row["scope"], dict(row))),
         "root_cid": str(row["root_cid"]),
         "root_name": str(row["root_name"]),
         "folder_cid": str(row["folder_cid"]),

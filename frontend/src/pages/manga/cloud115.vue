@@ -5,7 +5,7 @@ import U115RenameDialog from '@/components/dialog/U115RenameDialog.vue'
 import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 import QRCode from 'qrcode'
 import { useRoute, useRouter } from 'vue-router'
-import { mangaApi } from '@/api/manga'
+import { mangaApi, type MetadataCandidate } from '@/api/manga'
 import {
   mangaU115Api,
   type U115Book,
@@ -61,6 +61,106 @@ const detailDialog = ref(false)
 const detailLoading = ref(false)
 const detailSeries = ref<U115IndexSeries | null>(null)
 const detailItems = ref<U115IndexItem[]>([])
+
+const coverBusy = ref(false)
+const coverStop = ref(false)
+const coverReport = ref('')
+const coverTarget = ref<U115IndexSeries | null>(null)
+const coverKeyword = ref('')
+const coverCandidates = ref<MetadataCandidate[]>([])
+const coverHint = ref('')
+const coverSearching = ref(false)
+let coverSearchId = 0
+
+function updateCover(id: number, url: string) {
+  const row = indexSeries.value.find(item => item.id === id)
+  if (row) row.cover_url = url
+  if (detailSeries.value?.id === id) detailSeries.value.cover_url = url
+}
+
+/** 固定启动时的筛选条件，逐页串行处理；停止时只等待当前请求。 */
+async function fillCovers() {
+  if (coverBusy.value || !indexTotal.value) return
+  const filter = { q: indexQuery.value?.trim() || undefined, root_cid: indexRootFilter.value, sort: indexSort.value }
+  coverBusy.value = true
+  coverStop.value = false
+  let saved = 0, missed = 0, failed = 0, processed = 0, total = indexTotal.value
+  const summary = () => `${processed}/${total} · 新增 ${saved} · 未匹配 ${missed} · 失败 ${failed}`
+  coverReport.value = '正在读取索引…'
+  try {
+    for (let page = 1; !coverStop.value; page++) {
+      const result = await mangaU115Api.listIndexSeries({ ...filter, page, count: 100 })
+      total = result.total
+      for (const item of result.items) {
+        if (coverStop.value) break
+        if (!item.cover_url) {
+          coverReport.value = `${summary()} · 正在匹配《${item.title}》`
+          try {
+            const data = await mangaU115Api.scrapeIndexCover(item.id)
+            if (data.cover_url) updateCover(item.id, data.cover_url)
+            if (data.status === 'saved') saved++
+            if (data.status === 'missed') missed++
+          } catch {
+            failed++
+          }
+        }
+        processed++
+      }
+      if (!result.items.length || page * 100 >= total) break
+    }
+    coverReport.value = `${coverStop.value ? '已停止' : '补齐结束'} · ${summary()}`
+  } catch (err) {
+    coverReport.value = `${getErrorMessage(err, '读取索引失败')} · ${summary()}`
+  } finally {
+    coverBusy.value = false
+  }
+}
+
+async function searchCovers() {
+  const keyword = coverKeyword.value.trim()
+  if (!keyword || coverBusy.value) return
+  const seq = ++coverSearchId
+  coverSearching.value = true
+  coverCandidates.value = []
+  coverHint.value = ''
+  try {
+    const { candidates, errors } = await mangaApi.searchMetadata(keyword, 6)
+    if (seq !== coverSearchId) return
+    coverCandidates.value = candidates.filter(item => item.cover_url)
+    if (Object.keys(errors).length) coverHint.value = '部分来源不可用，可稍后重试。'
+    else if (!coverCandidates.value.length) coverHint.value = '没有匹配的封面，请尝试别名或原名。'
+  } catch (err) {
+    if (seq === coverSearchId) coverHint.value = getErrorMessage(err, '搜索失败，请重试')
+  } finally {
+    if (seq === coverSearchId) coverSearching.value = false
+  }
+}
+
+function pickCover(item: U115IndexSeries) {
+  coverTarget.value = item
+  coverKeyword.value = item.title
+  void searchCovers()
+}
+
+async function applyCover(candidate: MetadataCandidate) {
+  const target = coverTarget.value
+  if (!target || coverBusy.value) return
+  coverBusy.value = true
+  try {
+    const data = await mangaU115Api.scrapeIndexCover(target.id, candidate)
+    if (data.status !== 'saved' || !data.cover_url) {
+      coverHint.value = '该作品没有可用封面，请换一张。'
+      return
+    }
+    updateCover(target.id, data.cover_url)
+    coverTarget.value = null
+    coverReport.value = `已更新《${target.title}》的封面`
+  } catch (err) {
+    coverHint.value = getErrorMessage(err, '封面保存失败，请换一张或重试')
+  } finally {
+    coverBusy.value = false
+  }
+}
 
 // 索引设置弹窗
 const configDialog = ref(false)
@@ -188,7 +288,7 @@ async function loadIndexSeries() {
   loadingIndex.value = true
   try {
     const res = await mangaU115Api.listIndexSeries({
-      q: indexQuery.value.trim() || undefined,
+      q: indexQuery.value?.trim() || undefined,
       root_cid: indexRootFilter.value || undefined,
       sort: indexSort.value,
       page: indexPage.value,
@@ -593,7 +693,9 @@ onMounted(() => {
   void checkStatus()
 })
 
+onDeactivated(() => { coverStop.value = true })
 onBeforeUnmount(() => {
+  coverStop.value = true
   stopPolling()
   stopRestorePolling()
   stopIndexPolling()
@@ -746,7 +848,14 @@ onBeforeUnmount(() => {
               hide-details
               style="max-width: 170px"
             />
+            <VBtn v-if="coverBusy && !coverTarget" variant="outlined" :disabled="coverStop" @click="coverStop = true">
+              {{ coverStop ? '正在停止…' : '停止刮削' }}
+            </VBtn>
+            <VBtn v-else prepend-icon="mdi-image-search-outline" variant="tonal"
+              :disabled="!indexTotal || loadingIndex || syncing || coverBusy" @click="fillCovers">补齐缺失封面</VBtn>
           </div>
+          <div class="text-caption text-medium-emphasis mt-2">按当前目录和搜索词处理所有页，仅在本地缓存封面，不修改网盘文件。离开页面将停止批量刮削。</div>
+          <div v-if="coverReport" class="text-body-2 mt-2" role="status">{{ coverReport }}</div>
           <div v-if="indexConfig.dirs.length" class="d-flex flex-wrap align-center gap-2 mt-2">
             <VChip
               size="small"
@@ -780,6 +889,10 @@ onBeforeUnmount(() => {
               hover
               @click="openSeriesDetail(item)"
             >
+              <div class="cloud-cover">
+                <VImg v-if="item.cover_url" :src="item.cover_url" :alt="item.title" height="100%" />
+                <VIcon v-else icon="mdi-book-image-outline" size="54" />
+              </div>
               <VCardText class="flex-grow-1 pb-2">
                 <div class="d-flex align-start justify-space-between gap-2 mb-1">
                   <div class="text-subtitle-1 font-weight-bold text-truncate" :title="item.title">
@@ -802,7 +915,7 @@ onBeforeUnmount(() => {
                 </div>
               </VCardText>
               <VDivider />
-              <VCardActions class="cloud-actions px-3 py-2">
+              <VCardActions class="cloud-actions flex-wrap px-3 py-2">
                 <VBtn
                   size="small"
                   color="primary"
@@ -814,6 +927,9 @@ onBeforeUnmount(() => {
                   阅读
                 </VBtn>
                 <VSpacer />
+                <VBtn size="small" variant="text" :disabled="coverBusy" @click.stop="pickCover(item)">
+                  {{ item.cover_url ? '换封面' : '刮削封面' }}
+                </VBtn>
                 <VBtn size="small" variant="text" @click.stop="openSeriesDetail(item)">选卷</VBtn>
               </VCardActions>
             </VCard>
@@ -1020,6 +1136,30 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
+    <VDialog :model-value="!!coverTarget" :persistent="coverBusy" max-width="740" scrollable
+      @update:model-value="value => { if (!value) coverTarget = null }">
+      <VCard v-if="coverTarget">
+        <VCardTitle class="text-truncate">选择封面 · {{ coverTarget.title }}</VCardTitle>
+        <VCardText>
+          <form class="d-flex align-center gap-2 mb-3" @submit.prevent="searchCovers">
+            <VTextField v-model="coverKeyword" label="漫画名或别名" density="compact" hide-details :disabled="coverBusy" />
+            <VBtn type="submit" :loading="coverSearching" :disabled="coverBusy || !coverKeyword.trim()">搜索</VBtn>
+          </form>
+          <p v-if="coverHint" role="status" class="mb-3">{{ coverHint }}</p>
+          <VProgressLinear v-if="coverBusy" indeterminate />
+          <div class="cover-options">
+            <button v-for="candidate in coverCandidates" :key="`${candidate.source}:${candidate.id}`"
+              type="button" :disabled="coverBusy" @click="applyCover(candidate)">
+              <VImg :src="candidate.cover_url || undefined" :aspect-ratio="2/3" />
+              <strong class="d-block text-truncate">{{ candidate.title_zh || candidate.title }}</strong>
+              <small>{{ candidate.source }} · {{ candidate.year || '年份未知' }}</small>
+            </button>
+          </div>
+        </VCardText>
+        <VCardActions>点击图片仅替换封面<VSpacer /><VBtn :disabled="coverBusy" @click="coverTarget = null">取消</VBtn></VCardActions>
+      </VCard>
+    </VDialog>
+
     <!-- 索引系列选卷弹窗 -->
     <VDialog v-model="detailDialog" max-width="640" scrollable>
       <VCard v-if="detailLoading && !detailSeries" class="pa-8 text-center" role="status">正在读取 115 索引…</VCard>
@@ -1031,6 +1171,7 @@ onBeforeUnmount(() => {
         <VCardSubtitle class="pb-2">
           {{ detailSeries.path }}
         </VCardSubtitle>
+        <VImg v-if="detailSeries.cover_url" :src="detailSeries.cover_url" height="140" class="mb-2" />
         <VDivider />
         <VCardText class="pa-0">
           <div v-if="detailLoading" class="pa-8 text-center">
@@ -1207,6 +1348,20 @@ onBeforeUnmount(() => {
   border-bottom: var(--mp-frame-border);
   background: var(--mp-tone-soft), var(--mp-paper);
 }
+.cloud-cover {
+  display: grid;
+  place-items: center;
+  height: 210px;
+  background: var(--mp-tone-soft), var(--mp-paper);
+}
+.cloud-cover :deep(.v-img) { width: 100%; max-height: 210px; }
+.cover-options {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 45%), 1fr));
+}
+.cover-options button { min-width: 0; padding: 4px; border: var(--mp-thin-border); }
+.cover-options button:is(:hover, :focus-visible) { outline: 2px solid currentColor; }
 .cloud-index-card {
   cursor: pointer;
   border-block-start: var(--mp-frame-border);

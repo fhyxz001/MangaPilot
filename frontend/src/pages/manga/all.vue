@@ -37,7 +37,7 @@ async function load(section: ReturnType<typeof makeSection>, page = section.page
     if (page > lastPage) return void load(section, lastPage)
     section.books = result.items.map(row =>
       'book_count' in row
-        ? { id: row.id, title: row.title, author: row.author, count: row.book_count }
+          ? { id: row.id, title: row.title, author: row.author, count: row.book_count, cover: row.cover_url }
         : {
             id: row.id,
             title: row.title_zh || row.title,
