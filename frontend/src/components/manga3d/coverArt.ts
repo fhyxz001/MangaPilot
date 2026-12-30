@@ -1,4 +1,4 @@
-import type { CoverArtKind, ShelfBookData } from './types'
+import { PRINT_PALETTES, type ShelfBookData } from './types'
 
 const FRONT_W = 600
 const FRONT_H = 860
@@ -24,10 +24,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['科幻史诗', '宇宙', '群像', '悬疑'],
     summary: '当第七颗恒星被人工日冕吞噬，流亡在轨环带上的观测者必须在十二小时内改写引力航图。',
     obiTagline: '第 14 届星云漫画奖大赏提名 · 累计突破 180 万册',
-    accent: '#f59e0b',
-    secondaryAccent: '#fde68a',
-    bgPrimary: '#080b14',
-    bgSecondary: '#2d1c0c',
+    ...PRINT_PALETTES.eclipse,
     artKind: 'eclipse',
     sampleChapters: ['第 25 话 零度日冕', '第 26 话 寂静航标', '第 27 话 越过星环', '第 28 话 黑昼宣言'],
   },
@@ -47,10 +44,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['奇幻', '和风', '刀剑', '燃系'],
     summary: '血月升起之时，被遗忘在山雾里的绯色鸟居再次开启，斩断因果的少年踏上终幕之战。',
     obiTagline: '堂堂完结！最终卷附 32P 彩页设定集',
-    accent: '#ef4444',
-    secondaryAccent: '#fca5a5',
-    bgPrimary: '#14080c',
-    bgSecondary: '#47121b',
+    ...PRINT_PALETTES.torii,
     artKind: 'torii',
     sampleChapters: ['第 51 话 雾尽鸟居', '第 52 话 残锋余温', '第 53 话 红月落幕', '最终话 黎明回响'],
   },
@@ -70,10 +64,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['赛博朋克', '侦探', '都市', '霓虹'],
     summary: '永不停雨的新九龙上空，记忆走私贩与失控仿生人共谋一场关于真实黄昏的逆向追缉。',
     obiTagline: '全网热议近未来硬核科幻 · 动画化企划进行中',
-    accent: '#22d3ee',
-    secondaryAccent: '#f472b6',
-    bgPrimary: '#060f1e',
-    bgSecondary: '#20103a',
+    ...PRINT_PALETTES.cyber,
     artKind: 'cyber',
     sampleChapters: ['第 13 话 雨幕代码', '第 14 话 霓虹折射', '第 15 话 幽灵楼层', '第 16 话 午夜回放'],
   },
@@ -93,10 +84,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['航海冒险', '海洋', '治愈', '幻想'],
     summary: '绘制失落海图的少女驶入永夜巨浪带，在荧光礁石与旧灯塔之间追寻父亲留下的最后一页。',
     obiTagline: '浮世绘风格浪潮构图 · 收藏级哑光特装版',
-    accent: '#3b82f6',
-    secondaryAccent: '#bae6fd',
-    bgPrimary: '#071429',
-    bgSecondary: '#113a63',
+    ...PRINT_PALETTES.wave,
     artKind: 'wave',
     sampleChapters: ['第 33 话 苍蓝潮眼', '第 34 话 漂流信笺', '第 35 话 鲸落灯塔', '第 36 话 深海星图'],
   },
@@ -116,10 +104,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['自然', '奇谭', '治愈', '画集感'],
     summary: '每逢初夏，山谷深处的古树会吐出微光孢子。守林人聆听风穿过针叶的声音，修补破碎的边界。',
     obiTagline: '年度最治愈自然系画风 · 首刷赠送透明书签',
-    accent: '#10b981',
-    secondaryAccent: '#a7f3d0',
-    bgPrimary: '#061914',
-    bgSecondary: '#144434',
+    ...PRINT_PALETTES.forest,
     artKind: 'forest',
     sampleChapters: ['第 09 话 苔原低语', '第 10 话 翡翠晨光', '第 11 话 雾中鹿影', '第 12 话 萤火归途'],
   },
@@ -139,10 +124,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['青春', '浪漫', '文艺', '日常'],
     summary: '在四季不败的玻璃温室里，两位素不相识的插画师借由褪色信封交换着彼此未曾说出的季节。',
     obiTagline: '玫瑰金烫印装帧 · 全彩拉页收录',
-    accent: '#f472b6',
-    secondaryAccent: '#fce7f3',
-    bgPrimary: '#24111c',
-    bgSecondary: '#58223d',
+    ...PRINT_PALETTES.sakura,
     artKind: 'sakura',
     sampleChapters: ['第 17 话 春分邮戳', '第 18 话 樱落窗台', '第 19 话 半夏花影', '最终话 白昼终章'],
   },
@@ -162,10 +144,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['机甲', '热血', '战术', '工业风'],
     summary: '重力失效的赤道轨道防线上，退役试作机零式重启神经接驳，直面突破音障的轨道舰群。',
     obiTagline: '重工业机械设定大作 · 累计销量破 240 万',
-    accent: '#f97316',
-    secondaryAccent: '#fed7aa',
-    bgPrimary: '#14100d',
-    bgSecondary: '#47220d',
+    ...PRINT_PALETTES.mecha,
     artKind: 'mecha',
     sampleChapters: ['第 29 话 熔炉点火', '第 30 话 超音突入', '第 31 话 零式觉醒', '第 32 话 赤道防线'],
   },
@@ -185,10 +164,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['哥特', '魔法', '音乐', '史诗'],
     summary: '彩绘玻璃下的无声管风琴再次鸣响，以晶石为乐谱的咏唱者唤醒了沉睡三百年的钟楼盟约。',
     obiTagline: '现象级暗黑奇幻连载 · 精装硬壳典藏封面',
-    accent: '#a855f7',
-    secondaryAccent: '#e9d5ff',
-    bgPrimary: '#110920',
-    bgSecondary: '#3b185f',
+    ...PRINT_PALETTES.crystal,
     artKind: 'crystal',
     sampleChapters: ['第 41 话 玫瑰花窗', '第 42 话 紫晶裂音', '第 43 话 钟楼回声', '第 44 话 终曲序奏'],
   },
@@ -208,10 +184,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['天空', '成长', '清澈', '奇想'],
     summary: '在悬浮岛群间递送急信的少年拥有让纸鹤乘风飞翔的绝技，这一次他要穿过从未有人折返的云墙。',
     obiTagline: '新人赏金奖得主长篇首作 · 清爽透亮全彩封面',
-    accent: '#14b8a6',
-    secondaryAccent: '#99f6e4',
-    bgPrimary: '#081d22',
-    bgSecondary: '#15505a',
+    ...PRINT_PALETTES.origami,
     artKind: 'origami',
     sampleChapters: ['第 05 话 高空信使', '第 06 话 逆风翼展', '第 07 话 云隙晴空', '第 08 话 千纸归航'],
   },
@@ -231,10 +204,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['动作', '王道', '暗黑', '高燃'],
     summary: '锈火燃尽的古老锻造之城，孤身持断刃的旅人以最后一道雷光斩开漫长冬夜。',
     obiTagline: '口碑神作全卷再版 · 黑金浮雕特别版',
-    accent: '#eab308',
-    secondaryAccent: '#fef08a',
-    bgPrimary: '#11100a',
-    bgSecondary: '#3b2e07',
+    ...PRINT_PALETTES.katana,
     artKind: 'katana',
     sampleChapters: ['第 60 话 锻火重燃', '第 61 话 雷光一闪', '第 62 话 断刃成诗', '最终话 破晓余烬'],
   },
@@ -254,10 +224,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['星空', '推理', '复古', '诗意'],
     summary: '高耸于雪线之上的古老观测站每十年只迎来一次访客，黄铜星盘的指针却指向了不存在的日期。',
     obiTagline: '精密星盘烫印装帧 · 读者票选年度封面',
-    accent: '#6366f1',
-    secondaryAccent: '#c7d2fe',
-    bgPrimary: '#0a0f24',
-    bgSecondary: '#1f2861',
+    ...PRINT_PALETTES.astrolabe,
     artKind: 'astrolabe',
     sampleChapters: ['第 21 话 午夜刻度', '第 22 话 缺失星座', '第 23 话 极光透镜', '第 24 话 黄铜誓言'],
   },
@@ -277,10 +244,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['公路片', '沙漠', '幻想', '怀旧'],
     summary: '横跨无尽红砂盆地的高架夜行列车从不在同一座站台停留第二次，车窗外永远悬着巨大的落日。',
     obiTagline: '电影感宽幅分镜代表作 · 附赠明信片套组',
-    accent: '#fb7185',
-    secondaryAccent: '#fed7aa',
-    bgPrimary: '#1d0d12',
-    bgSecondary: '#5e231e',
+    ...PRINT_PALETTES.train,
     artKind: 'train',
     sampleChapters: ['第 37 话 锈红站台', '第 38 话 暮色高架', '第 39 话 车票密码', '第 40 话 沙海终站'],
   },
@@ -300,10 +264,7 @@ export const SHOWCASE_MANGA_BOOKS: ShelfBookData[] = [
     tags: ['水墨', '志怪', '短篇集', '艺术'],
     summary: '以宣纸留白写尽山野百态。一笔墨竹折出四季风骨，一枚朱印启封百年奇闻。',
     obiTagline: '特种宣纸触感封面 · 年度新锐视觉力作',
-    accent: '#dc2626',
-    secondaryAccent: '#f5f0e4',
-    bgPrimary: '#f2ece0',
-    bgSecondary: '#ddd4c3',
+    ...PRINT_PALETTES.bamboo,
     artKind: 'bamboo',
     sampleChapters: ['第一卷 听雨竹林', '第二卷 朱砂旧梦', '第三卷 山寺抄经', '第四卷 清风归客'],
   },
@@ -350,1227 +311,412 @@ function drawPaperGrain(ctx: CanvasRenderingContext2D, w: number, h: number, see
   ctx.restore()
 }
 
-function drawHalftoneCorner(
-  ctx: CanvasRenderingContext2D,
-  originX: number,
-  originY: number,
-  radius: number,
-  color: string,
-  step = 14,
-  alpha = 0.25,
-) {
-  ctx.save()
-  ctx.fillStyle = color
-  ctx.globalAlpha = alpha
-  for (let y = originY - radius; y <= originY + radius; y += step) {
-    for (let x = originX - radius; x <= originX + radius; x += step) {
-      const dist = Math.hypot(x - originX, y - originY)
-      if (dist < radius) {
-        const r = Math.max(0.8, (1 - dist / radius) * (step * 0.32))
-        ctx.beginPath()
-        ctx.arc(x, y, r, 0, Math.PI * 2)
-        ctx.fill()
-      }
+const BOOK_FONT = '"Songti SC", "Noto Serif SC", "SimSun", serif'
+const PAPER = '#f4e9cf'
+
+/** 典藏书衣的套色插画。各版共用纸张和版式，按书名选景，不给馆藏原图调色。 */
+function drawPrint(ctx: CanvasRenderingContext2D, book: ShelfBookData) {
+  const rand = mulberry32(hashString(book.id))
+  const { artKind: kind, accent, bgPrimary, bgSecondary } = book
+  const ink = kind === 'train' || kind === 'katana' ? '#432e2b' : '#20333a'
+  const sky = ctx.createLinearGradient(0, 0, 0, 610)
+  sky.addColorStop(0, bgPrimary)
+  sky.addColorStop(1, bgSecondary)
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, FRONT_W, FRONT_H)
+
+  function disc(x: number, y: number, r: number, color: string) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  function path(d: string, color: string, width = 0) {
+    if (width) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = width
+      ctx.stroke(new Path2D(d))
+    } else {
+      ctx.fillStyle = color
+      ctx.fill(new Path2D(d))
     }
   }
-  ctx.restore()
-}
-
-function drawArtwork(ctx: CanvasRenderingContext2D, kind: CoverArtKind, book: ShelfBookData, w: number, h: number) {
-  const rand = mulberry32(hashString(book.id))
-  const isLightCover = kind === 'bamboo'
-
-  // Background gradient
-  const grad = ctx.createLinearGradient(0, 0, w * 0.4, h)
-  grad.addColorStop(0, book.bgPrimary)
-  grad.addColorStop(0.55, book.bgSecondary)
-  grad.addColorStop(1, isLightCover ? '#e6dfd0' : '#05060a')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, w, h)
+  function birds(x: number, y: number) {
+    for (let i = 0; i < 7; i++) {
+      const dx = x + rand() * 170
+      const dy = y + rand() * 66
+      path(`M${dx} ${dy} q5 -1 9 4 q3 -6 11 -8`, ink, 1.9)
+    }
+  }
+  function hills(y: number, color: string, trees = false) {
+    const phase = rand() * 6.28
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.moveTo(0, FRONT_H)
+    for (let x = 0; x <= 602; x += 2) {
+      const ridge = y + Math.sin(x * 0.011 + phase) * 47 + Math.cos(x * 0.033 + phase) * 12 + rand() * 6
+      ctx.lineTo(x, ridge)
+      if (trees && rand() < 0.4) {
+        const size = 18 + rand() ** 2 * 74
+        ctx.lineTo(x - size * 0.17, ridge)
+        for (let i = 0; i < 19; i++) {
+          const t = i / 19
+          ctx.lineTo(x - (1 - t) * size * (i % 2 ? 0.06 : 0.18), ridge - t * size)
+        }
+        ctx.lineTo(x, ridge - size)
+        for (let i = 18; i >= 0; i--) {
+          const t = i / 19
+          ctx.lineTo(x + (1 - t) * size * (i % 2 ? 0.05 : 0.16), ridge - t * size)
+        }
+      }
+    }
+    ctx.lineTo(600, FRONT_H)
+    ctx.fill()
+  }
+  function ripples(y: number) {
+    for (let i = 0; i < 380; i++) {
+      ctx.fillStyle = rand() < 0.55 ? '#fff3d744' : '#16282c44'
+      ctx.fillRect(rand() * 600, y + rand() * (820 - y), 1 + rand() ** 2 * 70, rand() * 2 + 0.5)
+    }
+  }
 
   switch (kind) {
-    case 'eclipse': {
-      // Stars
-      for (let i = 0; i < 160; i += 1) {
-        const sx = rand() * w
-        const sy = rand() * h * 0.85
-        const sr = rand() * 1.9 + 0.3
-        ctx.fillStyle = `rgba(255,244,214,${0.2 + rand() * 0.75})`
-        ctx.beginPath()
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      // Corona glow
-      const cx = w * 0.54
-      const cy = h * 0.4
-      const corona = ctx.createRadialGradient(cx, cy, 80, cx, cy, 310)
-      corona.addColorStop(0, 'rgba(255,214,102,0.92)')
-      corona.addColorStop(0.28, 'rgba(245,158,11,0.52)')
-      corona.addColorStop(0.6, 'rgba(180,83,9,0.14)')
-      corona.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = corona
-      ctx.fillRect(0, 0, w, h)
-      // Orbital rings
-      ctx.save()
-      ctx.translate(cx, cy)
-      ctx.rotate(-0.42)
-      ctx.strokeStyle = 'rgba(253,230,138,0.5)'
-      ctx.lineWidth = 2.5
-      ctx.beginPath()
-      ctx.ellipse(0, 0, 260, 56, 0, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.strokeStyle = 'rgba(245,158,11,0.85)'
-      ctx.lineWidth = 4
-      ctx.beginPath()
-      ctx.ellipse(0, 0, 210, 42, 0, Math.PI * 0.15, Math.PI * 1.45)
-      ctx.stroke()
-      ctx.restore()
-      // Dark eclipse moon
-      ctx.fillStyle = '#070910'
-      ctx.beginPath()
-      ctx.arc(cx, cy, 108, 0, Math.PI * 2)
-      ctx.fill()
-      // Rim flare
-      ctx.strokeStyle = '#fef3c7'
-      ctx.lineWidth = 4
-      ctx.beginPath()
-      ctx.arc(cx, cy, 109, -0.8, 1.1)
-      ctx.stroke()
-      // Diamond ring flare
-      const flareX = cx + Math.cos(-0.4) * 109
-      const flareY = cy + Math.sin(-0.4) * 109
-      const flare = ctx.createRadialGradient(flareX, flareY, 2, flareX, flareY, 58)
-      flare.addColorStop(0, '#ffffff')
-      flare.addColorStop(0.25, '#fde68a')
-      flare.addColorStop(1, 'rgba(245,158,11,0)')
-      ctx.fillStyle = flare
-      ctx.beginPath()
-      ctx.arc(flareX, flareY, 58, 0, Math.PI * 2)
-      ctx.fill()
-      // Minimal silhouette ridge at bottom
-      ctx.fillStyle = '#06070c'
-      ctx.beginPath()
-      ctx.moveTo(0, h * 0.72)
-      ctx.lineTo(w * 0.28, h * 0.65)
-      ctx.lineTo(w * 0.56, h * 0.69)
-      ctx.lineTo(w * 0.85, h * 0.61)
-      ctx.lineTo(w, h * 0.66)
-      ctx.lineTo(w, h)
-      ctx.lineTo(0, h)
-      ctx.closePath()
-      ctx.fill()
-      drawHalftoneCorner(ctx, w, 0, 210, '#f59e0b', 16, 0.22)
-      break
-    }
-
-    case 'torii': {
-      // Giant crimson moon
-      const mx = w * 0.5
-      const my = h * 0.36
-      const mg = ctx.createRadialGradient(mx, my, 40, mx, my, 270)
-      mg.addColorStop(0, 'rgba(254,202,202,0.5)')
-      mg.addColorStop(0.45, 'rgba(239,68,68,0.35)')
-      mg.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = mg
-      ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#dc2626'
-      ctx.beginPath()
-      ctx.arc(mx, my, 165, 0, Math.PI * 2)
-      ctx.fill()
-      // Dramatic diagonal slash across moon
-      ctx.save()
-      ctx.strokeStyle = '#fff1f2'
-      ctx.lineWidth = 10
-      ctx.beginPath()
-      ctx.moveTo(w * 0.05, h * 0.58)
-      ctx.quadraticCurveTo(w * 0.52, h * 0.35, w * 0.96, h * 0.14)
-      ctx.stroke()
-      ctx.strokeStyle = '#ef4444'
-      ctx.lineWidth = 22
-      ctx.globalAlpha = 0.35
-      ctx.stroke()
-      ctx.restore()
-      // Torii silhouette
-      ctx.fillStyle = '#090406'
-      // Top kasagi beam
-      ctx.beginPath()
-      ctx.moveTo(w * 0.12, h * 0.44)
-      ctx.quadraticCurveTo(w * 0.5, h * 0.49, w * 0.88, h * 0.44)
-      ctx.lineTo(w * 0.85, h * 0.485)
-      ctx.quadraticCurveTo(w * 0.5, h * 0.52, w * 0.15, h * 0.485)
-      ctx.closePath()
-      ctx.fill()
-      // Lower nuki beam
-      ctx.fillRect(w * 0.18, h * 0.535, w * 0.64, 24)
-      // Pillars
-      ctx.fillRect(w * 0.27, h * 0.47, 36, h * 0.36)
-      ctx.fillRect(w * 0.67, h * 0.47, 36, h * 0.36)
-      // Embers
-      for (let i = 0; i < 48; i += 1) {
-        ctx.fillStyle = rand() > 0.4 ? '#fca5a5' : '#fb923c'
-        ctx.globalAlpha = 0.4 + rand() * 0.6
-        ctx.beginPath()
-        ctx.arc(rand() * w, h * 0.1 + rand() * h * 0.72, rand() * 4.2 + 1.2, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
-      // Dark hill base
-      ctx.fillStyle = '#070305'
-      ctx.beginPath()
-      ctx.moveTo(0, h * 0.74)
-      ctx.quadraticCurveTo(w * 0.5, h * 0.68, w, h * 0.76)
-      ctx.lineTo(w, h)
-      ctx.lineTo(0, h)
-      ctx.closePath()
-      ctx.fill()
-      break
-    }
-
-    case 'cyber': {
-      // Neon sky grid horizon
-      const hy = h * 0.58
-      const neonGlow = ctx.createRadialGradient(w * 0.5, hy, 20, w * 0.5, hy, 360)
-      neonGlow.addColorStop(0, 'rgba(244,114,182,0.55)')
-      neonGlow.addColorStop(0.45, 'rgba(34,211,238,0.22)')
-      neonGlow.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = neonGlow
-      ctx.fillRect(0, 0, w, h)
-      // Perspective floor grid
-      ctx.save()
-      ctx.strokeStyle = 'rgba(34,211,238,0.42)'
-      ctx.lineWidth = 1.5
-      for (let i = -8; i <= 8; i += 1) {
-        ctx.beginPath()
-        ctx.moveTo(w * 0.5 + i * 24, hy)
-        ctx.lineTo(w * 0.5 + i * 115, h)
-        ctx.stroke()
-      }
-      for (let r = 0; r < 10; r += 1) {
-        const yy = hy + Math.pow(r / 9, 1.8) * (h - hy)
-        ctx.beginPath()
-        ctx.moveTo(0, yy)
-        ctx.lineTo(w, yy)
-        ctx.stroke()
-      }
-      ctx.restore()
-      // Sun disc stripes
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(w * 0.5, h * 0.37, 138, 0, Math.PI * 2)
-      ctx.clip()
-      const sunG = ctx.createLinearGradient(0, h * 0.2, 0, h * 0.54)
-      sunG.addColorStop(0, '#fde047')
-      sunG.addColorStop(0.48, '#f472b6')
-      sunG.addColorStop(1, '#22d3ee')
-      ctx.fillStyle = sunG
-      ctx.fillRect(w * 0.2, h * 0.15, w * 0.6, h * 0.45)
-      ctx.fillStyle = book.bgPrimary
-      for (let s = 0; s < 6; s += 1) {
-        ctx.fillRect(0, h * 0.36 + s * 24, w, 4 + s * 1.9)
-      }
-      ctx.restore()
-      // Skyline buildings
-      for (let b = 0; b < 11; b += 1) {
-        const bw = 42 + rand() * 34
-        const bx = b * 52 - 10
-        const bh = 130 + rand() * 230
-        ctx.fillStyle = b % 2 === 0 ? '#070b18' : '#0f1026'
-        ctx.fillRect(bx, hy - bh, bw, bh + 10)
-        // Windows
-        for (let wy = hy - bh + 16; wy < hy - 12; wy += 18) {
-          for (let wx = bx + 8; wx < bx + bw - 8; wx += 12) {
-            if (rand() > 0.45) {
-              ctx.fillStyle = rand() > 0.45 ? 'rgba(34,211,238,0.75)' : 'rgba(244,114,182,0.75)'
-              ctx.fillRect(wx, wy, 5, 8)
-            }
-          }
-        }
-      }
-      // Diagonal rain streaks
-      ctx.strokeStyle = 'rgba(186,230,253,0.34)'
-      ctx.lineWidth = 1.6
-      for (let i = 0; i < 60; i += 1) {
-        const rx = rand() * w
-        const ry = rand() * h
-        ctx.beginPath()
-        ctx.moveTo(rx, ry)
-        ctx.lineTo(rx - 18, ry + 68)
-        ctx.stroke()
-      }
-      break
-    }
-
-    case 'wave': {
-      // Glowing full moon
-      ctx.fillStyle = '#dbeafe'
-      ctx.beginPath()
-      ctx.arc(w * 0.72, h * 0.25, 68, 0, Math.PI * 2)
-      ctx.fill()
-      // Layered stylized great waves
-      const waveConfigs = [
-        { y: 0.46, amp: 56, freq: 0.011, color: '#1d4ed8', alpha: 0.55 },
-        { y: 0.55, amp: 70, freq: 0.013, color: '#2563eb', alpha: 0.78 },
-        { y: 0.63, amp: 86, freq: 0.015, color: '#0c4a6e', alpha: 0.92 },
-        { y: 0.72, amp: 60, freq: 0.018, color: '#082f49', alpha: 1 },
-      ]
-      waveConfigs.forEach((wc, idx) => {
-        ctx.save()
-        ctx.globalAlpha = wc.alpha
-        ctx.fillStyle = wc.color
-        ctx.beginPath()
-        ctx.moveTo(0, h)
-        for (let x = 0; x <= w; x += 12) {
-          const y = h * wc.y + Math.sin(x * wc.freq + idx * 1.6) * wc.amp - Math.cos(x * 0.025) * 18
-          ctx.lineTo(x, y)
-        }
-        ctx.lineTo(w, h)
-        ctx.closePath()
-        ctx.fill()
-        // White foam crest
-        ctx.strokeStyle = 'rgba(224,242,254,0.85)'
-        ctx.lineWidth = idx === 1 ? 6 : 3
-        ctx.beginPath()
-        for (let x = 0; x <= w; x += 12) {
-          const y = h * wc.y + Math.sin(x * wc.freq + idx * 1.6) * wc.amp - Math.cos(x * 0.025) * 18
-          if (x === 0) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        }
-        ctx.stroke()
-        ctx.restore()
-      })
-      // Bioluminescent curling splash arc
-      ctx.save()
-      ctx.strokeStyle = '#7dd3fc'
-      ctx.lineWidth = 10
-      ctx.beginPath()
-      ctx.arc(w * 0.3, h * 0.48, 128, Math.PI * 0.95, Math.PI * 1.88)
-      ctx.stroke()
-      for (let i = 0; i < 42; i += 1) {
-        ctx.fillStyle = rand() > 0.3 ? '#e0f2fe' : '#38bdf8'
-        ctx.beginPath()
-        ctx.arc(w * 0.16 + rand() * 340, h * 0.3 + rand() * 210, rand() * 6 + 1.5, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.restore()
-      break
-    }
-
-    case 'forest': {
-      // Sunbeams piercing canopy
-      const sunX = w * 0.62
-      const sunY = h * 0.16
-      const sg = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 390)
-      sg.addColorStop(0, 'rgba(209,250,229,0.92)')
-      sg.addColorStop(0.28, 'rgba(16,185,129,0.45)')
-      sg.addColorStop(1, 'rgba(6,25,20,0)')
-      ctx.fillStyle = sg
-      ctx.fillRect(0, 0, w, h)
-      // Diagonal shafts
-      for (let i = 0; i < 5; i += 1) {
-        ctx.fillStyle = 'rgba(167,243,208,0.11)'
-        ctx.beginPath()
-        ctx.moveTo(sunX - 40 + i * 32, 0)
-        ctx.lineTo(sunX + 10 + i * 32, 0)
-        ctx.lineTo(i * 110 - 90, h)
-        ctx.lineTo(i * 110 - 170, h)
-        ctx.closePath()
-        ctx.fill()
-      }
-      // Layered ink mountains & pine silhouettes
-      const layers = [
-        { y: 0.48, color: '#0e4738', count: 8 },
-        { y: 0.58, color: '#083328', count: 10 },
-        { y: 0.68, color: '#041f18', count: 12 },
-      ]
-      layers.forEach(layer => {
-        ctx.fillStyle = layer.color
-        ctx.beginPath()
-        ctx.moveTo(0, h)
-        ctx.lineTo(0, h * layer.y)
-        for (let x = 0; x <= w; x += w / layer.count) {
-          ctx.lineTo(x, h * layer.y + (rand() - 0.5) * 62)
-        }
-        ctx.lineTo(w, h)
-        ctx.closePath()
-        ctx.fill()
-        // Sharp pine trunks
-        for (let t = 0; t < layer.count; t += 1) {
-          const tx = (t + rand() * 0.6) * (w / layer.count)
-          const tw = 16 + rand() * 20
-          ctx.fillRect(tx, h * (layer.y - 0.14) - rand() * 70, tw * 0.4, h)
-        }
-      })
-      // Glowing emerald spores
-      for (let i = 0; i < 55; i += 1) {
-        const spx = rand() * w
-        const spy = rand() * h * 0.85
-        const sr = rand() * 5.5 + 1.5
-        const sp = ctx.createRadialGradient(spx, spy, 0, spx, spy, sr * 2.8)
-        sp.addColorStop(0, '#ecfdf5')
-        sp.addColorStop(0.5, 'rgba(52,211,153,0.75)')
-        sp.addColorStop(1, 'rgba(16,185,129,0)')
-        ctx.fillStyle = sp
-        ctx.beginPath()
-        ctx.arc(spx, spy, sr * 2.8, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      break
-    }
-
-    case 'sakura': {
-      // Soft rose-gold geometric disc
-      const g = ctx.createRadialGradient(w * 0.5, h * 0.36, 40, w * 0.5, h * 0.36, 260)
-      g.addColorStop(0, '#fdf2f8')
-      g.addColorStop(0.55, '#f9a8d4')
-      g.addColorStop(1, 'rgba(244,114,182,0)')
-      ctx.fillStyle = g
-      ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#fce7f3'
-      ctx.beginPath()
-      ctx.arc(w * 0.5, h * 0.38, 152, 0, Math.PI * 2)
-      ctx.fill()
-      // Editorial gold frame circle
-      ctx.strokeStyle = 'rgba(253,230,138,0.68)'
-      ctx.lineWidth = 2.5
-      ctx.beginPath()
-      ctx.arc(w * 0.5, h * 0.38, 178, 0, Math.PI * 2)
-      ctx.stroke()
-      // Sweeping dark branch
-      ctx.strokeStyle = '#2e1021'
-      ctx.lineWidth = 14
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(-20, h * 0.25)
-      ctx.bezierCurveTo(w * 0.28, h * 0.32, w * 0.45, h * 0.26, w * 0.85, h * 0.45)
-      ctx.stroke()
-      ctx.lineWidth = 8
-      ctx.beginPath()
-      ctx.moveTo(w * 0.3, h * 0.29)
-      ctx.quadraticCurveTo(w * 0.45, h * 0.48, w * 0.72, h * 0.56)
-      ctx.stroke()
-      // Blossoms & drifting petals
-      for (let i = 0; i < 65; i += 1) {
-        const px = rand() * w
-        const py = rand() * h * 0.78
-        ctx.save()
-        ctx.translate(px, py)
-        ctx.rotate(rand() * Math.PI * 2)
-        ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#fbcfe8' : '#f472b6'
-        ctx.globalAlpha = 0.6 + rand() * 0.4
-        ctx.beginPath()
-        ctx.ellipse(0, 0, 12 + rand() * 9, 6 + rand() * 4, 0, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.restore()
-      }
-      ctx.globalAlpha = 1
-      drawHalftoneCorner(ctx, 0, h, 220, '#f472b6', 16, 0.2)
-      break
-    }
-
-    case 'mecha': {
-      // Kinetic diagonal speed lines
-      ctx.save()
-      ctx.strokeStyle = 'rgba(249,115,22,0.28)'
-      for (let i = 0; i < 28; i += 1) {
-        ctx.lineWidth = 2 + rand() * 14
-        const y0 = rand() * h
-        ctx.beginPath()
-        ctx.moveTo(-40, y0 + 180)
-        ctx.lineTo(w + 40, y0 - 200)
-        ctx.stroke()
-      }
-      ctx.restore()
-      // Bold industrial chevrons
-      ctx.save()
-      ctx.translate(w * 0.5, h * 0.34)
-      ctx.fillStyle = '#0d0d12'
-      ctx.beginPath()
-      ctx.moveTo(-200, -165)
-      ctx.lineTo(208, -110)
-      ctx.lineTo(142, 185)
-      ctx.lineTo(-132, 215)
-      ctx.closePath()
-      ctx.fill()
-      // Steel armor plates
-      ctx.fillStyle = '#27272a'
-      ctx.beginPath()
-      ctx.moveTo(-150, -110)
-      ctx.lineTo(152, -72)
-      ctx.lineTo(104, 96)
-      ctx.lineTo(-96, 122)
-      ctx.closePath()
-      ctx.fill()
-      // Glowing amber visor V-eye
-      ctx.fillStyle = '#fb923c'
-      ctx.shadowColor = '#f97316'
-      ctx.shadowBlur = 30
-      ctx.beginPath()
-      ctx.moveTo(-118, -18)
-      ctx.lineTo(0, 22)
-      ctx.lineTo(122, -26)
-      ctx.lineTo(106, 8)
-      ctx.lineTo(0, 52)
-      ctx.lineTo(-104, 12)
-      ctx.closePath()
-      ctx.fill()
-      ctx.shadowBlur = 0
-      // Crest fin
-      ctx.fillStyle = '#f97316'
-      ctx.beginPath()
-      ctx.moveTo(0, -175)
-      ctx.lineTo(26, -50)
-      ctx.lineTo(0, 12)
-      ctx.lineTo(-26, -50)
-      ctx.closePath()
-      ctx.fill()
-      ctx.restore()
-      // Hazard stripe bar
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(0, h * 0.11, w, 24)
-      ctx.clip()
-      ctx.fillStyle = '#f97316'
-      ctx.fillRect(0, h * 0.11, w, 24)
-      ctx.fillStyle = '#18181b'
-      for (let x = -40; x < w + 40; x += 36) {
-        ctx.beginPath()
-        ctx.moveTo(x, h * 0.11)
-        ctx.lineTo(x + 18, h * 0.11)
-        ctx.lineTo(x + 4, h * 0.11 + 24)
-        ctx.lineTo(x - 14, h * 0.11 + 24)
-        ctx.closePath()
-        ctx.fill()
-      }
-      ctx.restore()
-      break
-    }
-
-    case 'crystal': {
-      // Cathedral rose window mandala
-      const cx = w * 0.5
-      const cy = h * 0.37
-      const halo = ctx.createRadialGradient(cx, cy, 20, cx, cy, 280)
-      halo.addColorStop(0, 'rgba(233,213,255,0.68)')
-      halo.addColorStop(0.5, 'rgba(168,85,247,0.34)')
-      halo.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = halo
-      ctx.fillRect(0, 0, w, h)
-      ctx.save()
-      ctx.translate(cx, cy)
-      ctx.strokeStyle = 'rgba(233,213,255,0.7)'
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.arc(0, 0, 175, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.arc(0, 0, 128, 0, Math.PI * 2)
-      ctx.stroke()
-      for (let i = 0; i < 12; i += 1) {
-        const ang = (i / 12) * Math.PI * 2
-        ctx.rotate(Math.PI / 6)
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(192,132,252,0.45)' : 'rgba(233,213,255,0.22)'
-        ctx.beginPath()
-        ctx.moveTo(0, 0)
-        ctx.lineTo(-22, -110)
-        ctx.lineTo(0, -168)
-        ctx.lineTo(22, -110)
-        ctx.closePath()
-        ctx.fill()
-        ctx.strokeStyle = 'rgba(243,232,255,0.55)'
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-        void ang
-      }
-      ctx.restore()
-      // Floating crystal shards
-      for (let i = 0; i < 14; i += 1) {
-        const sx = rand() * w
-        const sy = h * 0.14 + rand() * h * 0.62
-        const sh = 38 + rand() * 72
-        const sw = 12 + rand() * 18
-        ctx.save()
-        ctx.translate(sx, sy)
-        ctx.rotate((rand() - 0.5) * 0.8)
-        const cg = ctx.createLinearGradient(0, -sh / 2, sw, sh / 2)
-        cg.addColorStop(0, '#f3e8ff')
-        cg.addColorStop(0.5, '#a855f7')
-        cg.addColorStop(1, '#3b0764')
-        ctx.fillStyle = cg
-        ctx.beginPath()
-        ctx.moveTo(0, -sh / 2)
-        ctx.lineTo(sw, 0)
-        ctx.lineTo(0, sh / 2)
-        ctx.lineTo(-sw, 0)
-        ctx.closePath()
-        ctx.fill()
-        ctx.restore()
-      }
-      break
-    }
-
-    case 'origami': {
-      // Bright turquoise atmospheric sky & sunlit clouds
-      const sky = ctx.createLinearGradient(0, 0, 0, h)
-      sky.addColorStop(0, '#0f766e')
-      sky.addColorStop(0.45, '#14b8a6')
-      sky.addColorStop(0.85, '#99f6e4')
-      sky.addColorStop(1, '#083344')
-      ctx.fillStyle = sky
-      ctx.fillRect(0, 0, w, h)
-      // Stylized cumulus cloud puffs
-      ctx.fillStyle = 'rgba(255,255,255,0.86)'
-      for (let i = 0; i < 7; i += 1) {
-        ctx.beginPath()
-        ctx.arc(80 + i * 80, h * 0.66 - Math.sin(i) * 45, 72 + (i % 3) * 26, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      // Geometric soaring origami crane
-      const drawCrane = (x: number, y: number, scale: number, rot: number, tint: string) => {
-        ctx.save()
-        ctx.translate(x, y)
-        ctx.rotate(rot)
-        ctx.scale(scale, scale)
-        ctx.fillStyle = '#ffffff'
-        ctx.beginPath()
-        ctx.moveTo(-120, -20)
-        ctx.lineTo(15, -5)
-        ctx.lineTo(-20, -145)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = tint
-        ctx.beginPath()
-        ctx.moveTo(15, -5)
-        ctx.lineTo(145, -72)
-        ctx.lineTo(48, 30)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = '#ccfbf1'
-        ctx.beginPath()
-        ctx.moveTo(-120, -20)
-        ctx.lineTo(48, 30)
-        ctx.lineTo(-28, 72)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = '#f97316'
-        ctx.beginPath()
-        ctx.moveTo(145, -72)
-        ctx.lineTo(175, -56)
-        ctx.lineTo(132, -46)
-        ctx.closePath()
-        ctx.fill()
-        ctx.restore()
-      }
-      drawCrane(w * 0.54, h * 0.36, 1.35, -0.18, '#e2e8f0')
-      drawCrane(w * 0.24, h * 0.22, 0.58, -0.35, '#99f6e4')
-      drawCrane(w * 0.78, h * 0.52, 0.48, -0.06, '#fed7aa')
-      break
-    }
-
-    case 'katana': {
-      // Gold lightning backdrop
-      const glow = ctx.createRadialGradient(w * 0.5, h * 0.42, 20, w * 0.5, h * 0.42, 320)
-      glow.addColorStop(0, 'rgba(254,240,138,0.45)')
-      glow.addColorStop(0.45, 'rgba(234,179,8,0.18)')
-      glow.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = glow
-      ctx.fillRect(0, 0, w, h)
-      // Crossed diagonal gleaming blades
-      const drawBlade = (angle: number) => {
-        ctx.save()
-        ctx.translate(w * 0.5, h * 0.42)
-        ctx.rotate(angle)
-        const bg = ctx.createLinearGradient(-280, -8, 280, 8)
-        bg.addColorStop(0, '#52525b')
-        bg.addColorStop(0.45, '#fef9c3')
-        bg.addColorStop(0.65, '#facc15')
-        bg.addColorStop(1, '#ffffff')
-        ctx.fillStyle = bg
-        ctx.beginPath()
-        ctx.moveTo(-310, -7)
-        ctx.lineTo(290, -14)
-        ctx.lineTo(340, 0)
-        ctx.lineTo(290, 12)
-        ctx.lineTo(-310, 7)
-        ctx.closePath()
-        ctx.fill()
-        // Hilt & tsuba
-        ctx.fillStyle = '#09090b'
-        ctx.fillRect(-350, -10, 110, 20)
-        ctx.fillStyle = '#eab308'
-        ctx.fillRect(-244, -36, 12, 72)
-        ctx.restore()
-      }
-      drawBlade(-0.62)
-      drawBlade(2.52)
-      // Gold spark arcs
-      for (let i = 0; i < 65; i += 1) {
-        ctx.fillStyle = i % 2 === 0 ? '#fef08a' : '#f59e0b'
-        ctx.globalAlpha = 0.35 + rand() * 0.65
-        ctx.beginPath()
-        ctx.ellipse(
-          w * 0.5 + (rand() - 0.5) * 440,
-          h * 0.42 + (rand() - 0.5) * 380,
-          2 + rand() * 14,
-          1.5 + rand() * 2,
-          -0.62,
-          0,
-          Math.PI * 2,
-        )
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
-      drawHalftoneCorner(ctx, w, h, 240, '#eab308', 15, 0.2)
-      break
-    }
-
+    case 'eclipse':
     case 'astrolabe': {
-      // Starfield & constellations
-      const pts: Array<[number, number]> = []
-      for (let i = 0; i < 24; i += 1) {
-        const px = 40 + rand() * (w - 80)
-        const py = 50 + rand() * (h * 0.68)
-        pts.push([px, py])
-        ctx.fillStyle = '#e0e7ff'
-        ctx.beginPath()
-        ctx.arc(px, py, 1.5 + rand() * 2.5, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.strokeStyle = 'rgba(165,180,252,0.34)'
-      ctx.lineWidth = 1.4
-      for (let i = 0; i < pts.length - 1; i += 3) {
-        ctx.beginPath()
-        ctx.moveTo(pts[i][0], pts[i][1])
-        ctx.lineTo(pts[i + 1][0], pts[i + 1][1])
-        ctx.stroke()
-      }
-      // Brass astrolabe rings
-      const cx = w * 0.5
-      const cy = h * 0.38
+      for (let i = 0; i < 360; i++) disc(rand() * 600, rand() * 590, rand() ** 3 * 2.2 + 0.35, PAPER)
+      const isMoon = kind === 'eclipse'
       ctx.save()
-      ctx.translate(cx, cy)
-      ;[210, 174, 128, 86].forEach((r, idx) => {
-        ctx.strokeStyle = idx % 2 === 0 ? 'rgba(253,230,138,0.78)' : 'rgba(129,140,248,0.78)'
-        ctx.lineWidth = idx === 1 ? 4 : 2
+      ctx.translate(307, 407)
+      ctx.rotate(-0.32)
+      ctx.strokeStyle = accent
+      for (const r of isMoon ? [139, 156, 204] : [76, 108, 149, 161, 172]) {
         ctx.beginPath()
         ctx.arc(0, 0, r, 0, Math.PI * 2)
-        ctx.stroke()
-      })
-      for (let a = 0; a < 24; a += 1) {
-        const ang = (a / 24) * Math.PI * 2
-        ctx.strokeStyle = 'rgba(253,230,138,0.5)'
-        ctx.lineWidth = a % 3 === 0 ? 2.5 : 1
-        ctx.beginPath()
-        ctx.moveTo(Math.cos(ang) * 162, Math.sin(ang) * 162)
-        ctx.lineTo(Math.cos(ang) * 184, Math.sin(ang) * 184)
+        ctx.lineWidth = r === 156 || r === 149 ? 2.6 : 1.2
         ctx.stroke()
       }
-      // Crescent moon inside
-      ctx.fillStyle = '#e0e7ff'
+      for (let i = 0; i < 120; i++) {
+        ctx.rotate(Math.PI / 60)
+        ctx.fillStyle = accent
+        ctx.fillRect(0, 160, i % 5 ? 1.1 : 2.2, i % 5 ? 4 : 12)
+      }
+      if (isMoon) {
+        disc(0, 0, 113, accent)
+        disc(-13, -10, 106, '#1a2a34')
+        disc(85, 77, 5, PAPER)
+      } else {
+        path('M0 -136 L19 -20 L113 0 L19 20 L0 136 L-19 20 L-113 0 L-19 -20 Z', accent)
+        disc(0, 0, 28, ink)
+        disc(0, 0, 19, PAPER)
+      }
       ctx.beginPath()
-      ctx.arc(0, 0, 56, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = book.bgPrimary
-      ctx.beginPath()
-      ctx.arc(22, -12, 48, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.ellipse(0, 0, 275, 34, 0, 0, Math.PI)
+      ctx.lineWidth = 3
+      ctx.stroke()
+      disc(-248, 15, 7, PAPER)
       ctx.restore()
+      hills(590, '#a19883')
+      hills(622, '#5a6c70')
+      hills(667, '#344956')
+      hills(733, '#162b36', true)
       break
     }
-
-    case 'train': {
-      // Huge sunset orb
-      const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.44, 30, w * 0.5, h * 0.44, 240)
-      sunGrad.addColorStop(0, '#fef08a')
-      sunGrad.addColorStop(0.45, '#fb7185')
-      sunGrad.addColorStop(1, 'rgba(251,113,133,0)')
-      ctx.fillStyle = sunGrad
-      ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#fde68a'
-      ctx.beginPath()
-      ctx.arc(w * 0.5, h * 0.45, 138, 0, Math.PI * 2)
-      ctx.fill()
-      // Distant dunes
-      ctx.fillStyle = '#7c2d12'
-      ctx.beginPath()
-      ctx.moveTo(0, h * 0.63)
-      ctx.quadraticCurveTo(w * 0.3, h * 0.52, w * 0.65, h * 0.64)
-      ctx.quadraticCurveTo(w * 0.85, h * 0.57, w, h * 0.62)
-      ctx.lineTo(w, h)
-      ctx.lineTo(0, h)
-      ctx.closePath()
-      ctx.fill()
-      // Elevated viaduct silhouette
-      ctx.fillStyle = '#18090d'
-      ctx.fillRect(0, h * 0.53, w, 16)
-      for (let x = 28; x < w; x += 92) {
-        ctx.fillRect(x, h * 0.54, 18, h * 0.24)
-        ctx.beginPath()
-        ctx.arc(x + 54, h * 0.59, 34, Math.PI, 0)
-        ctx.lineTo(x + 88, h * 0.54)
-        ctx.lineTo(x + 20, h * 0.54)
-        ctx.closePath()
-        ctx.fill()
-      }
-      // Night train silhouette with glowing windows
-      ctx.fillStyle = '#090406'
-      for (let c = 0; c < 4; c += 1) {
-        const cx = 36 + c * 136
-        ctx.fillRect(cx, h * 0.488, 124, 42)
-        for (let win = 0; win < 5; win += 1) {
-          ctx.fillStyle = '#fef08a'
-          ctx.fillRect(cx + 12 + win * 22, h * 0.503, 14, 14)
-        }
-        ctx.fillStyle = '#090406'
-      }
-      break
-    }
-
     case 'bamboo': {
-      // Elegant washi paper wash circle
-      ctx.fillStyle = '#e7dfd0'
-      ctx.beginPath()
-      ctx.arc(w * 0.58, h * 0.34, 165, 0, Math.PI * 2)
-      ctx.fill()
-      // Sumi-e bamboo stalks
-      const drawStalk = (x: number, tilt: number, width: number, alpha: number) => {
+      disc(260, 407, 204, '#d9cdb3')
+      for (const [x, tilt, size, alpha] of [
+        [306, -0.22, 11, 0.32],
+        [213, 0.18, 15, 0.55],
+        [65, 0.29, 24, 0.95],
+        [333, -0.16, 17, 0.86],
+      ]) {
         ctx.save()
-        ctx.strokeStyle = `rgba(24,24,27,${alpha})`
-        ctx.lineWidth = width
-        ctx.beginPath()
-        ctx.moveTo(x, h * 0.85)
-        ctx.lineTo(x + tilt, h * 0.08)
-        ctx.stroke()
-        // Nodes
-        for (let n = 0; n < 5; n += 1) {
-          const t = 0.16 + n * 0.15
-          const nx = x + tilt * t
-          const ny = h * 0.85 - (h * 0.77) * t
-          ctx.fillStyle = `rgba(24,24,27,${alpha})`
-          ctx.fillRect(nx - width * 0.85, ny - 3, width * 1.7, 6)
+        ctx.translate(x, 860)
+        ctx.rotate(tilt)
+        ctx.globalAlpha = alpha
+        for (let j = 0; j < 7; j++) {
+          ctx.translate(0, -148)
+          path(`M0 0 Q${size / 4} 65 0 144 H${size} Q${size * 0.82} 58 ${size} 0 Z`, ink)
+          path(`M-4 4 Q${size / 2} -2 ${size + 4} 2`, ink, 5)
+          if (rand() > 0.65) continue
+          ctx.save()
+          if (j % 2) ctx.scale(-1, 1)
+          path('M4 0 Q54 -72 158 -92', ink, 3)
+          for (let i = 0; i < 10; i++) {
+            ctx.save()
+            const x = 52 + i * 10
+            ctx.translate(x, -x * 0.95 + x * x * 0.0023)
+            ctx.rotate((i % 2 ? 0.6 : -1.3) + rand() * 0.5)
+            path(`M0 0 Q25 -14 ${45 + rand() * 58} 4 Q31 8 0 0`, ink)
+            ctx.restore()
+          }
+          ctx.restore()
         }
         ctx.restore()
       }
-      drawStalk(w * 0.25, 42, 16, 0.85)
-      drawStalk(w * 0.38, -28, 10, 0.45)
-      drawStalk(w * 0.78, -56, 14, 0.72)
-      // Bamboo leaves
-      ctx.fillStyle = 'rgba(24,24,27,0.82)'
-      const leafClusters = [
-        [w * 0.3, h * 0.28],
-        [w * 0.33, h * 0.44],
-        [w * 0.72, h * 0.24],
-        [w * 0.7, h * 0.48],
-      ]
-      leafClusters.forEach(([lx, ly]) => {
-        for (let l = 0; l < 5; l += 1) {
-          ctx.save()
-          ctx.translate(lx, ly)
-          ctx.rotate((l - 2) * 0.38 + (rand() - 0.5) * 0.25)
-          ctx.beginPath()
-          ctx.ellipse(46, 0, 52, 8, 0, 0, Math.PI * 2)
-          ctx.fill()
-          ctx.restore()
+      hills(772, '#39443d')
+      break
+    }
+    case 'torii': {
+      disc(239, 375, 165, accent)
+      hills(520, '#b79876')
+      hills(583, '#847356', true)
+      hills(648, '#494d3f', true)
+      ctx.fillStyle = '#a29476'
+      ctx.fillRect(0, 643, 600, 217)
+      path(
+        'M146 412 L166 412 L153 685 L125 685 Z M328 412 L348 412 L368 685 L339 685 Z M97 473 H395 V489 H97 Z M237 409 H255 V482 H237 Z',
+        '#75382b',
+      )
+      path(
+        'M55 373 Q246 419 438 373 L421 407 Q247 437 71 407 Z M87 412 Q250 435 405 412 L400 426 Q246 449 92 426Z',
+        '#332f2b',
+      )
+      path('M130 684 L156 684 L144 817 Z M338 684 L364 684 L350 816Z', '#6b4835')
+      ripples(644)
+      birds(61, 220)
+      hills(814, '#3b3732')
+      break
+    }
+    case 'train':
+    case 'forest': {
+      const forest = kind === 'forest'
+      disc(188, 360, 108, PAPER)
+      birds(237, 306)
+      hills(462, forest ? '#909b7a' : '#d0986f')
+      hills(528, forest ? '#687e6b' : '#b7744e', forest)
+      hills(598, forest ? '#415f53' : '#885040', true)
+      if (!forest) {
+        path('M0 608 H600 V631 H0Z M98 622 H118 V815 H98Z M421 622 H441 V815 H421Z', ink)
+        for (let i = 0; i < 4; i++) {
+          const x = 28 + i * 149
+          ctx.fillStyle = ink
+          ctx.fillRect(x, 558, 145, 47)
+          ctx.fillStyle = '#b35136'
+          ctx.fillRect(x, 586, 145, 8)
+          for (let j = 0; j < 7; j++) {
+            ctx.fillStyle = rand() > 0.25 ? PAPER : '#a99878'
+            ctx.fillRect(x + 8 + j * 19, 565, 13, 15)
+          }
         }
-      })
-      // Crisp vermilion hanko seal stamp
-      ctx.fillStyle = '#dc2626'
-      ctx.fillRect(w * 0.74, h * 0.56, 56, 56)
-      ctx.strokeStyle = '#f5f0e4'
-      ctx.lineWidth = 2.5
-      ctx.strokeRect(w * 0.74 + 5, h * 0.56 + 5, 46, 46)
-      ctx.fillStyle = '#f5f0e4'
-      ctx.font = 'bold 26px serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText('墨', w * 0.74 + 28, h * 0.56 + 29)
+        path('M70 460 V614 M444 460 V614 M46 473 H94 M420 473 H468', ink, 6)
+        path('M-100 496 Q40 489 70 471 Q252 545 444 471 Q562 506 650 501', ink, 2)
+      }
+      hills(733, forest ? '#233e39' : ink, true)
+      break
+    }
+    case 'wave': {
+      disc(346, 358, 105, accent)
+      birds(68, 291)
+      for (let i = 0; i < 6; i++) {
+        ctx.save()
+        ctx.translate(0, 469 + i * 56)
+        if (i % 2) {
+          ctx.translate(600, 0)
+          ctx.scale(-1, 1)
+        }
+        const wave = 'M-20 10 C110 42 215 112 330 8 S486 -132 537 -87 C454 -104 437 18 642 -21 L642 400 H-20 Z'
+        path(wave, ['#9bb6b5', '#7599a2', '#527d8f', '#365f76', '#2b4d62', ink][i])
+        path(wave, PAPER, 4)
+        for (let j = 0; j < 6; j++) {
+          ctx.translate(0, 5 + rand() * 7)
+          path('M-8 14 C110 46 214 118 332 10 Q428 -76 466 -76', '#e0eedc88', 1.6)
+        }
+        ctx.restore()
+      }
+      break
+    }
+    case 'cyber':
+    case 'mecha': {
+      disc(303, 364, 131, accent)
+      for (const [layer, color] of ['#69777a', '#465b63', '#213943'].entries()) {
+        for (let x = -4; x < 600; x += 37) {
+          const y = Math.round(337 + layer * 130 + rand() * 190)
+          ctx.fillStyle = color
+          ctx.fillRect(x, y, 40, 860 - y)
+          ctx.fillRect(x + 14, y - 42, 3, 48)
+          ctx.fillRect(x + 7, y - 10, 25, 12)
+          ctx.fillStyle = '#eacca0'
+          for (let n = 0; n < 40; n++)
+            if (rand() < 0.38) ctx.fillRect(x + 6 + 7 * (n % 4), y + 9 + Math.floor(n / 4) * 13, 4, 6)
+        }
+      }
+      if (kind === 'mecha') {
+        path('M103 283 L256 361 L302 298 L346 361 L497 283 L449 501 L299 612 L151 501 Z', ink)
+        path('M126 310 L302 390 L478 310 L352 419 H248Z M302 425 L330 524 L302 553 L274 524 Z', PAPER)
+        path('M183 412 L280 434 L263 464 Z M421 412 L323 434 L341 464Z', accent)
+      } else {
+        for (let i = 0; i < 180; i++) path(`M${rand() * 680} ${220 + rand() * 640} l-19 62`, '#e3f0eb57', 1.5)
+      }
+      break
+    }
+    case 'sakura': {
+      disc(246, 410, 178, PAPER)
+      path('M-8 830 Q137 396 432 238 Q173 437 36 860 M107 601 Q183 523 523 483 Q245 480 107 578', ink)
+      for (let i = 0; i < 350; i++) {
+        const x = rand() * 450
+        const y = (rand() < 0.65 ? 603 - x * 0.84 : 603 - x * 0.28) + (rand() - 0.5) * 174
+        ctx.save()
+        ctx.translate(x, y)
+        const r = 3 + rand() * 10
+        for (let k = 0; k < 5; k++) {
+          ctx.rotate(Math.PI * 0.4)
+          disc(r, 0, r * 0.74, rand() < 0.6 ? '#d8958a' : '#e6b9a2')
+        }
+        disc(0, 0, r * 0.35, accent)
+        ctx.restore()
+      }
+      hills(789, '#5d4443')
+      break
+    }
+    case 'katana':
+    case 'origami':
+    case 'crystal': {
+      disc(306, 434, 180, kind === 'katana' ? '#d7ad7d' : '#fbf2dc66')
+      if (kind === 'katana') {
+        path('M58 723 Q414 351 540 222 Q445 372 82 738 Z', PAPER)
+        path('M0 806 L146 612 M103 595 L172 648', ink, 19)
+      } else if (kind === 'origami') {
+        path('M69 527 L231 419 L155 302 L325 409 L510 281 L384 483 L316 589 L260 484Z', accent)
+        path('M69 527 L231 419 L267 459 L155 302 L338 439 L510 281 L316 574 L325 468Z', PAPER)
+        path('M325 468 L265 459 L510 281Z', '#7b6e62')
+      } else {
+        path('M300 201 L442 374 L396 545 L302 653 L164 486 L163 348Z', '#675d80')
+        path('M300 201 L442 374 L325 421 L302 653 L250 376 Z', '#b8a5bb')
+        path('M300 201 L325 421 L250 376 Z M396 545 L325 421 L442 374Z', PAPER)
+      }
+      hills(708, '#74666c')
+      hills(782, ink)
       break
     }
   }
 }
 
+function drawHinge(ctx: CanvasRenderingContext2D) {
+  const shade = ctx.createLinearGradient(0, 0, 44, 0)
+  shade.addColorStop(0, 'rgba(20,14,9,0.26)')
+  shade.addColorStop(0.23, 'rgba(255,253,243,0.11)')
+  shade.addColorStop(0.48, 'rgba(24,16,12,0.18)')
+  shade.addColorStop(0.72, 'rgba(255,253,243,0.05)')
+  shade.addColorStop(1, 'rgba(255,253,243,0)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0, 0, 44, FRONT_H)
+}
+
+/** 没有真实封面时印制书名页。卷号和作者印在纸上，评分留给详情界面。 */
 export function generateFrontCoverCanvas(book: ShelfBookData): HTMLCanvasElement {
   const [canvas, ctx] = createCanvas(FRONT_W, FRONT_H)
-  const isLight = book.artKind === 'bamboo'
-
-  drawArtwork(ctx, book.artKind || 'eclipse', book, FRONT_W, FRONT_H)
-
-  // Subtle spine hinge shadow & specular lip
-  const hinge = ctx.createLinearGradient(0, 0, 38, 0)
-  hinge.addColorStop(0, 'rgba(0,0,0,0.48)')
-  hinge.addColorStop(0.28, 'rgba(255,255,255,0.12)')
-  hinge.addColorStop(0.55, 'rgba(0,0,0,0.12)')
-  hinge.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = hinge
-  ctx.fillRect(0, 0, 38, FRONT_H)
-
-  // Top & bottom contrast scrim for crisp typography
-  if (!isLight) {
-    const topScrim = ctx.createLinearGradient(0, 0, 0, 170)
-    topScrim.addColorStop(0, 'rgba(0,0,0,0.62)')
-    topScrim.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = topScrim
-    ctx.fillRect(0, 0, FRONT_W, 170)
-
-    const botScrim = ctx.createLinearGradient(0, FRONT_H * 0.52, 0, FRONT_H)
-    botScrim.addColorStop(0, 'rgba(0,0,0,0)')
-    botScrim.addColorStop(0.65, 'rgba(0,0,0,0.72)')
-    botScrim.addColorStop(1, 'rgba(0,0,0,0.9)')
-    ctx.fillStyle = botScrim
-    ctx.fillRect(0, FRONT_H * 0.52, FRONT_W, FRONT_H * 0.48)
-  }
-
-  // Publisher top row
-  ctx.save()
-  ctx.fillStyle = isLight ? 'rgba(24,24,27,0.78)' : 'rgba(255,255,255,0.85)'
-  ctx.font = '700 18px "Inter", "Segoe UI", sans-serif'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(book.publisher.toUpperCase(), 38, 44)
-
-  // Volume pill badge (top-right)
-  const pillText = book.volumeLabel
-  ctx.font = '800 19px "Inter", "Segoe UI", sans-serif'
-  const pillW = Math.max(96, ctx.measureText(pillText).width + 28)
-  ctx.fillStyle = book.accent
-  ctx.beginPath()
-  ctx.roundRect(FRONT_W - pillW - 32, 26, pillW, 36, 18)
-  ctx.fill()
-  ctx.fillStyle = '#09090b'
+  drawPrint(ctx, book)
+  const vertical = ['bamboo', 'torii', 'forest', 'sakura'].includes(book.artKind || '') && [...book.title].length <= 6
   ctx.textAlign = 'center'
-  ctx.fillText(pillText, FRONT_W - pillW / 2 - 32, 45)
-  ctx.restore()
-
-  // Main title block (editorial manga layout)
-  ctx.save()
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-
-  const titleY = FRONT_H - 208
-  if (book.subtitle) {
-    ctx.fillStyle = isLight ? 'rgba(24,24,27,0.72)' : book.secondaryAccent
-    ctx.shadowColor = isLight ? 'transparent' : 'rgba(0,0,0,0.85)'
-    ctx.shadowBlur = isLight ? 0 : 12
-    ctx.font = '700 22px "Yu Gothic", "Noto Sans SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText(book.subtitle, 38, titleY - 68)
-    ctx.shadowBlur = 0
-  }
-
-  // Bold title
-  ctx.fillStyle = isLight ? '#18181b' : '#ffffff'
-  ctx.shadowColor = isLight ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.65)'
-  ctx.shadowBlur = isLight ? 0 : 18
-  const titleLen = book.title.length
-  const fontSize = titleLen <= 4 ? 76 : titleLen <= 7 ? 62 : 48
-  ctx.font = `900 ${fontSize}px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif`
-  ctx.fillText(book.title, 38, titleY, FRONT_W - 76)
-  ctx.shadowBlur = 0
-
-  // Author line
-  ctx.fillStyle = isLight ? 'rgba(24,24,27,0.72)' : 'rgba(255,255,255,0.78)'
-  ctx.font = '500 22px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.fillText(`著 · ${book.author}`, 38, titleY + 42)
-  ctx.restore()
-
-  // Obi belly-wrap band (bottom Japanese collector strip!)
-  const obiY = FRONT_H - 138
-  const obiH = 112
-  ctx.save()
-  ctx.fillStyle = isLight ? '#18181b' : 'rgba(250, 248, 244, 0.96)'
-  ctx.fillRect(0, obiY, FRONT_W, obiH)
-  // Accent stripe along top edge of obi
-  ctx.fillStyle = book.accent
-  ctx.fillRect(0, obiY, FRONT_W, 8)
-  // Small vertical bar + obi tagline
-  ctx.fillStyle = book.accent
-  ctx.fillRect(34, obiY + 26, 6, 56)
-  ctx.fillStyle = isLight ? '#f4f4f5' : '#18181b'
-  ctx.font = '700 21px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
-  ctx.fillText(book.obiTagline, 54, obiY + 46, FRONT_W - 155)
-  ctx.fillStyle = isLight ? 'rgba(244,244,245,0.68)' : 'rgba(24,24,27,0.62)'
-  ctx.font = '600 16px "Inter", "Noto Sans SC", sans-serif'
-  ctx.fillText(`${book.tags.slice(0, 3).join(' · ')}   ${book.year || ''}`, 54, obiY + 78, FRONT_W - 155)
-  // Rating stamp right side of obi
-  if (book.rating) {
+  const ink = book.secondaryAccent
+  if (vertical) {
+    // 竖题签让出画心，浅色纸面遮住穿过字形的枝叶。
+    ctx.fillStyle = book.bgPrimary
+    ctx.fillRect(429, 0, 120, 502)
+    ctx.fillStyle = ink
+    const step = Math.min(87, 368 / [...book.title].length)
+    ctx.font = `bold ${step * 0.89}px ${BOOK_FONT}`
+    ;[...book.title].forEach((char, i) => ctx.fillText(char, 489, 80 + i * step))
     ctx.fillStyle = book.accent
-    ctx.font = '900 32px "Inter", sans-serif'
-    ctx.textAlign = 'right'
-    ctx.fillText(book.rating.toFixed(1), FRONT_W - 30, obiY + 48)
-    ctx.fillStyle = isLight ? 'rgba(244,244,245,0.72)' : 'rgba(24,24,27,0.58)'
-    ctx.font = '700 13px "Inter", sans-serif'
-    ctx.fillText('SCORE', FRONT_W - 30, obiY + 78)
+    ctx.fillRect(465, 430, 48, 48)
+    ctx.fillStyle = PAPER
+    ctx.font = `bold 31px ${BOOK_FONT}`
+    ctx.fillText(book.volumeNumber, 489, 455, 44)
+    ctx.fillStyle = ink
+    ctx.textAlign = 'left'
+    ctx.font = `bold 19px ${BOOK_FONT}`
+    ctx.fillText(book.subtitle || book.publisher, 57, 46, 346)
+  } else {
+    ctx.fillStyle = ink
+    ctx.font = `bold 84px ${BOOK_FONT}`
+    ctx.fillText(book.title, 310, 107, 502)
+    ctx.font = `24px ${BOOK_FONT}`
+    ctx.fillText(book.subtitle || book.publisher, 310, 181, 339)
+    ctx.fillRect(80, 179, 38, 2)
+    ctx.fillRect(501, 179, 38, 2)
   }
-  ctx.restore()
-
-  // Thin metallic hairline border
-  ctx.strokeStyle = isLight ? 'rgba(24,24,27,0.28)' : 'rgba(255,255,255,0.2)'
-  ctx.lineWidth = 3.5
-  ctx.strokeRect(1.75, 1.75, FRONT_W - 3.5, FRONT_H - 3.5)
-
-  drawPaperGrain(ctx, FRONT_W, FRONT_H, hashString(book.id), 0.04)
+  ctx.fillStyle = PAPER
+  ctx.font = `bold 27px ${BOOK_FONT}`
+  ctx.textAlign = 'left'
+  ctx.fillText(book.author, 54, 783, 366)
+  ctx.font = '16px Georgia, serif'
+  ctx.fillText(book.publisher.toUpperCase(), 54, 819, 370)
+  if (!vertical) {
+    ctx.textAlign = 'right'
+    ctx.font = '53px Georgia, serif'
+    ctx.fillText(book.volumeNumber, 553, 799, 110)
+  }
+  drawPaperGrain(ctx, FRONT_W, FRONT_H, hashString(book.id), 0.085)
+  drawHinge(ctx)
   return canvas
 }
 
+/** 书脊的弧面由模型完成，只在装订折边压暗。 */
 export function generateSpineCanvas(book: ShelfBookData): HTMLCanvasElement {
   const [canvas, ctx] = createCanvas(SPINE_W, SPINE_H)
-  const isLight = book.artKind === 'bamboo'
-
-  const grad = ctx.createLinearGradient(0, 0, SPINE_W, 0)
-  grad.addColorStop(0, isLight ? '#d8d0c0' : '#08090e')
-  grad.addColorStop(0.18, isLight ? '#f4eee2' : book.bgSecondary)
-  grad.addColorStop(0.5, isLight ? '#f8f3e8' : book.bgPrimary)
-  grad.addColorStop(0.84, isLight ? '#ede5d5' : book.bgSecondary)
-  grad.addColorStop(1, isLight ? '#cfc6b6' : '#05060a')
-  ctx.fillStyle = grad
+  ctx.fillStyle = book.bgPrimary
   ctx.fillRect(0, 0, SPINE_W, SPINE_H)
-
-  // Top accent bar
-  ctx.fillStyle = book.accent
-  ctx.fillRect(0, 0, SPINE_W, 24)
-
-  // Volume circle badge near top
-  ctx.fillStyle = book.accent
-  ctx.beginPath()
-  ctx.arc(SPINE_W / 2, 82, 30, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = '#09090b'
-  ctx.font = '900 28px "Inter", sans-serif'
+  ctx.fillStyle = book.secondaryAccent
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(book.volumeNumber, SPINE_W / 2, 83)
-
-  // Vertical title (CJK stacked cleanly!)
-  ctx.fillStyle = isLight ? '#18181b' : '#f8fafc'
-  const chars = [...book.title]
-  const maxChars = Math.min(chars.length, 10)
-  const charSize = maxChars <= 5 ? 46 : maxChars <= 7 ? 38 : 30
-  ctx.font = `900 ${charSize}px "Noto Sans SC", "Microsoft YaHei", sans-serif`
-  const startY = 178
-  const stepY = charSize * 1.18
-  for (let i = 0; i < maxChars; i += 1) {
-    ctx.fillText(chars[i], SPINE_W / 2, startY + i * stepY)
-  }
-
-  // Author rotated or short tag above obi
+  ctx.fillRect(23, 42, 82, 3)
+  ctx.font = 'bold 43px Georgia, serif'
+  ctx.fillText(book.volumeNumber, 64, 94, 78)
+  ctx.fillRect(32, 137, 64, 1.5)
+  const chars = [...book.title].slice(0, 11)
+  const step = Math.min(78, 405 / chars.length)
+  ctx.font = `bold ${step * 0.83}px ${BOOK_FONT}`
+  chars.forEach((char, i) => ctx.fillText(char, 64, 219 + i * step))
   ctx.save()
-  ctx.fillStyle = isLight ? 'rgba(24,24,27,0.7)' : book.secondaryAccent
-  ctx.translate(SPINE_W / 2, SPINE_H - 220)
+  ctx.translate(64, 675)
   ctx.rotate(Math.PI / 2)
-  ctx.font = '600 18px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText(book.author, 0, 0, 150)
+  ctx.font = `bold 24px ${BOOK_FONT}`
+  ctx.fillText(book.author, 0, 0, 119)
   ctx.restore()
-
-  // Obi continuation strip at bottom
-  const obiY = SPINE_H - 138
-  ctx.fillStyle = isLight ? '#18181b' : 'rgba(250, 248, 244, 0.96)'
-  ctx.fillRect(0, obiY, SPINE_W, 112)
   ctx.fillStyle = book.accent
-  ctx.fillRect(0, obiY, SPINE_W, 8)
-  ctx.fillStyle = isLight ? '#f4f4f5' : '#18181b'
-  ctx.font = '800 18px "Inter", sans-serif'
-  ctx.fillText('MP', SPINE_W / 2, obiY + 46)
-  ctx.font = '700 13px "Inter", sans-serif'
-  ctx.fillStyle = book.accent
-  ctx.fillText(book.volumeLabel, SPINE_W / 2, obiY + 76)
-
-  drawPaperGrain(ctx, SPINE_W, SPINE_H, hashString(book.id) + 17, 0.035)
+  ctx.fillRect(37, 766, 54, 54)
+  ctx.fillStyle = book.bgPrimary
+  ctx.font = 'bold 23px Georgia, serif'
+  ctx.fillText('MP', 64, 794)
+  const edge = ctx.createLinearGradient(0, 0, SPINE_W, 0)
+  edge.addColorStop(0, '#1b151037')
+  edge.addColorStop(0.22, '#1b151000')
+  edge.addColorStop(0.78, '#1b151000')
+  edge.addColorStop(1, '#1b151041')
+  ctx.fillStyle = edge
+  ctx.fillRect(0, 0, SPINE_W, SPINE_H)
+  drawPaperGrain(ctx, SPINE_W, SPINE_H, hashString(book.id) + 17)
   return canvas
 }
 
+/** 封底与书脊沿用同一纸色。 */
 export function generateBackCoverCanvas(book: ShelfBookData): HTMLCanvasElement {
   const [canvas, ctx] = createCanvas(BACK_W, BACK_H)
-  const isLight = book.artKind === 'bamboo'
-
-  const grad = ctx.createLinearGradient(0, 0, BACK_W, BACK_H)
-  grad.addColorStop(0, isLight ? '#ece5d6' : book.bgPrimary)
-  grad.addColorStop(1, isLight ? '#ddd4c3' : '#090a10')
-  ctx.fillStyle = grad
+  ctx.fillStyle = book.bgPrimary
   ctx.fillRect(0, 0, BACK_W, BACK_H)
-
-  // Subtle decorative emblem
-  ctx.strokeStyle = isLight ? 'rgba(24,24,27,0.14)' : 'rgba(255,255,255,0.12)'
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.arc(BACK_W / 2, BACK_H * 0.32, 110, 0, Math.PI * 2)
-  ctx.stroke()
-
-  ctx.fillStyle = book.accent
-  ctx.font = '900 40px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(book.title.slice(0, 2), BACK_W / 2, BACK_H * 0.32)
-
-  // Synopsis lines
-  ctx.fillStyle = isLight ? '#27272a' : 'rgba(248,250,252,0.78)'
-  ctx.font = '500 22px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'left'
-  const words = [...book.summary]
-  let line = ''
-  let y = BACK_H * 0.54
-  for (const ch of words) {
-    if (ctx.measureText(line + ch).width > BACK_W - 120) {
-      ctx.fillText(line, 60, y)
-      line = ch
-      y += 34
-      if (y > BACK_H * 0.72) break
-    } else {
-      line += ch
-    }
+  ctx.fillStyle = book.secondaryAccent
+  ctx.font = `bold 36px ${BOOK_FONT}`
+  ctx.fillText(book.title, 66, 289, 465)
+  ctx.font = `23px ${BOOK_FONT}`
+  const summary = [...book.summary]
+  for (let i = 0; i < 7 && i * 19 < summary.length; i++) {
+    ctx.fillText(summary.slice(i * 19, (i + 1) * 19).join(''), 66, 355 + i * 38, 465)
   }
-  if (line && y <= BACK_H * 0.72) ctx.fillText(line, 60, y)
-
-  // Barcode box bottom-right
-  const bx = BACK_W - 210
-  const by = BACK_H - 110
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(bx, by, 160, 74)
-  ctx.fillStyle = '#111827'
-  const rand = mulberry32(hashString(book.id) + 99)
-  let xx = bx + 12
-  while (xx < bx + 148) {
-    const bw = rand() > 0.5 ? 2 : 4
-    ctx.fillRect(xx, by + 10, bw, 42)
-    xx += bw + (rand() > 0.45 ? 3 : 5)
-  }
-  ctx.font = '600 11px monospace'
-  ctx.textAlign = 'center'
-  ctx.fillText(`ISBN 978-4-${String(hashString(book.id)).slice(0, 6)}`, bx + 80, by + 64)
-
-  drawPaperGrain(ctx, BACK_W, BACK_H, hashString(book.id) + 41, 0.03)
+  ctx.font = 'bold 18px Georgia, serif'
+  ctx.fillText(book.publisher, 66, 796, 465)
   return canvas
 }
 
-export function generatePaperEdgeCanvas(isTop = false): HTMLCanvasElement {
-  const [canvas, ctx] = createCanvas(isTop ? 256 : 128, isTop ? 128 : 512)
-  ctx.fillStyle = '#ebe4d5'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  const rand = mulberry32(isTop ? 1234 : 5678)
-
-  if (isTop) {
-    for (let y = 0; y < canvas.height; y += 2) {
-      const shade = 206 + Math.floor(rand() * 34)
-      ctx.fillStyle = `rgb(${shade},${shade - 6},${shade - 16})`
-      ctx.fillRect(0, y, canvas.width, 1.5)
-    }
-  } else {
-    for (let x = 0; x < canvas.width; x += 2) {
-      const shade = 208 + Math.floor(rand() * 34)
-      ctx.fillStyle = `rgb(${shade},${shade - 7},${shade - 17})`
-      ctx.fillRect(x, 0, 1.5, canvas.height)
-    }
-  }
-  return canvas
-}
-
-/** 合成真实后端封面到高质感单行本贴图上，并提取主色调 */
-export function drawRealImageOnFrontCover(
-  canvas: HTMLCanvasElement,
-  img: HTMLImageElement,
-  book: ShelfBookData,
-): string | null {
+/** 保留真实封面的原有图文和色彩，仅做居中裁切并压出装订线。 */
+export function drawRealImageOnFrontCover(canvas: HTMLCanvasElement, img: HTMLImageElement) {
   const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-
-  const iw = img.naturalWidth || img.width
-  const ih = img.naturalHeight || img.height
-  if (!iw || !ih) return null
-
-  // Cover-fit crop
-  const scale = Math.max(FRONT_W / iw, FRONT_H / ih)
-  const dw = iw * scale
-  const dh = ih * scale
-  const dx = (FRONT_W - dw) / 2
-  const dy = (FRONT_H - dh) / 2
-
-  ctx.clearRect(0, 0, FRONT_W, FRONT_H)
-  ctx.drawImage(img, dx, dy, dw, dh)
-
-  // Extract dominant saturated accent color from downsampled cover
-  let extractedAccent: string | null = null
-  try {
-    const sample = document.createElement('canvas')
-    sample.width = 24
-    sample.height = 32
-    const sctx = sample.getContext('2d')
-    if (sctx) {
-      sctx.drawImage(img, 0, 0, 24, 32)
-      const data = sctx.getImageData(0, 0, 24, 32).data
-      let bestScore = -1
-      let rBest = 141
-      let gBest = 81
-      let bBest = 249
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i]
-        const g = data[i + 1]
-        const b = data[i + 2]
-        const max = Math.max(r, g, b)
-        const min = Math.min(r, g, b)
-        const sat = max === 0 ? 0 : (max - min) / max
-        const lum = (max + min) / 510
-        const score = sat * (1 - Math.abs(lum - 0.56) * 1.4)
-        if (score > bestScore) {
-          bestScore = score
-          rBest = r
-          gBest = g
-          bBest = b
-        }
-      }
-      extractedAccent = `#${[rBest, gBest, bBest].map(v => v.toString(16).padStart(2, '0')).join('')}`
-    }
-  } catch {
-    extractedAccent = null
-  }
-
-  const accent = extractedAccent || book.accent
-
-  // Spine hinge shading
-  const hinge = ctx.createLinearGradient(0, 0, 34, 0)
-  hinge.addColorStop(0, 'rgba(0,0,0,0.42)')
-  hinge.addColorStop(0.28, 'rgba(255,255,255,0.12)')
-  hinge.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = hinge
-  ctx.fillRect(0, 0, 34, FRONT_H)
-
-  // Minimal translucent bottom gradient so title remains legible without obscuring art
-  const scrim = ctx.createLinearGradient(0, FRONT_H - 180, 0, FRONT_H)
-  scrim.addColorStop(0, 'rgba(0,0,0,0)')
-  scrim.addColorStop(0.55, 'rgba(0,0,0,0.48)')
-  scrim.addColorStop(1, 'rgba(0,0,0,0.82)')
-  ctx.fillStyle = scrim
-  ctx.fillRect(0, FRONT_H - 180, FRONT_W, 180)
-
-  // Accent hairline top & bottom badge
-  ctx.fillStyle = accent
-  ctx.fillRect(0, FRONT_H - 6, FRONT_W, 6)
-
-  ctx.save()
-  const label = book.volumeLabel
-  ctx.font = '800 18px "Inter", "Noto Sans SC", sans-serif'
-  const pillW = Math.max(88, ctx.measureText(label).width + 26)
-  ctx.fillStyle = 'rgba(10,12,18,0.78)'
-  ctx.beginPath()
-  ctx.roundRect(FRONT_W - pillW - 22, 22, pillW, 34, 17)
-  ctx.fill()
-  ctx.strokeStyle = accent
-  ctx.lineWidth = 2
-  ctx.stroke()
-  ctx.fillStyle = '#ffffff'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(label, FRONT_W - pillW / 2 - 22, 40)
-
-  ctx.fillStyle = '#ffffff'
-  ctx.font = '800 32px "Noto Sans SC", "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillText(book.title, 26, FRONT_H - 34, FRONT_W - 52)
-  ctx.restore()
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.2)'
-  ctx.lineWidth = 3
-  ctx.strokeRect(1.5, 1.5, FRONT_W - 3, FRONT_H - 3)
-
-  return extractedAccent
+  if (!ctx || !img.naturalWidth || !img.naturalHeight) return
+  const scale = Math.max(FRONT_W / img.naturalWidth, FRONT_H / img.naturalHeight)
+  const w = img.naturalWidth * scale
+  const h = img.naturalHeight * scale
+  ctx.fillStyle = PAPER
+  ctx.fillRect(0, 0, FRONT_W, FRONT_H)
+  ctx.drawImage(img, (FRONT_W - w) / 2, (FRONT_H - h) / 2, w, h)
+  drawHinge(ctx)
 }

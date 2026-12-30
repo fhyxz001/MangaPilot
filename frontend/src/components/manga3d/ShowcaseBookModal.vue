@@ -43,13 +43,7 @@ watch(
   <Teleport to="body">
     <Transition name="book-modal-fade">
       <div v-if="book" class="book-modal-backdrop" @click.self="emit('close')">
-        <div
-          class="book-modal-card"
-          :style="{ '--modal-accent': book.accent }"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="book.title"
-        >
+        <div class="book-modal-card" role="dialog" aria-modal="true" :aria-label="book.title">
           <button type="button" class="book-modal-close" aria-label="关闭预览" @click="emit('close')">
             <VIcon icon="mdi-close" size="20" />
           </button>
@@ -57,16 +51,12 @@ watch(
           <div class="book-modal-cover">
             <img v-if="book.coverUrl" :src="book.coverUrl" :alt="book.title" class="book-modal-cover__img" />
             <canvas v-else ref="previewCanvasRef" class="book-modal-cover__canvas" />
-            <div class="book-modal-cover__glow" />
           </div>
 
           <div class="book-modal-body">
             <div class="book-modal-eyebrow">
               <span class="book-modal-badge">{{ book.isShowcase ? '典藏展示卷' : '馆藏系列' }}</span>
-              <span
-                class="book-modal-status"
-                :style="{ color: statusMeta.color, borderColor: `${statusMeta.color}55` }"
-              >
+              <span class="book-modal-status">
                 {{ statusMeta.label }}
               </span>
               <span v-if="book.rating" class="book-modal-rating">★ {{ book.rating.toFixed(1) }}</span>
@@ -126,8 +116,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(5, 6, 12, 0.78);
-  backdrop-filter: blur(18px);
+  background: rgba(19, 18, 17, 0.54);
+  backdrop-filter: blur(6px);
   inset: 0;
   padding: 1.25rem;
 }
@@ -140,13 +130,10 @@ watch(
   max-block-size: min(90vh, 660px);
   max-inline-size: 860px;
   inline-size: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--mp-border);
   border-radius: 24px;
-  background: linear-gradient(155deg, rgba(20, 22, 34, 0.96), rgba(9, 10, 18, 0.98));
-  box-shadow:
-    0 40px 100px rgba(0, 0, 0, 0.7),
-    0 0 60px color-mix(in srgb, var(--modal-accent) 22%, transparent);
-  color: #f4f4f6;
+  background: rgb(var(--mp-popover-rgb));
+  color: var(--mp-fg);
   overflow-y: auto;
   padding: 2rem;
 }
@@ -155,20 +142,23 @@ watch(
   position: absolute;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--mp-border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--mp-muted);
   block-size: 36px;
-  color: #f4f4f6;
+  color: var(--mp-fg);
   cursor: pointer;
   inline-size: 36px;
+  z-index: 1;
   inset-block-start: 16px;
   inset-inline-end: 16px;
-  transition: background 0.2s ease, transform 0.2s ease;
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
 }
 
 .book-modal-close:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--mp-muted);
   transform: scale(1.06);
 }
 
@@ -176,8 +166,8 @@ watch(
   position: relative;
   align-self: center;
   aspect-ratio: 600 / 860;
-  border-radius: 12px;
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65);
+  border-radius: 3px 6px 6px 3px;
+  box-shadow: var(--mp-filter-pill-shadow);
   overflow: hidden;
   transform: perspective(900px) rotateY(8deg);
 }
@@ -188,13 +178,6 @@ watch(
   block-size: 100%;
   inline-size: 100%;
   object-fit: cover;
-}
-
-.book-modal-cover__glow {
-  position: absolute;
-  background: linear-gradient(125deg, rgba(255, 255, 255, 0.22) 0%, transparent 45%);
-  inset: 0;
-  pointer-events: none;
 }
 
 .book-modal-body {
@@ -214,9 +197,9 @@ watch(
 
 .book-modal-badge {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--modal-accent) 22%, transparent);
-  border: 1px solid color-mix(in srgb, var(--modal-accent) 55%, transparent);
-  color: var(--modal-accent);
+  background: var(--mp-muted);
+  border: 1px solid var(--mp-border);
+  color: var(--mp-fg);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -224,7 +207,8 @@ watch(
 }
 
 .book-modal-status {
-  border: 1px solid;
+  color: var(--mp-muted-fg);
+  border: 1px solid var(--mp-border);
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -232,13 +216,13 @@ watch(
 }
 
 .book-modal-rating {
-  color: #fbbf24;
+  color: var(--mp-muted-fg);
   font-size: 13px;
   font-weight: 800;
 }
 
 .book-modal-title {
-  color: #f8fafc !important;
+  color: var(--mp-fg);
   font-size: clamp(1.7rem, 3vw, 2.3rem);
   font-weight: 900;
   letter-spacing: -0.02em;
@@ -247,7 +231,7 @@ watch(
 }
 
 .book-modal-subtitle {
-  color: rgba(244, 244, 246, 0.72) !important;
+  color: var(--mp-muted-fg);
   font-size: 0.95rem;
   margin-block-start: 4px;
 }
@@ -257,7 +241,7 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  color: rgba(244, 244, 246, 0.72);
+  color: var(--mp-muted-fg);
   font-size: 0.84rem;
   margin-block: 14px 16px;
 }
@@ -267,7 +251,7 @@ watch(
 }
 
 .book-modal-summary {
-  color: rgba(244, 244, 246, 0.85);
+  color: var(--mp-muted-fg);
   font-size: 0.94rem;
   line-height: 1.7;
   margin: 0 0 16px;
@@ -281,10 +265,10 @@ watch(
 }
 
 .book-modal-tag {
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--mp-border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(244, 244, 246, 0.82);
+  background: var(--mp-muted);
+  color: var(--mp-muted-fg);
   font-size: 12px;
   padding: 4px 11px;
 }
@@ -294,7 +278,7 @@ watch(
 }
 
 .book-modal-chapters__label {
-  color: rgba(244, 244, 246, 0.52);
+  color: var(--mp-muted-fg);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -311,10 +295,10 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--mp-border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.035);
-  color: rgba(244, 244, 246, 0.84);
+  background: var(--mp-muted);
+  color: var(--mp-muted-fg);
   font-size: 12px;
   padding: 8px 10px;
 }
@@ -335,7 +319,10 @@ watch(
   font-size: 0.86rem;
   font-weight: 700;
   padding: 10px 18px;
-  transition: transform 0.2s ease, opacity 0.2s ease, background 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease,
+    background 0.2s ease;
 }
 
 .book-modal-btn:hover {
@@ -343,14 +330,14 @@ watch(
 }
 
 .book-modal-btn--primary {
-  background: var(--modal-accent);
-  color: #09090b;
+  background: var(--mp-fg);
+  color: rgb(var(--mp-popover-rgb));
 }
 
 .book-modal-btn--ghost {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.05);
-  color: #f4f4f6;
+  border-color: var(--mp-border);
+  background: var(--mp-muted);
+  color: var(--mp-fg);
 }
 
 .book-modal-fade-enter-active,
@@ -372,7 +359,7 @@ watch(
 
   .book-modal-cover {
     justify-self: center;
-    max-inline-size: 200px;
+    inline-size: min(200px, 70%);
     transform: none;
   }
 
