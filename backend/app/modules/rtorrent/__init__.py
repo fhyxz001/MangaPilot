@@ -558,7 +558,7 @@ class RtorrentModule(_DownloaderModuleBase[Rtorrent]):
                 name=meta.name,
                 year=str(meta.year) if meta.year is not None else None,
                 season_episode=meta.season_episode,
-                path=Path(self.normalize_return_path(torrent_path, downloader_name)),
+                path=self.normalize_return_path(torrent_path, downloader_name),
                 save_path=self.normalize_return_path(
                     Path(torrent_data.get("save_path") or ""), downloader_name
                 ) if torrent_data.get("save_path") else None,
