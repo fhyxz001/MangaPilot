@@ -2,12 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
-import {
-  MANGA_STATUS_LABELS,
-  formatBytes,
-  mangaApi,
-  type MetadataCandidate,
-} from '@/api/manga'
+import { MANGA_STATUS_LABELS, formatBytes, mangaApi, type MetadataCandidate } from '@/api/manga'
 
 interface TorrentPayload {
   site_name?: string
@@ -92,18 +87,30 @@ function resourceIdentity({ title, enclosure }: MangaResource) {
 
 // 将结果写回所属批次的对象，避免过期响应覆盖新搜索。
 async function checkResources(rows: MangaResource[]) {
-  rows.forEach(row => { row.checking = true })
+  rows.forEach(row => {
+    row.checking = true
+  })
   for (let i = 0; i < rows.length; i += 500) {
     const batch = rows.slice(i, i + 500)
     try {
-      const checks = await api.post<Preflight[]>('manga/updates/check', {
-        resources: batch.map(resourceIdentity),
-      }, { feedback: 'silent' })
-      batch.forEach((row, index) => { row.check = checks[index] })
+      const checks = await api.post<Preflight[]>(
+        'manga/updates/check',
+        {
+          resources: batch.map(resourceIdentity),
+        },
+        { feedback: 'silent' },
+      )
+      batch.forEach((row, index) => {
+        row.check = checks[index]
+      })
     } catch {
-      batch.forEach(row => { row.check = undefined })
+      batch.forEach(row => {
+        row.check = undefined
+      })
     } finally {
-      batch.forEach(row => { row.checking = false })
+      batch.forEach(row => {
+        row.checking = false
+      })
     }
   }
 }
@@ -120,10 +127,18 @@ async function confirmDownload() {
   submitting.value = true
   downloadError.value = ''
   try {
-    await api.post('manga/updates/download', {
-      resource: resourceIdentity(row), keyword: resourceKeyword.value, site: row.site,
-      size: row.size, enclosure: row.enclosure, confirmed: row.check.label,
-    }, { feedback: 'all' })
+    await api.post(
+      'manga/updates/download',
+      {
+        resource: resourceIdentity(row),
+        keyword: resourceKeyword.value,
+        site: row.site,
+        size: row.size,
+        enclosure: row.enclosure,
+        confirmed: row.check.label,
+      },
+      { feedback: 'all' },
+    )
     row.submitted = true
     selectedDownload.value = null
   } catch (err) {
@@ -134,17 +149,20 @@ async function confirmDownload() {
   }
 }
 
-watch(selectedCandidate, () => {
-  resourceToken++
-  resourcesLoading.value = false
-  selectedDownload.value = null
-}, { flush: 'sync' })
+watch(
+  selectedCandidate,
+  () => {
+    resourceToken++
+    resourcesLoading.value = false
+    selectedDownload.value = null
+  },
+  { flush: 'sync' },
+)
 
 let detailToken = 0
 let resourceToken = 0
 
-const statusMeta = (status?: string | null) =>
-  MANGA_STATUS_LABELS[status || 'unknown'] || MANGA_STATUS_LABELS.unknown
+const statusMeta = (status?: string | null) => MANGA_STATUS_LABELS[status || 'unknown'] || MANGA_STATUS_LABELS.unknown
 
 const displayTitle = computed(() => {
   const item = detail.value || selectedCandidate.value
@@ -154,13 +172,7 @@ const displayTitle = computed(() => {
 const aliasKeywords = computed(() => {
   const item = detail.value || selectedCandidate.value
   if (!item) return []
-  const values = [
-    item.title_zh,
-    item.title,
-    item.title_ja,
-    item.title_en,
-    ...(item.aliases || []),
-  ]
+  const values = [item.title_zh, item.title, item.title_ja, item.title_en, ...(item.aliases || [])]
   const seen = new Set<string>()
   const out: string[] = []
   for (const value of values) {
@@ -182,7 +194,7 @@ function detectFormat(title: string, description: string) {
 
 function detectVolumes(title: string, description: string) {
   const text = `${title} ${description}`
-  const range = text.match(/(?:vol\.?\s*|第?\s*)(\d{1,3})\s*[-~～—至]\s*(?:vol\.?\s*)?(\d{1,3})(?:\s*[卷话話])?/i)
+  const range = text.match(/(\d{1,3})\s*[-~～—至]\s*(\d{1,3})/i)
   if (range) return `第 ${range[1]}-${range[2]} 卷`
   const single = text.match(/vol\.?\s*(\d{1,3})/i)
   if (single) return `第 ${single[1]} 卷`
@@ -282,7 +294,10 @@ async function openCandidate(candidate: MetadataCandidate) {
   resourcesSearched.value = false
   resourcesError.value = ''
   resourceHint.value = ''
-  router.replace({ path: '/resource', query: { keyword: (searchQuery.value || '').trim() || undefined, subject: candidate.id } })
+  router.replace({
+    path: '/resource',
+    query: { keyword: (searchQuery.value || '').trim() || undefined, subject: candidate.id },
+  })
   try {
     const res = await mangaApi.getBangumiSubject(candidate.id)
     if (token !== detailToken) return
@@ -342,7 +357,7 @@ function onRouteQueryChange() {
   const subject = String(route.query.subject || '')
   const keyword = String(route.query.keyword || '')
   if (subject && subject !== selectedCandidate.value?.id) {
-    const local = candidates.value.find((c) => c.id === subject)
+    const local = candidates.value.find(c => c.id === subject)
     void openCandidate(local || ({ id: subject, title: '' } as MetadataCandidate))
     return
   }
@@ -373,12 +388,18 @@ watch(
 
 <template>
   <div class="pa-2 pa-md-4 manga-search-page">
-    <VDialog :model-value="!!selectedDownload" max-width="510" :persistent="submitting"
-      @update:model-value="!$event && (selectedDownload = null)">
+    <VDialog
+      :model-value="!!selectedDownload"
+      max-width="510"
+      :persistent="submitting"
+      @update:model-value="!$event && (selectedDownload = null)"
+    >
       <VCard v-if="selectedDownload" title="确认提交至 qBittorrent">
         <VCardText>
           <strong style="overflow-wrap: anywhere">{{ selectedDownload.title }}</strong>
-          <div class="mb-3 text-medium-emphasis">{{ selectedDownload.site }} · {{ formatBytes(selectedDownload.size) }}</div>
+          <div class="mb-3 text-medium-emphasis">
+            {{ selectedDownload.site }} · {{ formatBytes(selectedDownload.size) }}
+          </div>
           <VAlert v-if="downloadError" type="error" class="mb-2">{{ downloadError }}</VAlert>
           <VProgressLinear v-if="selectedDownload.checking" indeterminate />
           <VAlert v-else :type="selectedDownload.check?.warning === false ? 'success' : 'warning'">
@@ -388,9 +409,14 @@ watch(
         <VCardActions>
           <VSpacer />
           <VBtn :disabled="submitting" @click="selectedDownload = null">取消</VBtn>
-          <VBtn color="primary" variant="flat" :loading="submitting"
+          <VBtn
+            color="primary"
+            variant="flat"
+            :loading="submitting"
             :disabled="selectedDownload.checking || !selectedDownload.check || selectedDownload.check.blocked"
-            @click="confirmDownload">确认下载</VBtn>
+            @click="confirmDownload"
+            >确认下载</VBtn
+          >
         </VCardActions>
       </VCard>
     </VDialog>
@@ -404,14 +430,10 @@ watch(
           </VAvatar>
           <div>
             <div class="text-h6 font-weight-bold">漫画资源检索</div>
-            <div class="text-caption text-medium-emphasis">
-              先通过 Bangumi 匹配漫画作品，进入详情后再搜索站点资源
-            </div>
+            <div class="text-caption text-medium-emphasis">先通过 Bangumi 匹配漫画作品，进入详情后再搜索站点资源</div>
           </div>
         </div>
-        <VChip color="primary" variant="tonal" prepend-icon="mdi-database-search" size="small">
-          数据源：Bangumi
-        </VChip>
+        <VChip color="primary" variant="tonal" prepend-icon="mdi-database-search" size="small"> 数据源：Bangumi </VChip>
       </div>
       <div class="d-flex flex-wrap gap-2 align-center">
         <VTextField
@@ -425,7 +447,13 @@ watch(
           class="flex-grow-1 search-input"
           @keyup.enter="submitSearch"
         />
-        <VBtn color="primary" size="large" prepend-icon="mdi-magnify-scan" :loading="searchLoading" @click="submitSearch">
+        <VBtn
+          color="primary"
+          size="large"
+          prepend-icon="mdi-magnify-scan"
+          :loading="searchLoading"
+          @click="submitSearch"
+        >
           搜索漫画
         </VBtn>
       </div>
@@ -438,7 +466,11 @@ watch(
       <VCard class="detail-hero mb-4" elevation="0">
         <div class="d-flex flex-column flex-md-row gap-5">
           <div class="detail-cover">
-            <VImg v-if="detail?.cover_url || selectedCandidate.cover_url" :src="(detail?.cover_url || selectedCandidate.cover_url) || ''" cover>
+            <VImg
+              v-if="detail?.cover_url || selectedCandidate.cover_url"
+              :src="detail?.cover_url || selectedCandidate.cover_url || ''"
+              cover
+            >
               <template #placeholder>
                 <div class="d-flex align-center justify-center fill-height bg-surface-variant">
                   <VIcon icon="mdi-book-open-page-variant-outline" size="48" color="grey" />
@@ -479,17 +511,27 @@ watch(
             </div>
 
             <div class="text-body-2 detail-subtitle mb-2">
-              <span v-if="(detail?.title_zh || selectedCandidate.title_zh) && (detail?.title_zh || selectedCandidate.title_zh) !== displayTitle" class="mr-3">
+              <span
+                v-if="
+                  (detail?.title_zh || selectedCandidate.title_zh) &&
+                  (detail?.title_zh || selectedCandidate.title_zh) !== displayTitle
+                "
+                class="mr-3"
+              >
                 中文：{{ detail?.title_zh || selectedCandidate.title_zh }}
               </span>
               <span v-if="detail?.title" class="mr-3">原名：{{ detail.title }}</span>
-              <span v-if="detail?.title_ja && detail.title_ja !== detail.title" class="mr-3">日文：{{ detail.title_ja }}</span>
-              <span v-if="detail?.title_en && detail.title_en !== detail.title" class="mr-3">英文：{{ detail.title_en }}</span>
+              <span v-if="detail?.title_ja && detail.title_ja !== detail.title" class="mr-3"
+                >日文：{{ detail.title_ja }}</span
+              >
+              <span v-if="detail?.title_en && detail.title_en !== detail.title" class="mr-3"
+                >英文：{{ detail.title_en }}</span
+              >
             </div>
 
             <div class="d-flex flex-wrap gap-2 mb-3">
               <VChip
-                v-for="author in (detail?.authors?.length ? detail.authors : selectedCandidate.authors)"
+                v-for="author in detail?.authors?.length ? detail.authors : selectedCandidate.authors"
                 :key="author"
                 size="small"
                 color="primary"
@@ -516,7 +558,10 @@ watch(
               </VChip>
             </div>
 
-            <div v-if="(detail?.aliases?.length || selectedCandidate.aliases?.length)" class="text-caption text-medium-emphasis mb-2">
+            <div
+              v-if="detail?.aliases?.length || selectedCandidate.aliases?.length"
+              class="text-caption text-medium-emphasis mb-2"
+            >
               别名：{{ (detail?.aliases?.length ? detail.aliases : selectedCandidate.aliases).slice(0, 8).join(' / ') }}
             </div>
 
@@ -524,7 +569,7 @@ watch(
               {{ detail?.summary || selectedCandidate.summary || '暂无简介' }}
             </p>
 
-            <div v-if="(detail?.tags?.length || selectedCandidate.tags?.length)" class="d-flex flex-wrap gap-1 mb-4">
+            <div v-if="detail?.tags?.length || selectedCandidate.tags?.length" class="d-flex flex-wrap gap-1 mb-4">
               <VChip
                 v-for="tag in (detail?.tags?.length ? detail.tags : selectedCandidate.tags).slice(0, 18)"
                 :key="tag"
@@ -536,16 +581,11 @@ watch(
             </div>
 
             <div class="d-flex flex-wrap align-center gap-2">
-              <VBtn
-                color="primary"
-                prepend-icon="mdi-torrent"
-                :loading="resourcesLoading"
-                @click="searchSiteResources"
-              >
+              <VBtn color="primary" prepend-icon="mdi-torrent" :loading="resourcesLoading" @click="searchSiteResources">
                 {{ resourcesLoading ? '正在搜索站点资源...' : resourcesSearched ? '重新搜索站点资源' : '搜索站点资源' }}
               </VBtn>
               <VBtn
-                v-if="(detail?.url || selectedCandidate.url)"
+                v-if="detail?.url || selectedCandidate.url"
                 variant="tonal"
                 color="secondary"
                 prepend-icon="mdi-open-in-new"
@@ -612,12 +652,7 @@ watch(
         </div>
 
         <VList v-else class="resource-list pa-2">
-          <VListItem
-            v-for="res in resources"
-            :key="res.key"
-            class="resource-item rounded mb-2"
-            lines="three"
-          >
+          <VListItem v-for="res in resources" :key="res.key" class="resource-item rounded mb-2" lines="three">
             <template #prepend>
               <VAvatar rounded="lg" color="primary" variant="tonal" size="54" class="mr-3">
                 <VIcon icon="mdi-book-open-page-variant" size="28" />
@@ -636,12 +671,7 @@ watch(
                   <VIcon start icon="mdi-book-multiple-outline" size="12" />{{ res.volumeHint }}
                 </VChip>
                 <VChip v-if="res.format" size="x-small" color="info" variant="tonal">{{ res.format }}</VChip>
-                <VChip
-                  v-for="label in res.labels.slice(0, 4)"
-                  :key="label"
-                  size="x-small"
-                  variant="outlined"
-                >
+                <VChip v-for="label in res.labels.slice(0, 4)" :key="label" size="x-small" variant="outlined">
                   {{ label }}
                 </VChip>
               </div>
@@ -650,15 +680,24 @@ watch(
               <div class="resource-actions">
                 <div class="resource-stats">
                   <span class="stat stat-size">{{ formatBytes(res.size) }}</span>
-                  <span class="stat stat-seed" title="做种数"><VIcon icon="mdi-arrow-up-bold" size="12" />{{ res.seeders }}</span>
-                  <span class="stat stat-peer" title="下载数"><VIcon icon="mdi-arrow-down-bold" size="12" />{{ res.peers }}</span>
-                  <span class="stat stat-grab" title="完成数"><VIcon icon="mdi-check-circle-outline" size="12" />{{ res.grabs }}</span>
+                  <span class="stat stat-seed" title="做种数"
+                    ><VIcon icon="mdi-arrow-up-bold" size="12" />{{ res.seeders }}</span
+                  >
+                  <span class="stat stat-peer" title="下载数"
+                    ><VIcon icon="mdi-arrow-down-bold" size="12" />{{ res.peers }}</span
+                  >
+                  <span class="stat stat-grab" title="完成数"
+                    ><VIcon icon="mdi-check-circle-outline" size="12" />{{ res.grabs }}</span
+                  >
                 </div>
                 <div class="text-caption text-medium-emphasis mt-1">
                   {{ res.pubdate || res.elapsed || '时间未知' }}
                 </div>
-                <div class="text-caption mt-1" style="max-width: 18rem; white-space: normal"
-                  :class="res.check?.warning === false ? 'text-success' : 'text-warning'">
+                <div
+                  class="text-caption mt-1"
+                  style="max-width: 18rem; white-space: normal"
+                  :class="res.check?.warning === false ? 'text-success' : 'text-warning'"
+                >
                   {{ res.checking ? '查重中…' : res.check?.label || '查重失败' }}
                 </div>
                 <div class="d-flex gap-1 mt-2 justify-end">
@@ -671,7 +710,15 @@ watch(
                     :disabled="submitting || res.checking || res.submitted || res.check?.blocked"
                     @click="openDownload(res)"
                   >
-                    {{ res.submitted ? '已提交' : res.check?.blocked ? '已存在' : res.check || res.checking ? '下载' : '重试查重' }}
+                    {{
+                      res.submitted
+                        ? '已提交'
+                        : res.check?.blocked
+                          ? '已存在'
+                          : res.check || res.checking
+                            ? '下载'
+                            : '重试查重'
+                    }}
                   </VBtn>
                   <VBtn
                     v-if="res.pageUrl"
@@ -749,29 +796,27 @@ watch(
                 <div v-else class="d-flex align-center justify-center fill-height bg-surface-variant">
                   <VIcon icon="mdi-book-open-page-variant-outline" size="42" color="grey" />
                 </div>
-                <div class="candidate-rank" v-if="cand.rating">
-                  ★ {{ cand.rating }}
-                </div>
+                <div class="candidate-rank" v-if="cand.rating">★ {{ cand.rating }}</div>
               </div>
               <div class="candidate-body">
                 <div class="d-flex align-start justify-space-between gap-2 mb-1">
                   <div class="candidate-title" :title="cand.title">
                     {{ cand.title_zh || cand.title }}
                   </div>
-                  <VChip
-                    :color="statusMeta(cand.status).color"
-                    size="x-small"
-                    variant="tonal"
-                    class="flex-shrink-0"
-                  >
+                  <VChip :color="statusMeta(cand.status).color" size="x-small" variant="tonal" class="flex-shrink-0">
                     {{ statusMeta(cand.status).label }}
                   </VChip>
                 </div>
-                <div v-if="cand.title_zh && cand.title_zh !== cand.title" class="text-caption text-medium-emphasis text-truncate mb-1">
+                <div
+                  v-if="cand.title_zh && cand.title_zh !== cand.title"
+                  class="text-caption text-medium-emphasis text-truncate mb-1"
+                >
                   {{ cand.title }}
                 </div>
                 <div class="text-caption candidate-meta mb-2">
-                  <span v-if="cand.authors.length"><VIcon icon="mdi-account-edit-outline" size="13" /> {{ cand.authors.join(' / ') }}</span>
+                  <span v-if="cand.authors.length"
+                    ><VIcon icon="mdi-account-edit-outline" size="13" /> {{ cand.authors.join(' / ') }}</span
+                  >
                   <span v-else class="text-medium-emphasis">作者未知</span>
                 </div>
                 <div class="d-flex flex-wrap gap-1 mb-2">
@@ -907,7 +952,10 @@ watch(
   border: 1px solid rgba(var(--v-border-color), 0.16);
   border-radius: 14px;
   cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
   background: rgb(var(--v-theme-surface));
 }
 
@@ -1108,16 +1156,33 @@ watch(
   padding: 12px;
 }
 
-.w-40 { width: 40%; }
-.w-50 { width: 50%; }
-.w-60 { width: 60%; }
-.w-80 { width: 80%; }
-.w-90 { width: 90%; }
-.w-100 { width: 100%; }
+.w-40 {
+  width: 40%;
+}
+.w-50 {
+  width: 50%;
+}
+.w-60 {
+  width: 60%;
+}
+.w-80 {
+  width: 80%;
+}
+.w-90 {
+  width: 90%;
+}
+.w-100 {
+  width: 100%;
+}
 
 @keyframes pulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 600px) {
