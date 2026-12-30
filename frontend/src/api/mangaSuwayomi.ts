@@ -86,55 +86,53 @@ export interface SuwayomiDownloadStatus {
   queue: SuwayomiDownloadItem[]
 }
 
-export interface ApiResp<T> {
-  success: boolean
-  message?: string
-  data: T
+export interface SuwayomiServerInfo {
+  name?: string
+  version?: string
+  revision?: string
+  buildType?: string
 }
 
 export const mangaSuwayomiApi = {
-  getSettings: () => api.get<never, ApiResp<SuwayomiSettings>>('manga/suwayomi/settings'),
-  saveSettings: (payload: SuwayomiSettingsPayload) =>
-    api.put<never, ApiResp<SuwayomiSettings>>('manga/suwayomi/settings', payload),
-  testConnection: (payload?: SuwayomiSettingsPayload) =>
-    api.post<never, ApiResp<Record<string, any>>>('manga/suwayomi/test', payload),
-  listSources: () => api.get<never, ApiResp<SuwayomiSource[]>>('manga/suwayomi/sources'),
+  getSettings: () => api.get<SuwayomiSettings>('manga/suwayomi/settings'),
+  saveSettings: (payload: SuwayomiSettingsPayload) => api.put<SuwayomiSettings>('manga/suwayomi/settings', payload),
+  testConnection: (payload?: SuwayomiSettingsPayload) => api.post<SuwayomiServerInfo>('manga/suwayomi/test', payload),
+  listSources: () => api.get<SuwayomiSource[]>('manga/suwayomi/sources'),
   search: (params: { source_id: string; q?: string; page?: number; mode?: 'search' | 'popular' | 'latest' }) =>
-    api.get<never, ApiResp<{ items: SuwayomiManga[]; has_next_page: boolean; page: number }>>('manga/suwayomi/search', {
+    api.get<{ items: SuwayomiManga[]; has_next_page: boolean; page: number }>('manga/suwayomi/search', {
       params,
     }),
   listLibrary: (category_id?: number | null) =>
-    api.get<never, ApiResp<{ categories: SuwayomiCategory[]; items: SuwayomiManga[] }>>('manga/suwayomi/library', {
+    api.get<{ categories: SuwayomiCategory[]; items: SuwayomiManga[] }>('manga/suwayomi/library', {
       params: category_id != null ? { category_id } : undefined,
     }),
   updateLibrary: (category_id?: number | null) =>
-    api.post<never, ApiResp<{ is_running: boolean }>>('manga/suwayomi/library/update', {
+    api.post<{ is_running: boolean }>('manga/suwayomi/library/update', {
       category_id: category_id ?? null,
     }),
   getManga: (mangaId: number, refresh = false) =>
-    api.get<never, ApiResp<{ manga: SuwayomiManga; chapters: SuwayomiChapter[] }>>(`manga/suwayomi/manga/${mangaId}`, {
+    api.get<{ manga: SuwayomiManga; chapters: SuwayomiChapter[] }>(`manga/suwayomi/manga/${mangaId}`, {
       params: { refresh },
     }),
   toggleLibrary: (mangaId: number, in_library: boolean) =>
-    api.post<never, ApiResp<{ id: number; title: string; in_library: boolean }>>(
-      `manga/suwayomi/manga/${mangaId}/library`,
-      { in_library },
-    ),
+    api.post<{ id: number; title: string; in_library: boolean }>(`manga/suwayomi/manga/${mangaId}/library`, {
+      in_library,
+    }),
   getChapterPages: (chapterId: number) =>
-    api.get<never, ApiResp<{ chapter_id: number; page_count: number; pages: { index: number; url: string }[] }>>(
+    api.get<{ chapter_id: number; page_count: number; pages: { index: number; url: string }[] }>(
       `manga/suwayomi/chapters/${chapterId}/pages`,
     ),
   updateProgress: (
     chapterId: number,
     payload: { is_read?: boolean; last_page_read?: number; is_bookmarked?: boolean },
   ) =>
-    api.post<never, ApiResp<{ id: number; is_read: boolean; last_page_read: number; is_bookmarked: boolean }>>(
+    api.post<{ id: number; is_read: boolean; last_page_read: number; is_bookmarked: boolean }>(
       `manga/suwayomi/chapters/${chapterId}/progress`,
       payload,
     ),
-  getDownloads: () => api.get<never, ApiResp<SuwayomiDownloadStatus>>('manga/suwayomi/downloads'),
+  getDownloads: () => api.get<SuwayomiDownloadStatus>('manga/suwayomi/downloads'),
   enqueueDownloads: (chapter_ids: number[]) =>
-    api.post<never, ApiResp<{ state: string; enqueued: number }>>('manga/suwayomi/downloads/enqueue', { chapter_ids }),
+    api.post<{ state: string; enqueued: number }>('manga/suwayomi/downloads/enqueue', { chapter_ids }),
   controlDownloads: (action: 'start' | 'stop' | 'clear') =>
-    api.post<never, ApiResp<SuwayomiDownloadStatus>>('manga/suwayomi/downloads/control', { action }),
+    api.post<SuwayomiDownloadStatus>('manga/suwayomi/downloads/control', { action }),
 }

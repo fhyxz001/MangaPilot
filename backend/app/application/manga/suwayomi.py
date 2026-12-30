@@ -12,6 +12,7 @@ Suwayomi-Server GraphQL API 客户端与配置管理。
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Any, Literal, Optional
 from urllib.parse import quote, urljoin, urlparse
 
@@ -26,6 +27,8 @@ SUWAYOMI_SETTINGS_KEY = SystemConfigKey.SuwayomiSettings
 _IMAGE_PROXY_PATH = "/api/v1/manga/suwayomi/image"
 _USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
 _MAX_REDIRECTS = 3
+# 本机与 Docker 宿主机别名按直连处理，避免代理访问调用方的网络命名空间。
+_LOCAL_HOSTNAMES = frozenset({"localhost", "host.docker.internal"})
 
 
 class SuwayomiError(RuntimeError):
@@ -118,6 +121,25 @@ def _resolve_proxy() -> Optional[str]:
         return proxy or None
     except Exception:
         return None
+
+
+def _is_local_target(url: str) -> bool:
+    """
+    判断 Suwayomi 地址是否应绕过代理。
+
+    :param url: 已规范化的 Suwayomi 服务地址
+    :return: loopback、私网、链路本地或 Docker 宿主机地址返回 True
+    """
+    hostname = (urlparse(url).hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        return False
+    if hostname in _LOCAL_HOSTNAMES or hostname.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private or address.is_link_local or address.is_unspecified
 
 
 def _proxy_image_url(path: Any) -> Optional[str]:
@@ -483,9 +505,12 @@ class SuwayomiClient:
         }
         if auth is not None:
             kwargs["auth"] = auth
-        proxy = _resolve_proxy()
-        if proxy:
-            kwargs["proxy"] = proxy
+        if _is_local_target(self.base_url):
+            kwargs["trust_env"] = False
+        else:
+            proxy = _resolve_proxy()
+            if proxy:
+                kwargs["proxy"] = proxy
         self._http = httpx.Client(**kwargs)
 
     def __enter__(self) -> "SuwayomiClient":

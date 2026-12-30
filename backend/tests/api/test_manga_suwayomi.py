@@ -22,6 +22,47 @@ def _make_settings(**overrides):
     return suwayomi.SuwayomiSettings.model_validate(data)
 
 
+def _capture_client_kwargs(base_url: str) -> dict:
+    real_client = httpx.Client
+    captured = {}
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        return real_client(transport=httpx.MockTransport(lambda request: httpx.Response(200)), **kwargs)
+
+    with (
+        patch.object(suwayomi, "get_runtime_setting", return_value="http://proxy.local:7890"),
+        patch.object(suwayomi.httpx, "Client", side_effect=factory),
+    ):
+        with suwayomi.SuwayomiClient(_make_settings(base_url=base_url, auth_mode="none", token="")):
+            pass
+    return captured
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://127.0.0.1:4567",
+        "http://localhost:4567",
+        "http://[::1]:4567",
+        "http://192.168.1.10:4567",
+        "http://host.docker.internal:4567",
+    ],
+)
+def test_local_targets_bypass_proxy_and_environment(base_url):
+    kwargs = _capture_client_kwargs(base_url)
+
+    assert "proxy" not in kwargs
+    assert kwargs["trust_env"] is False
+
+
+def test_remote_target_keeps_system_proxy():
+    kwargs = _capture_client_kwargs("https://suwayomi.example.com")
+
+    assert kwargs["proxy"] == "http://proxy.local:7890"
+    assert kwargs.get("trust_env", True) is True
+
+
 def test_normalize_and_secret_preservation(monkeypatch):
     assert suwayomi.normalize_suwayomi_url("127.0.0.1:4567/") == "http://127.0.0.1:4567"
     assert suwayomi.normalize_suwayomi_url("https://bgm.example.com/suwayomi/") == "https://bgm.example.com/suwayomi"

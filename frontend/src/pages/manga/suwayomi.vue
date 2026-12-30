@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { getApiErrorMessage } from '@/api'
 import {
   mangaSuwayomiApi,
   type SuwayomiCategory,
@@ -66,25 +67,23 @@ function showNotice(message: string, type: 'success' | 'error' | 'info' = 'info'
   noticeType.value = type
 }
 
-function errorMessage(err: any, fallback: string): string {
-  return err?.response?.data?.detail || err?.response?.data?.message || err?.message || fallback
+function errorMessage(err: unknown, fallback: string): string {
+  return getApiErrorMessage(err) || (err instanceof Error ? err.message : fallback)
 }
 
 async function loadSettings() {
   try {
-    const res = await mangaSuwayomiApi.getSettings()
-    if (res.success && res.data) {
-      settingsInfo.value = res.data
-      form.value.enabled = res.data.enabled
-      form.value.base_url = res.data.base_url || 'http://127.0.0.1:4567'
-      form.value.auth_mode = res.data.auth_mode || 'none'
-      form.value.username = res.data.username || ''
-      form.value.password = ''
-      form.value.token = ''
-      form.value.timeout = res.data.timeout || 15
-      if (!res.data.enabled) {
-        tab.value = 'settings'
-      }
+    const settings = await mangaSuwayomiApi.getSettings()
+    settingsInfo.value = settings
+    form.value.enabled = settings.enabled
+    form.value.base_url = settings.base_url || 'http://127.0.0.1:4567'
+    form.value.auth_mode = settings.auth_mode || 'none'
+    form.value.username = settings.username || ''
+    form.value.password = ''
+    form.value.token = ''
+    form.value.timeout = settings.timeout || 15
+    if (!settings.enabled) {
+      tab.value = 'settings'
     }
   } catch (err) {
     showNotice(errorMessage(err, '读取 Suwayomi 配置失败'), 'error')
@@ -94,15 +93,13 @@ async function loadSettings() {
 async function saveSettings() {
   savingSettings.value = true
   try {
-    const res = await mangaSuwayomiApi.saveSettings(form.value)
-    if (res.success && res.data) {
-      settingsInfo.value = res.data
-      form.value.password = ''
-      form.value.token = ''
-      showNotice(res.message || '配置已保存', 'success')
-      if (res.data.enabled) {
-        await Promise.allSettled([loadSources(), loadLibrary(), loadDownloads()])
-      }
+    const saved = await mangaSuwayomiApi.saveSettings(form.value)
+    settingsInfo.value = saved
+    form.value.password = ''
+    form.value.token = ''
+    showNotice('配置已保存', 'success')
+    if (saved.enabled) {
+      await Promise.allSettled([loadSources(), loadLibrary(), loadDownloads()])
     }
   } catch (err) {
     showNotice(errorMessage(err, '保存配置失败'), 'error')
@@ -114,11 +111,9 @@ async function saveSettings() {
 async function testConnection() {
   testing.value = true
   try {
-    const res = await mangaSuwayomiApi.testConnection(form.value)
-    if (res.success) {
-      const ver = res.data?.version || ''
-      showNotice(`连接成功${ver ? `（${res.data?.name || 'Suwayomi'} ${ver}）` : ''}`, 'success')
-    }
+    const info = await mangaSuwayomiApi.testConnection(form.value)
+    const ver = info.version || ''
+    showNotice(`连接成功${ver ? `（${info.name || 'Suwayomi'} ${ver}）` : ''}`, 'success')
   } catch (err) {
     showNotice(errorMessage(err, '连接 Suwayomi 失败'), 'error')
   } finally {
@@ -128,12 +123,10 @@ async function testConnection() {
 
 async function loadSources() {
   try {
-    const res = await mangaSuwayomiApi.listSources()
-    if (res.success) {
-      sources.value = res.data || []
-      if (!selectedSourceId.value && sources.value.length > 0) {
-        selectedSourceId.value = sources.value[0].id
-      }
+    const data = await mangaSuwayomiApi.listSources()
+    sources.value = data || []
+    if (!selectedSourceId.value && sources.value.length > 0) {
+      selectedSourceId.value = sources.value[0].id
     }
   } catch (err) {
     showNotice(errorMessage(err, '获取扩展源失败'), 'error')
@@ -148,16 +141,14 @@ async function runSearch(page = 1) {
   searching.value = true
   searchPage.value = page
   try {
-    const res = await mangaSuwayomiApi.search({
+    const data = await mangaSuwayomiApi.search({
       source_id: selectedSourceId.value,
       q: searchQuery.value,
       page,
       mode: searchMode.value,
     })
-    if (res.success && res.data) {
-      searchResults.value = res.data.items || []
-      searchHasNext.value = Boolean(res.data.has_next_page)
-    }
+    searchResults.value = data.items || []
+    searchHasNext.value = Boolean(data.has_next_page)
   } catch (err) {
     showNotice(errorMessage(err, '在线检索失败'), 'error')
   } finally {
@@ -168,11 +159,9 @@ async function runSearch(page = 1) {
 async function loadLibrary() {
   loadingLibrary.value = true
   try {
-    const res = await mangaSuwayomiApi.listLibrary(selectedCategory.value)
-    if (res.success && res.data) {
-      categories.value = res.data.categories || []
-      libraryItems.value = res.data.items || []
-    }
+    const data = await mangaSuwayomiApi.listLibrary(selectedCategory.value)
+    categories.value = data.categories || []
+    libraryItems.value = data.items || []
   } catch (err) {
     showNotice(errorMessage(err, '加载 Suwayomi 书架失败'), 'error')
   } finally {
@@ -182,10 +171,8 @@ async function loadLibrary() {
 
 async function triggerLibraryUpdate() {
   try {
-    const res = await mangaSuwayomiApi.updateLibrary(selectedCategory.value)
-    if (res.success) {
-      showNotice(res.message || '已触发书架更新', 'success')
-    }
+    await mangaSuwayomiApi.updateLibrary(selectedCategory.value)
+    showNotice('已触发书架更新', 'success')
   } catch (err) {
     showNotice(errorMessage(err, '触发书架更新失败'), 'error')
   }
@@ -194,10 +181,8 @@ async function triggerLibraryUpdate() {
 async function loadDownloads() {
   loadingDownloads.value = true
   try {
-    const res = await mangaSuwayomiApi.getDownloads()
-    if (res.success && res.data) {
-      downloadStatus.value = res.data
-    }
+    const data = await mangaSuwayomiApi.getDownloads()
+    downloadStatus.value = data
   } catch (err) {
     showNotice(errorMessage(err, '获取下载队列失败'), 'error')
   } finally {
@@ -207,11 +192,9 @@ async function loadDownloads() {
 
 async function controlDownloader(action: 'start' | 'stop' | 'clear') {
   try {
-    const res = await mangaSuwayomiApi.controlDownloads(action)
-    if (res.success && res.data) {
-      downloadStatus.value = res.data
-      showNotice('下载器指令已执行', 'success')
-    }
+    const data = await mangaSuwayomiApi.controlDownloads(action)
+    downloadStatus.value = data
+    showNotice('下载器指令已执行', 'success')
   } catch (err) {
     showNotice(errorMessage(err, '控制下载器失败'), 'error')
   }
@@ -223,11 +206,9 @@ async function openDetail(manga: SuwayomiManga, refresh = false) {
   detailManga.value = manga
   detailChapters.value = []
   try {
-    const res = await mangaSuwayomiApi.getManga(manga.id, refresh)
-    if (res.success && res.data) {
-      detailManga.value = res.data.manga
-      detailChapters.value = res.data.chapters || []
-    }
+    const data = await mangaSuwayomiApi.getManga(manga.id, refresh)
+    detailManga.value = data.manga
+    detailChapters.value = data.chapters || []
   } catch (err) {
     showNotice(errorMessage(err, '获取漫画详情失败'), 'error')
   } finally {
@@ -238,15 +219,13 @@ async function openDetail(manga: SuwayomiManga, refresh = false) {
 async function toggleFollow(manga: SuwayomiManga) {
   try {
     const next = !manga.in_library
-    const res = await mangaSuwayomiApi.toggleLibrary(manga.id, next)
-    if (res.success) {
-      manga.in_library = next
-      if (detailManga.value?.id === manga.id) {
-        detailManga.value.in_library = next
-      }
-      showNotice(res.message || (next ? '已加入追更书架' : '已移出追更书架'), 'success')
-      await loadLibrary()
+    const data = await mangaSuwayomiApi.toggleLibrary(manga.id, next)
+    manga.in_library = data.in_library
+    if (detailManga.value?.id === manga.id) {
+      detailManga.value.in_library = data.in_library
     }
+    showNotice(next ? '已加入追更书架' : '已移出追更书架', 'success')
+    await loadLibrary()
   } catch (err) {
     showNotice(errorMessage(err, '更新追更状态失败'), 'error')
   }
@@ -254,11 +233,9 @@ async function toggleFollow(manga: SuwayomiManga) {
 
 async function enqueueChapter(chapterId: number) {
   try {
-    const res = await mangaSuwayomiApi.enqueueDownloads([chapterId])
-    if (res.success) {
-      showNotice(res.message || '已加入下载队列', 'success')
-      await loadDownloads()
-    }
+    await mangaSuwayomiApi.enqueueDownloads([chapterId])
+    showNotice('已加入下载队列', 'success')
+    await loadDownloads()
   } catch (err) {
     showNotice(errorMessage(err, '加入下载队列失败'), 'error')
   }
@@ -267,11 +244,9 @@ async function enqueueChapter(chapterId: number) {
 async function toggleChapterRead(chapter: SuwayomiChapter) {
   try {
     const next = !chapter.is_read
-    const res = await mangaSuwayomiApi.updateProgress(chapter.id, { is_read: next })
-    if (res.success) {
-      chapter.is_read = next
-      showNotice(next ? '已标记为已读' : '已标记为未读', 'success')
-    }
+    const data = await mangaSuwayomiApi.updateProgress(chapter.id, { is_read: next })
+    chapter.is_read = data.is_read
+    showNotice(next ? '已标记为已读' : '已标记为未读', 'success')
   } catch (err) {
     showNotice(errorMessage(err, '同步已读状态失败'), 'error')
   }
@@ -283,10 +258,8 @@ async function openReader(chapter: SuwayomiChapter) {
   readerChapter.value = chapter
   readerPages.value = []
   try {
-    const res = await mangaSuwayomiApi.getChapterPages(chapter.id)
-    if (res.success && res.data) {
-      readerPages.value = res.data.pages || []
-    }
+    const data = await mangaSuwayomiApi.getChapterPages(chapter.id)
+    readerPages.value = data.pages || []
   } catch (err) {
     showNotice(errorMessage(err, '加载在线章节页面失败'), 'error')
   } finally {
@@ -331,14 +304,7 @@ onMounted(async () => {
       </VChip>
     </div>
 
-    <VAlert
-      v-if="notice"
-      :type="noticeType"
-      variant="tonal"
-      closable
-      class="mb-4"
-      @click:close="notice = ''"
-    >
+    <VAlert v-if="notice" :type="noticeType" variant="tonal" closable class="mb-4" @click:close="notice = ''">
       {{ notice }}
     </VAlert>
 
@@ -367,9 +333,7 @@ onMounted(async () => {
           <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loadingLibrary" @click="loadLibrary">
             刷新书架
           </VBtn>
-          <VBtn color="primary" prepend-icon="mdi-cloud-sync-outline" @click="triggerLibraryUpdate">
-            检查更新
-          </VBtn>
+          <VBtn color="primary" prepend-icon="mdi-cloud-sync-outline" @click="triggerLibraryUpdate"> 检查更新 </VBtn>
         </div>
 
         <VRow v-if="libraryItems.length">
@@ -431,12 +395,8 @@ onMounted(async () => {
             hide-details
             @keyup.enter="runSearch(1)"
           />
-          <VBtn color="primary" :loading="searching" prepend-icon="mdi-magnify" @click="runSearch(1)">
-            检索
-          </VBtn>
-          <VBtn variant="text" prepend-icon="mdi-refresh" @click="loadSources">
-            刷新源
-          </VBtn>
+          <VBtn color="primary" :loading="searching" prepend-icon="mdi-magnify" @click="runSearch(1)"> 检索 </VBtn>
+          <VBtn variant="text" prepend-icon="mdi-refresh" @click="loadSources"> 刷新源 </VBtn>
         </div>
 
         <VRow v-if="searchResults.length">
@@ -445,13 +405,7 @@ onMounted(async () => {
               <VImg :src="item.thumbnail_url || undefined" height="220" cover class="bg-grey-lighten-3" />
               <VCardText class="pa-2">
                 <div class="text-subtitle-2 text-truncate">{{ item.title }}</div>
-                <VChip
-                  v-if="item.in_library"
-                  size="x-small"
-                  color="success"
-                  variant="tonal"
-                  class="mt-1"
-                >
+                <VChip v-if="item.in_library" size="x-small" color="success" variant="tonal" class="mt-1">
                   已追更
                 </VChip>
               </VCardText>
@@ -511,12 +465,7 @@ onMounted(async () => {
         <VCard max-width="640">
           <VCardText>
             <VSwitch v-model="form.enabled" label="启用 Suwayomi-Server 对接" color="primary" class="mb-3" />
-            <VTextField
-              v-model="form.base_url"
-              label="服务地址"
-              placeholder="http://127.0.0.1:4567"
-              class="mb-3"
-            />
+            <VTextField v-model="form.base_url" label="服务地址" placeholder="http://127.0.0.1:4567" class="mb-3" />
             <VSelect
               v-model="form.auth_mode"
               :items="[
@@ -612,9 +561,7 @@ onMounted(async () => {
         <VToolbar color="grey-darken-4" density="compact">
           <VBtn icon="mdi-close" @click="readerDialog = false" />
           <VToolbarTitle>{{ readerChapter?.name || '在线阅读' }}</VToolbarTitle>
-          <VBtn variant="tonal" color="success" class="mr-2" @click="markReaderFinished">
-            标记已读并同步
-          </VBtn>
+          <VBtn variant="tonal" color="success" class="mr-2" @click="markReaderFinished"> 标记已读并同步 </VBtn>
         </VToolbar>
         <VCardText class="overflow-y-auto pa-0">
           <div v-if="readerLoading" class="py-16 text-center">
