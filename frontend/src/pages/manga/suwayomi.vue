@@ -1,598 +1,738 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import {
-  mangaSuwayomiApi,
+  mangaSuwayomiApi as api,
   type SuwayomiCategory,
-  type SuwayomiChapter,
   type SuwayomiDownloadStatus,
   type SuwayomiManga,
   type SuwayomiSettings,
   type SuwayomiSettingsPayload,
   type SuwayomiSource,
 } from '@/api/mangaSuwayomi'
+import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
+import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
+import SuwayomiQueue from '@/components/manga/SuwayomiQueue.vue'
 
-const tab = ref<'search' | 'library' | 'downloads' | 'settings'>('library')
-const notice = ref('')
-const noticeType = ref<'success' | 'error' | 'info'>('info')
+const sections = [
+  { id: 'library', title: '书架追更', icon: 'mdi-bookshelf' },
+  { id: 'search', title: '在线检索', icon: 'mdi-magnify' },
+  { id: 'downloads', title: '下载队列', icon: 'mdi-download-outline' },
+  { id: 'settings', title: '连接设置', icon: 'mdi-cog-outline' },
+] as const
+type Section = (typeof sections)[number]['id']
+const tab = ref<Section>('library')
+const settings = ref<SuwayomiSettings>()
+const enabled = computed(() => !!settings.value?.enabled)
+const initializing = ref(true)
+const initError = ref('')
+const revision = ref(0)
+const notice = ref<{ text: string; type: 'success' | 'info' | 'error'; section: Section }>()
+function report(section: Section, text: string, type: 'success' | 'info' | 'error' = 'success') {
+  notice.value = { section, text, type }
+}
+function message(err: unknown, fallback: string) {
+  return getApiErrorMessage(err) || (err instanceof Error ? err.message : fallback)
+}
 
-// 配置
-const settingsInfo = ref<SuwayomiSettings | null>(null)
 const form = ref<SuwayomiSettingsPayload>({
   enabled: false,
-  base_url: 'http://127.0.0.1:4567',
+  base_url: '',
   auth_mode: 'none',
   username: '',
   password: '',
   token: '',
   timeout: 15,
 })
-const savingSettings = ref(false)
+const saving = ref(false)
 const testing = ref(false)
+const busy = computed(() => saving.value || testing.value)
+const invalidTimeout = computed(
+  () => !Number.isFinite(form.value.timeout) || form.value.timeout < 2 || form.value.timeout > 120,
+)
+const invalidAddress = computed(() => !form.value.base_url?.trim())
 
-// 源与检索
-const sources = ref<SuwayomiSource[]>([])
-const selectedSourceId = ref('')
-const searchQuery = ref('')
-const searchMode = ref<'search' | 'popular' | 'latest'>('search')
-const searchPage = ref(1)
-const searchHasNext = ref(false)
-const searchResults = ref<SuwayomiManga[]>([])
-const searching = ref(false)
-
-// 书架追更
+const library = ref<SuwayomiManga[]>([])
 const categories = ref<SuwayomiCategory[]>([])
-const selectedCategory = ref<number | null>(null)
-const libraryItems = ref<SuwayomiManga[]>([])
+const category = ref<number | null>(null)
+const filter = ref('')
+const unreadOnly = ref(false)
 const loadingLibrary = ref(false)
-const updatingLibrary = ref(false)
-
-// 下载队列
-const downloadStatus = ref<SuwayomiDownloadStatus>({ state: 'STOPPED', queue: [] })
-const loadingDownloads = ref(false)
-
-// 详情弹窗
-const detailDialog = ref(false)
-const detailLoading = ref(false)
-const detailManga = ref<SuwayomiManga | null>(null)
-const detailChapters = ref<SuwayomiChapter[]>([])
-
-// 在线阅读弹窗
-const readerDialog = ref(false)
-const readerLoading = ref(false)
-const readerChapter = ref<SuwayomiChapter | null>(null)
-const readerPages = ref<{ index: number; url: string }[]>([])
-
-function showNotice(message: string, type: 'success' | 'error' | 'info' = 'info') {
-  notice.value = message
-  noticeType.value = type
+const updating = ref(false)
+const libraryError = ref('')
+const unread = computed(() => library.value.filter(book => book.unread_count > 0).length)
+const visibleBooks = computed(() => {
+  const term = filter.value?.trim().toLowerCase()
+  return library.value.filter(
+    book =>
+      (!unreadOnly.value || book.unread_count > 0) &&
+      (!term ||
+        [book.title, book.author, book.artist, book.source_name].some(field => field?.toLowerCase().includes(term))),
+  )
+})
+function clearFilter() {
+  filter.value = ''
+  unreadOnly.value = false
 }
 
-function errorMessage(err: unknown, fallback: string): string {
-  return getApiErrorMessage(err) || (err instanceof Error ? err.message : fallback)
+const sources = ref<SuwayomiSource[]>([])
+const sourceId = ref('')
+const source = computed(() => sources.value.find(row => row.id === sourceId.value))
+const sourceError = ref('')
+const loadingSources = ref(false)
+const mode = ref<'search' | 'popular' | 'latest'>('search')
+const modes = computed(() => [
+  { title: '关键词', value: 'search' },
+  { title: '热门', value: 'popular' },
+  ...(source.value?.supports_latest ? [{ title: '最新', value: 'latest' }] : []),
+])
+const query = ref('')
+const searchPage = ref(0)
+const hasNext = ref(false)
+const results = ref<SuwayomiManga[]>([])
+const searching = ref(false)
+const searchError = ref('')
+const retryPage = ref(1)
+const searchPanel = ref<HTMLElement>()
+const canSearch = computed(() => !!source.value && (mode.value !== 'search' || !!query.value?.trim()))
+const queue = ref<InstanceType<typeof SuwayomiQueue>>()
+const detail = ref<InstanceType<typeof SuwayomiDetail>>()
+const queuedIds = ref<number[]>([])
+function updateQueue(status: SuwayomiDownloadStatus) {
+  queuedIds.value = status.queue.map(row => row.chapter_id)
+}
+function onQueued(id: number) {
+  if (!queuedIds.value.includes(id)) queuedIds.value.push(id)
+  void queue.value?.refresh()
+}
+function onFollow(id: number, followed: boolean) {
+  for (const book of results.value) if (book.id === id) book.in_library = followed
+  if (!followed) library.value = library.value.filter(book => book.id !== id)
+  void loadLibrary()
+}
+function onProgress(id: number, delta: number) {
+  for (const book of [...library.value, ...results.value])
+    if (book.id === id) book.unread_count = Math.max(0, book.unread_count + delta)
 }
 
-async function loadSettings() {
-  try {
-    const settings = await mangaSuwayomiApi.getSettings()
-    settingsInfo.value = settings
-    form.value.enabled = settings.enabled
-    form.value.base_url = settings.base_url || 'http://127.0.0.1:4567'
-    form.value.auth_mode = settings.auth_mode || 'none'
-    form.value.username = settings.username || ''
-    form.value.password = ''
-    form.value.token = ''
-    form.value.timeout = settings.timeout || 15
-    if (!settings.enabled) {
-      tab.value = 'settings'
-    }
-  } catch (err) {
-    showNotice(errorMessage(err, '读取 Suwayomi 配置失败'), 'error')
-  }
+// 分类、关键词或服务器切换后，迟到的旧请求不能覆盖新范围。
+let librarySeq = 0
+let searchSeq = 0
+function resetSearch() {
+  searchSeq++
+  results.value = []
+  searchPage.value = 0
+  hasNext.value = false
+  searching.value = false
+  searchError.value = ''
 }
-
-async function saveSettings() {
-  savingSettings.value = true
-  try {
-    const saved = await mangaSuwayomiApi.saveSettings(form.value)
-    settingsInfo.value = saved
-    form.value.password = ''
-    form.value.token = ''
-    showNotice('配置已保存', 'success')
-    if (saved.enabled) {
-      await Promise.allSettled([loadSources(), loadLibrary(), loadDownloads()])
-    }
-  } catch (err) {
-    showNotice(errorMessage(err, '保存配置失败'), 'error')
-  } finally {
-    savingSettings.value = false
-  }
-}
-
-async function testConnection() {
-  testing.value = true
-  try {
-    const info = await mangaSuwayomiApi.testConnection(form.value)
-    const ver = info.version || ''
-    showNotice(`连接成功${ver ? `（${info.name || 'Suwayomi'} ${ver}）` : ''}`, 'success')
-  } catch (err) {
-    showNotice(errorMessage(err, '连接 Suwayomi 失败'), 'error')
-  } finally {
-    testing.value = false
-  }
-}
-
-async function loadSources() {
-  try {
-    const data = await mangaSuwayomiApi.listSources()
-    sources.value = data || []
-    if (!selectedSourceId.value && sources.value.length > 0) {
-      selectedSourceId.value = sources.value[0].id
-    }
-  } catch (err) {
-    showNotice(errorMessage(err, '获取扩展源失败'), 'error')
-  }
-}
-
-async function runSearch(page = 1) {
-  if (!selectedSourceId.value) {
-    showNotice('请先选择一个扩展源', 'info')
-    return
-  }
-  searching.value = true
-  searchPage.value = page
-  try {
-    const data = await mangaSuwayomiApi.search({
-      source_id: selectedSourceId.value,
-      q: searchQuery.value,
-      page,
-      mode: searchMode.value,
-    })
-    searchResults.value = data.items || []
-    searchHasNext.value = Boolean(data.has_next_page)
-  } catch (err) {
-    showNotice(errorMessage(err, '在线检索失败'), 'error')
-  } finally {
-    searching.value = false
-  }
-}
-
+watch([sourceId, mode, query], resetSearch, { flush: 'sync' })
+watch(
+  source,
+  current => {
+    if (mode.value === 'latest' && !current?.supports_latest) mode.value = 'search'
+  },
+  { flush: 'sync' },
+)
+watch(category, () => {
+  clearFilter()
+  library.value = []
+  if (notice.value?.section === 'library') notice.value = undefined
+  if (enabled.value) void loadLibrary()
+})
 async function loadLibrary() {
+  if (!enabled.value) return
+  const seq = ++librarySeq
   loadingLibrary.value = true
+  libraryError.value = ''
   try {
-    const data = await mangaSuwayomiApi.listLibrary(selectedCategory.value)
+    const data = await api.listLibrary(category.value)
+    if (seq !== librarySeq) return
     categories.value = data.categories || []
-    libraryItems.value = data.items || []
+    library.value = data.items || []
   } catch (err) {
-    showNotice(errorMessage(err, '加载 Suwayomi 书架失败'), 'error')
+    if (seq === librarySeq) libraryError.value = message(err, '书架加载失败')
   } finally {
-    loadingLibrary.value = false
+    if (seq === librarySeq) loadingLibrary.value = false
   }
 }
-
 async function triggerLibraryUpdate() {
-  if (updatingLibrary.value) return
-  updatingLibrary.value = true
+  if (!enabled.value || updating.value) return
+  const scope = revision.value
+  const selected = category.value
+  updating.value = true
+  notice.value = undefined
   try {
-    const result = await mangaSuwayomiApi.updateLibrary(selectedCategory.value)
-    showNotice(
+    const result = await api.updateLibrary(selected)
+    if (scope !== revision.value || selected !== category.value) return
+    report(
+      'library',
       result.is_running ? '已提交检查，书架更新正在运行' : '已提交检查，当前没有运行中的更新任务',
       result.is_running ? 'success' : 'info',
     )
   } catch (err) {
-    showNotice(errorMessage(err, '触发书架更新失败'), 'error')
+    if (scope === revision.value && selected === category.value)
+      report('library', message(err, '触发书架更新失败'), 'error')
   } finally {
-    updatingLibrary.value = false
+    if (scope === revision.value) updating.value = false
   }
 }
-
-async function loadDownloads() {
-  loadingDownloads.value = true
+async function loadSources() {
+  if (!enabled.value || loadingSources.value) return
+  const scope = revision.value
+  loadingSources.value = true
+  sourceError.value = ''
   try {
-    const data = await mangaSuwayomiApi.getDownloads()
-    downloadStatus.value = data
+    const data = await api.listSources()
+    if (scope !== revision.value) return
+    sources.value = data || []
+    if (!source.value) sourceId.value = sources.value[0]?.id || ''
   } catch (err) {
-    showNotice(errorMessage(err, '获取下载队列失败'), 'error')
+    if (scope === revision.value) sourceError.value = message(err, '获取扩展源失败')
   } finally {
-    loadingDownloads.value = false
+    if (scope === revision.value) loadingSources.value = false
   }
 }
-
-async function controlDownloader(action: 'start' | 'stop' | 'clear') {
+async function runSearch(page = 1) {
+  if (!enabled.value || !canSearch.value || searching.value || loadingSources.value) return
+  const seq = ++searchSeq
+  searching.value = true
+  searchError.value = ''
+  retryPage.value = page
   try {
-    const data = await mangaSuwayomiApi.controlDownloads(action)
-    downloadStatus.value = data
-    showNotice('下载器指令已执行', 'success')
-  } catch (err) {
-    showNotice(errorMessage(err, '控制下载器失败'), 'error')
-  }
-}
-
-async function openDetail(manga: SuwayomiManga, refresh = false) {
-  detailDialog.value = true
-  detailLoading.value = true
-  detailManga.value = manga
-  detailChapters.value = []
-  try {
-    const data = await mangaSuwayomiApi.getManga(manga.id, refresh)
-    detailManga.value = data.manga
-    detailChapters.value = data.chapters || []
-  } catch (err) {
-    showNotice(errorMessage(err, '获取漫画详情失败'), 'error')
-  } finally {
-    detailLoading.value = false
-  }
-}
-
-async function toggleFollow(manga: SuwayomiManga) {
-  try {
-    const next = !manga.in_library
-    const data = await mangaSuwayomiApi.toggleLibrary(manga.id, next)
-    manga.in_library = data.in_library
-    if (detailManga.value?.id === manga.id) {
-      detailManga.value.in_library = data.in_library
-    }
-    showNotice(next ? '已加入追更书架' : '已移出追更书架', 'success')
-    await loadLibrary()
-  } catch (err) {
-    showNotice(errorMessage(err, '更新追更状态失败'), 'error')
-  }
-}
-
-async function enqueueChapter(chapterId: number) {
-  try {
-    await mangaSuwayomiApi.enqueueDownloads([chapterId])
-    showNotice('已加入下载队列', 'success')
-    await loadDownloads()
-  } catch (err) {
-    showNotice(errorMessage(err, '加入下载队列失败'), 'error')
-  }
-}
-
-async function toggleChapterRead(chapter: SuwayomiChapter) {
-  try {
-    const next = !chapter.is_read
-    const data = await mangaSuwayomiApi.updateProgress(chapter.id, { is_read: next })
-    chapter.is_read = data.is_read
-    showNotice(next ? '已标记为已读' : '已标记为未读', 'success')
-  } catch (err) {
-    showNotice(errorMessage(err, '同步已读状态失败'), 'error')
-  }
-}
-
-async function openReader(chapter: SuwayomiChapter) {
-  readerDialog.value = true
-  readerLoading.value = true
-  readerChapter.value = chapter
-  readerPages.value = []
-  try {
-    const data = await mangaSuwayomiApi.getChapterPages(chapter.id)
-    readerPages.value = data.pages || []
-  } catch (err) {
-    showNotice(errorMessage(err, '加载在线章节页面失败'), 'error')
-  } finally {
-    readerLoading.value = false
-  }
-}
-
-async function markReaderFinished() {
-  if (!readerChapter.value) return
-  try {
-    await mangaSuwayomiApi.updateProgress(readerChapter.value.id, {
-      is_read: true,
-      last_page_read: Math.max(0, readerPages.value.length - 1),
+    const data = await api.search({
+      source_id: sourceId.value,
+      q: mode.value === 'search' ? query.value.trim() : '',
+      page,
+      mode: mode.value,
     })
-    readerChapter.value.is_read = true
-    readerDialog.value = false
-    showNotice('已同步已读进度到 Suwayomi', 'success')
+    if (seq !== searchSeq) return
+    results.value = data.items || []
+    hasNext.value = data.has_next_page
+    if (searchPage.value && tab.value === 'search') searchPanel.value?.scrollIntoView?.({ block: 'start' })
+    searchPage.value = page
   } catch (err) {
-    showNotice(errorMessage(err, '同步进度失败'), 'error')
+    if (seq === searchSeq) searchError.value = message(err, '在线检索失败')
+  } finally {
+    if (seq === searchSeq) searching.value = false
   }
 }
 
-onMounted(async () => {
-  await loadSettings()
-  if (settingsInfo.value?.enabled) {
-    await Promise.allSettled([loadSources(), loadLibrary(), loadDownloads()])
+/** 服务配置变更后丢弃旧服务的分类、搜索结果、队列及详情。 */
+function applySettings(data: SuwayomiSettings) {
+  revision.value++
+  librarySeq++
+  settings.value = data
+  form.value = {
+    enabled: data.enabled,
+    base_url: data.base_url || 'http://127.0.0.1:4567',
+    auth_mode: data.auth_mode,
+    username: data.username || '',
+    password: '',
+    token: '',
+    timeout: data.timeout,
   }
-})
+  clearFilter()
+  resetSearch()
+  library.value = []
+  categories.value = []
+  sources.value = []
+  sourceId.value = ''
+  query.value = ''
+  mode.value = 'search'
+  queuedIds.value = []
+  sourceError.value = libraryError.value = ''
+  loadingLibrary.value = updating.value = loadingSources.value = false
+  const reloadByCategory = category.value !== null
+  category.value = null
+  if (!data.enabled) tab.value = 'settings'
+  else {
+    if (!reloadByCategory) void loadLibrary()
+    void loadSources()
+  }
+}
+async function loadSettings() {
+  initializing.value = true
+  initError.value = ''
+  try {
+    applySettings(await api.getSettings())
+  } catch (err) {
+    initError.value = message(err, '读取配置失败')
+  } finally {
+    initializing.value = false
+  }
+}
+async function saveSettings() {
+  if (busy.value || invalidTimeout.value || (form.value.enabled && invalidAddress.value)) return
+  saving.value = true
+  try {
+    applySettings(await api.saveSettings({ ...form.value }))
+    report('settings', '配置已保存')
+  } catch (err) {
+    report('settings', message(err, '保存配置失败'), 'error')
+  } finally {
+    saving.value = false
+  }
+}
+async function testConnection() {
+  if (busy.value || invalidTimeout.value || invalidAddress.value) return
+  testing.value = true
+  try {
+    const info = await api.testConnection({ ...form.value })
+    report('settings', `连接成功（${info.name || 'Suwayomi'}${info.version ? ` ${info.version}` : ''}）`)
+  } catch (err) {
+    report('settings', message(err, '连接 Suwayomi 失败'), 'error')
+  } finally {
+    testing.value = false
+  }
+}
+onMounted(loadSettings)
 </script>
 
 <template>
-  <div class="pa-4">
-    <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-      <div>
-        <h2 class="text-h5 font-weight-bold">Suwayomi 追更中心</h2>
-        <div class="text-body-2 text-medium-emphasis">
-          通过 GraphQL API 对接 Suwayomi-Server：在线源检索、书架追更、下载调度与流式阅读
-        </div>
+  <section class="tracking pa-2 pa-md-4" aria-label="Suwayomi 追更中心">
+    <VCard class="mb-4">
+      <div class="d-flex align-center justify-space-between flex-wrap gap-2 pa-4">
+        <h1 class="text-h5 font-weight-medium">Suwayomi 追更中心</h1>
+        <VChip
+          v-if="settings"
+          size="small"
+          :color="enabled ? 'success' : 'secondary'"
+          variant="tonal"
+          :prepend-icon="enabled ? 'mdi-check-circle-outline' : 'mdi-power'"
+          >{{ enabled ? '已启用' : '未启用' }}</VChip
+        >
       </div>
-      <VChip :color="settingsInfo?.enabled ? 'success' : 'warning'" variant="tonal" size="small">
-        {{ settingsInfo?.enabled ? '已启用' : '未启用' }}
-      </VChip>
-    </div>
-
-    <VAlert v-if="notice" :type="noticeType" variant="tonal" closable class="mb-4" @click:close="notice = ''">
-      {{ notice }}
-    </VAlert>
-
-    <VTabs v-model="tab" class="mb-4">
-      <VTab value="library">书架追更</VTab>
-      <VTab value="search">在线检索</VTab>
-      <VTab value="downloads">下载队列</VTab>
-      <VTab value="settings">连接设置</VTab>
-    </VTabs>
-
-    <VWindow v-model="tab">
-      <!-- 书架追更 -->
-      <VWindowItem value="library">
-        <div class="d-flex flex-wrap align-center gap-3 mb-4">
-          <VSelect
-            v-model="selectedCategory"
-            :items="[{ id: null, name: '全部分类' }, ...categories]"
-            item-title="name"
-            item-value="id"
-            density="compact"
-            label="分类"
-            style="max-width: 240px"
-            hide-details
-            @update:model-value="loadLibrary"
-          />
-          <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loadingLibrary" @click="loadLibrary">
-            刷新书架
-          </VBtn>
-          <VBtn
-            color="primary"
-            prepend-icon="mdi-cloud-sync-outline"
-            :loading="updatingLibrary"
-            @click="triggerLibraryUpdate"
+      <nav class="sections" aria-label="追更中心导航">
+        <button
+          v-for="section in sections"
+          :key="section.id"
+          type="button"
+          :aria-current="tab === section.id ? 'page' : undefined"
+          :disabled="!enabled && section.id !== 'settings'"
+          @click="tab = section.id"
+        >
+          <VIcon :icon="section.icon" size="small" />{{ section.title }}
+          <span v-if="section.id === 'downloads' && queuedIds.length" class="num">{{ queuedIds.length }}</span>
+        </button>
+      </nav>
+    </VCard>
+    <VProgressLinear v-if="initializing" indeterminate aria-label="正在读取连接设置" />
+    <VAlert v-else-if="initError" type="error" variant="tonal"
+      >{{ initError }}<VBtn variant="text" @click="loadSettings">重试</VBtn></VAlert
+    >
+    <template v-else>
+      <VAlert
+        v-if="notice"
+        v-show="notice.section === tab"
+        :type="notice.type"
+        role="status"
+        variant="tonal"
+        closable
+        class="mb-3"
+        @click:close="notice = undefined"
+        >{{ notice.text }}</VAlert
+      >
+      <template v-if="enabled">
+        <VCard v-if="tab === 'library'" class="pa-3 pa-md-4">
+          <div class="library-tools">
+            <VSelect
+              v-model="category"
+              :items="[{ id: null, name: '全部分类' }, ...categories]"
+              item-title="name"
+              item-value="id"
+              label="分类"
+              :mobile-layout="false"
+              density="compact"
+              hide-details
+            />
+            <VTextField
+              v-model="filter"
+              class="library-query"
+              :mobile-layout="false"
+              prepend-inner-icon="mdi-magnify"
+              placeholder="筛选书名、作者或来源"
+              aria-label="筛选书架"
+              clearable
+              density="compact"
+              hide-details
+            />
+            <div class="d-flex align-center gap-1">
+              <VBtn
+                variant="text"
+                icon="mdi-refresh"
+                size="small"
+                aria-label="刷新书架"
+                title="刷新书架"
+                :loading="loadingLibrary"
+                @click="loadLibrary"
+              />
+              <VBtn
+                color="primary"
+                prepend-icon="mdi-cloud-sync-outline"
+                :loading="updating"
+                @click="triggerLibraryUpdate"
+                >检查更新</VBtn
+              >
+            </div>
+          </div>
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 my-3">
+            <span class="num text-caption text-medium-emphasis"
+              >显示 {{ visibleBooks.length }} / {{ library.length }} 部</span
+            >
+            <VChip
+              :aria-pressed="unreadOnly"
+              :color="unreadOnly ? 'primary' : undefined"
+              :prepend-icon="unreadOnly ? 'mdi-check' : 'mdi-book-open-outline'"
+              size="small"
+              @click="unreadOnly = !unreadOnly"
+              >有未读 · {{ unread }}</VChip
+            >
+          </div>
+          <VAlert v-if="libraryError" type="error" variant="tonal" class="mb-3"
+            >{{ libraryError }}<VBtn variant="text" @click="loadLibrary">重试</VBtn></VAlert
           >
-            检查更新
-          </VBtn>
+          <SuwayomiGrid
+            v-if="visibleBooks.length || loadingLibrary"
+            :items="visibleBooks"
+            :loading="loadingLibrary"
+            @select="detail?.open($event)"
+          />
+          <div v-else-if="!libraryError" class="empty">
+            <VIcon icon="mdi-bookshelf" size="40" />
+            <template v-if="library.length"
+              >没有匹配的漫画<VBtn variant="tonal" @click="clearFilter">清除筛选</VBtn></template
+            >
+            <template v-else-if="category !== null"
+              >此分类暂无漫画<VBtn variant="tonal" @click="category = null">查看全部分类</VBtn></template
+            >
+            <template v-else>追更书架还是空的<VBtn color="primary" @click="tab = 'search'">去检索漫画</VBtn></template>
+          </div>
+        </VCard>
+        <VCard v-if="tab === 'search'" class="pa-3 pa-md-4">
+          <div ref="searchPanel" class="search-tools" :class="{ 'browse-mode': mode !== 'search' }">
+            <VAutocomplete
+              v-model="sourceId"
+              :items="sources"
+              :item-title="(s: SuwayomiSource) => (s.name ? [s.name, s.lang].filter(Boolean).join(' · ') : String(s))"
+              item-value="id"
+              :loading="loadingSources"
+              :mobile-layout="false"
+              label="扩展源"
+              no-data-text="没有匹配的扩展源"
+              density="compact"
+              hide-details
+            />
+            <VBtn
+              icon="mdi-refresh"
+              variant="text"
+              size="small"
+              title="刷新扩展源"
+              aria-label="刷新扩展源"
+              :loading="loadingSources"
+              @click="loadSources"
+            />
+            <VSelect
+              v-model="mode"
+              :items="modes"
+              label="检索模式"
+              :mobile-layout="false"
+              density="compact"
+              hide-details
+            />
+            <VTextField
+              v-if="mode === 'search'"
+              v-model="query"
+              :mobile-layout="false"
+              placeholder="输入漫画名"
+              aria-label="搜索漫画名"
+              clearable
+              density="compact"
+              hide-details
+              @keyup.enter="runSearch()"
+            />
+            <VBtn
+              color="primary"
+              prepend-icon="mdi-magnify"
+              :disabled="!canSearch || loadingSources"
+              :loading="searching"
+              @click="runSearch()"
+              >检索</VBtn
+            >
+          </div>
+          <VAlert v-if="sourceError" type="error" variant="tonal" class="mt-3"
+            >{{ sourceError }}<VBtn variant="text" @click="loadSources">重试</VBtn></VAlert
+          >
+          <VAlert v-if="searchError" type="error" variant="tonal" class="mt-3"
+            >{{ searchError }}<VBtn variant="text" @click="runSearch(retryPage)">重试</VBtn></VAlert
+          >
+          <SuwayomiGrid
+            v-if="results.length || searching"
+            class="mt-4"
+            :items="results"
+            search
+            :source="source?.name"
+            :loading="searching"
+            @select="detail?.open($event)"
+          />
+          <div v-else-if="!sourceError && !searchError" class="empty">
+            <VIcon icon="mdi-book-search-outline" size="40" />
+            {{
+              loadingSources
+                ? '正在加载扩展源…'
+                : !sources.length
+                  ? '请在 Suwayomi 安装扩展，再刷新扩展源。'
+                  : searchPage
+                    ? '本页没有找到漫画'
+                    : mode === 'search'
+                      ? '选择扩展源，输入漫画名后检索。'
+                      : '点击检索，浏览所选扩展源的漫画。'
+            }}
+          </div>
+          <div
+            v-if="searchPage && (searchPage > 1 || hasNext)"
+            class="d-flex flex-wrap align-center justify-center gap-3 mt-4"
+          >
+            <VBtn
+              variant="tonal"
+              size="small"
+              :disabled="searchPage <= 1 || searching || loadingSources"
+              @click="runSearch(searchPage - 1)"
+              >上一页</VBtn
+            >
+            <span class="text-body-2 num">第 {{ searchPage }} 页</span>
+            <VBtn
+              variant="tonal"
+              size="small"
+              :disabled="!hasNext || searching || loadingSources"
+              @click="runSearch(searchPage + 1)"
+              >下一页</VBtn
+            >
+          </div>
+        </VCard>
+        <div v-show="tab === 'downloads'">
+          <SuwayomiQueue
+            ref="queue"
+            :key="`queue-${revision}`"
+            :enabled="enabled"
+            :active="tab === 'downloads'"
+            @updated="updateQueue"
+          />
         </div>
-
-        <VRow v-if="libraryItems.length">
-          <VCol v-for="item in libraryItems" :key="item.id" cols="6" sm="4" md="3" lg="2">
-            <VCard class="h-100 cursor-pointer" @click="openDetail(item)">
-              <VImg :src="item.thumbnail_url || undefined" height="220" cover class="bg-grey-lighten-3">
-                <template #placeholder>
-                  <div class="d-flex align-center justify-center fill-height text-medium-emphasis">
-                    <VIcon icon="mdi-book-open-page-variant" size="36" />
-                  </div>
-                </template>
-              </VImg>
-              <VCardText class="pa-2">
-                <div class="text-subtitle-2 text-truncate">{{ item.title }}</div>
-                <div class="text-caption text-medium-emphasis d-flex justify-space-between mt-1">
-                  <span>未读 {{ item.unread_count }}</span>
-                  <span>已下 {{ item.download_count }}</span>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
-        </VRow>
-        <VAlert v-else-if="!loadingLibrary" type="info" variant="tonal">
-          暂无书架漫画，可在「在线检索」中添加追更。
-        </VAlert>
-      </VWindowItem>
-
-      <!-- 在线检索 -->
-      <VWindowItem value="search">
-        <div class="d-flex flex-wrap align-center gap-3 mb-4">
-          <VSelect
-            v-model="selectedSourceId"
-            :items="sources"
-            :item-title="(s: SuwayomiSource) => `${s.name} (${s.lang})`"
-            item-value="id"
-            label="扩展源"
-            density="compact"
-            style="min-width: 240px; max-width: 320px"
-            hide-details
+        <SuwayomiDetail
+          ref="detail"
+          :key="`detail-${revision}`"
+          :queued-ids="queuedIds"
+          @queued="onQueued"
+          @follow="onFollow"
+          @progress="onProgress"
+        />
+      </template>
+      <VCard v-show="tab === 'settings'" class="settings-panel mx-auto pa-4 pa-md-6">
+        <VSwitch
+          v-model="form.enabled"
+          label="启用 Suwayomi-Server 对接"
+          color="primary"
+          hide-details
+          :disabled="busy"
+        />
+        <p class="text-body-2 text-medium-emphasis mt-1 mb-4">
+          填写 MangaPilot 后端可访问的服务地址。测试连接不会保存配置。
+        </p>
+        <div class="settings-grid">
+          <VTextField
+            v-model="form.base_url"
+            class="full"
+            :mobile-layout="false"
+            :disabled="busy"
+            label="服务地址"
+            placeholder="http://127.0.0.1:4567"
+            hide-details="auto"
+            :error-messages="form.enabled && invalidAddress ? '请输入服务地址' : ''"
           />
           <VSelect
-            v-model="searchMode"
+            v-model="form.auth_mode"
+            :mobile-layout="false"
+            :disabled="busy"
             :items="[
-              { title: '关键词', value: 'search' },
-              { title: '热门', value: 'popular' },
-              { title: '最新', value: 'latest' },
+              { title: '无鉴权', value: 'none' },
+              { title: '用户名和密码', value: 'basic' },
+              { title: 'Bearer Token', value: 'bearer' },
             ]"
-            label="模式"
-            density="compact"
-            style="max-width: 140px"
+            label="鉴权方式"
             hide-details
           />
           <VTextField
-            v-if="searchMode === 'search'"
-            v-model="searchQuery"
-            label="搜索漫画名"
-            density="compact"
-            style="min-width: 240px"
-            hide-details
-            @keyup.enter="runSearch(1)"
+            v-model.number="form.timeout"
+            :mobile-layout="false"
+            :disabled="busy"
+            type="number"
+            min="2"
+            max="120"
+            label="请求超时（秒）"
+            hide-details="auto"
+            :error-messages="invalidTimeout ? '请输入 2 到 120 秒' : ''"
           />
-          <VBtn color="primary" :loading="searching" prepend-icon="mdi-magnify" @click="runSearch(1)"> 检索 </VBtn>
-          <VBtn variant="text" prepend-icon="mdi-refresh" @click="loadSources"> 刷新源 </VBtn>
-        </div>
-
-        <VRow v-if="searchResults.length">
-          <VCol v-for="item in searchResults" :key="item.id" cols="6" sm="4" md="3" lg="2">
-            <VCard class="h-100 cursor-pointer" @click="openDetail(item)">
-              <VImg :src="item.thumbnail_url || undefined" height="220" cover class="bg-grey-lighten-3" />
-              <VCardText class="pa-2">
-                <div class="text-subtitle-2 text-truncate">{{ item.title }}</div>
-                <VChip v-if="item.in_library" size="x-small" color="success" variant="tonal" class="mt-1">
-                  已追更
-                </VChip>
-              </VCardText>
-            </VCard>
-          </VCol>
-        </VRow>
-        <div v-if="searchResults.length" class="d-flex justify-center gap-3 mt-4">
-          <VBtn :disabled="searchPage <= 1 || searching" variant="tonal" @click="runSearch(searchPage - 1)">
-            上一页
-          </VBtn>
-          <VBtn :disabled="!searchHasNext || searching" variant="tonal" @click="runSearch(searchPage + 1)">
-            下一页
-          </VBtn>
-        </div>
-      </VWindowItem>
-
-      <!-- 下载队列 -->
-      <VWindowItem value="downloads">
-        <div class="d-flex flex-wrap align-center gap-3 mb-4">
-          <VChip color="primary" variant="tonal">状态：{{ downloadStatus.state }}</VChip>
-          <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loadingDownloads" @click="loadDownloads">
-            刷新
-          </VBtn>
-          <VBtn color="success" variant="tonal" prepend-icon="mdi-play" @click="controlDownloader('start')">
-            启动
-          </VBtn>
-          <VBtn color="warning" variant="tonal" prepend-icon="mdi-pause" @click="controlDownloader('stop')">
-            停止
-          </VBtn>
-          <VBtn color="error" variant="tonal" prepend-icon="mdi-delete-sweep" @click="controlDownloader('clear')">
-            清空
-          </VBtn>
-        </div>
-        <VTable v-if="downloadStatus.queue.length">
-          <thead>
-            <tr>
-              <th>漫画</th>
-              <th>章节</th>
-              <th>状态</th>
-              <th>进度</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="q in downloadStatus.queue" :key="q.chapter_id">
-              <td>{{ q.manga_title }}</td>
-              <td>{{ q.chapter_name }}</td>
-              <td>{{ q.state }}</td>
-              <td>{{ Math.round((q.progress || 0) * 100) }}%</td>
-            </tr>
-          </tbody>
-        </VTable>
-        <VAlert v-else type="info" variant="tonal">当前下载队列为空。</VAlert>
-      </VWindowItem>
-
-      <!-- 连接设置 -->
-      <VWindowItem value="settings">
-        <VCard max-width="640">
-          <VCardText>
-            <VSwitch v-model="form.enabled" label="启用 Suwayomi-Server 对接" color="primary" class="mb-3" />
-            <VTextField v-model="form.base_url" label="服务地址" placeholder="http://127.0.0.1:4567" class="mb-3" />
-            <VSelect
-              v-model="form.auth_mode"
-              :items="[
-                { title: '无鉴权', value: 'none' },
-                { title: 'Basic Auth', value: 'basic' },
-                { title: 'Bearer Token', value: 'bearer' },
-              ]"
-              label="鉴权方式"
-              class="mb-3"
-            />
-            <template v-if="form.auth_mode === 'basic'">
-              <VTextField v-model="form.username" label="用户名" class="mb-3" />
-              <VTextField
-                v-model="form.password"
-                type="password"
-                :label="settingsInfo?.password_configured ? '密码（留空保持不变）' : '密码'"
-                class="mb-3"
-              />
-            </template>
+          <template v-if="form.auth_mode === 'basic'">
+            <VTextField v-model="form.username" :mobile-layout="false" :disabled="busy" label="用户名" hide-details />
             <VTextField
-              v-if="form.auth_mode === 'bearer'"
-              v-model="form.token"
+              v-model="form.password"
+              :mobile-layout="false"
+              :disabled="busy"
               type="password"
-              :label="settingsInfo?.token_configured ? 'Bearer Token（留空保持不变）' : 'Bearer Token'"
-              class="mb-3"
+              :label="settings?.password_configured ? '密码（留空保持不变）' : '密码'"
+              hide-details
             />
-            <VTextField v-model.number="form.timeout" type="number" label="请求超时（秒）" class="mb-3" />
-            <div class="d-flex gap-3">
-              <VBtn color="primary" :loading="savingSettings" @click="saveSettings">保存配置</VBtn>
-              <VBtn variant="tonal" :loading="testing" @click="testConnection">测试连接</VBtn>
-            </div>
-          </VCardText>
-        </VCard>
-      </VWindowItem>
-    </VWindow>
-
-    <!-- 漫画详情与章节弹窗 -->
-    <VDialog v-model="detailDialog" max-width="820" scrollable>
-      <VCard v-if="detailManga">
-        <VCardTitle class="d-flex align-center justify-space-between">
-          <span class="text-truncate">{{ detailManga.title }}</span>
-          <div class="d-flex gap-2">
-            <VBtn
-              size="small"
-              :color="detailManga.in_library ? 'default' : 'primary'"
-              variant="tonal"
-              @click="toggleFollow(detailManga)"
-            >
-              {{ detailManga.in_library ? '移出书架' : '加入追更' }}
-            </VBtn>
-            <VBtn size="small" variant="text" prepend-icon="mdi-refresh" @click="openDetail(detailManga, true)">
-              刷新章节
-            </VBtn>
-          </div>
-        </VCardTitle>
-        <VCardText>
-          <div v-if="detailLoading" class="py-8 text-center">
-            <VProgressCircular indeterminate />
-          </div>
-          <template v-else>
-            <p v-if="detailManga.description" class="text-body-2 text-medium-emphasis mb-4">
-              {{ detailManga.description }}
-            </p>
-            <VList density="compact">
-              <VListItem v-for="ch in detailChapters" :key="ch.id">
-                <VListItemTitle :class="{ 'text-medium-emphasis': ch.is_read }">
-                  {{ ch.name }}
-                </VListItemTitle>
-                <VListItemSubtitle>
-                  <span v-if="ch.is_downloaded" class="mr-2">已下载</span>
-                  <span v-if="ch.is_read" class="mr-2">已读</span>
-                  <span v-if="ch.scanlator">{{ ch.scanlator }}</span>
-                </VListItemSubtitle>
-                <template #append>
-                  <div class="d-flex gap-1">
-                    <VBtn size="small" variant="text" color="primary" @click="openReader(ch)">阅读</VBtn>
-                    <VBtn size="small" variant="text" @click="enqueueChapter(ch.id)">下载</VBtn>
-                    <VBtn size="small" variant="text" @click="toggleChapterRead(ch)">
-                      {{ ch.is_read ? '标未读' : '标已读' }}
-                    </VBtn>
-                  </div>
-                </template>
-              </VListItem>
-            </VList>
           </template>
-        </VCardText>
+          <VTextField
+            v-if="form.auth_mode === 'bearer'"
+            v-model="form.token"
+            class="full"
+            :mobile-layout="false"
+            :disabled="busy"
+            type="password"
+            :label="settings?.token_configured ? 'Bearer Token（留空保持不变）' : 'Bearer Token'"
+            hide-details
+          />
+        </div>
+        <div class="d-flex flex-wrap justify-end gap-2 mt-5">
+          <VBtn
+            variant="tonal"
+            :loading="testing"
+            :disabled="saving || invalidTimeout || invalidAddress"
+            @click="testConnection"
+            >测试连接</VBtn
+          >
+          <VBtn
+            color="primary"
+            :loading="saving"
+            :disabled="testing || invalidTimeout || (form.enabled && invalidAddress)"
+            @click="saveSettings"
+            >保存配置</VBtn
+          >
+        </div>
       </VCard>
-    </VDialog>
-
-    <!-- 轻量在线条漫阅读器 -->
-    <VDialog v-model="readerDialog" fullscreen>
-      <VCard class="bg-black text-white">
-        <VToolbar color="grey-darken-4" density="compact">
-          <VBtn icon="mdi-close" @click="readerDialog = false" />
-          <VToolbarTitle>{{ readerChapter?.name || '在线阅读' }}</VToolbarTitle>
-          <VBtn variant="tonal" color="success" class="mr-2" @click="markReaderFinished"> 标记已读并同步 </VBtn>
-        </VToolbar>
-        <VCardText class="overflow-y-auto pa-0">
-          <div v-if="readerLoading" class="py-16 text-center">
-            <VProgressCircular indeterminate color="white" />
-          </div>
-          <div v-else class="d-flex flex-column align-center">
-            <img
-              v-for="page in readerPages"
-              :key="page.index"
-              :src="page.url"
-              loading="lazy"
-              style="max-width: 960px; width: 100%; display: block"
-            />
-          </div>
-        </VCardText>
-      </VCard>
-    </VDialog>
-  </div>
+    </template>
+  </section>
 </template>
+
+<style scoped>
+.tracking {
+  container-type: inline-size;
+}
+.sections {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--mp-border);
+}
+.sections button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.875rem 0.25rem;
+  color: var(--mp-muted-fg);
+  font-size: var(--mp-text-body);
+  border-bottom: 2px solid transparent;
+}
+.sections button[aria-current],
+.sections button:not(:disabled):hover {
+  background: var(--mp-muted);
+  color: var(--mp-primary-fg);
+}
+.sections button[aria-current] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+.sections button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sections button:focus-visible {
+  outline: 2px solid var(--mp-ring);
+  outline-offset: -0.25rem;
+}
+.library-tools,
+.search-tools,
+.settings-grid {
+  display: grid;
+  gap: 0.75rem;
+  align-items: center;
+}
+.library-tools {
+  grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) auto;
+}
+.search-tools {
+  grid-template-columns: minmax(10rem, 1fr) auto 9rem minmax(10rem, 1.5fr) auto;
+  scroll-margin-top: 5rem;
+}
+.search-tools.browse-mode {
+  grid-template-columns: minmax(10rem, 1fr) auto 9rem auto;
+}
+.library-tools > *,
+.search-tools > *,
+.settings-grid > * {
+  min-width: 0;
+}
+.settings-panel {
+  max-width: 44rem;
+}
+.settings-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+.full {
+  grid-column: 1/-1;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 3rem 0.5rem;
+  text-align: center;
+  color: var(--mp-muted-fg);
+  font-size: var(--mp-text-body);
+}
+@container (max-width: 46rem) {
+  .library-tools {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+  .library-query {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .search-tools,
+  .search-tools.browse-mode {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem 0.5rem;
+  }
+  .search-tools:not(.browse-mode) > :nth-child(3) {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width: 33rem) {
+  .sections button {
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--mp-text-caption);
+    padding: 0.625rem 0.125rem;
+  }
+  .sections .num {
+    display: none;
+  }
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 22rem) {
+  .library-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .library-tools > div:last-child {
+    justify-content: space-between;
+  }
+}
+</style>

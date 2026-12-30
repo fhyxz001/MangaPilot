@@ -1,6 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { mangaSuwayomiApi, type SuwayomiSettings } from '@/api/mangaSuwayomi'
+import { mangaSuwayomiApi, type SuwayomiManga, type SuwayomiSettings } from '@/api/mangaSuwayomi'
+import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
 import Suwayomi from '../suwayomi.vue'
 
 vi.mock('@/api/mangaSuwayomi', () => ({
@@ -38,7 +39,8 @@ function mountPage() {
       renderStubDefaultSlot: true,
       stubs: {
         VTextField: { name: 'VTextField', props: ['modelValue', 'label', 'type'], template: '<input />' },
-        VSelect: { name: 'VSelect', props: ['modelValue'], template: '<select />' },
+        VSelect: { name: 'VSelect', props: ['modelValue', 'items', 'label'], template: '<select />' },
+        VAutocomplete: { name: 'VAutocomplete', props: ['modelValue'], template: '<select />' },
         VSwitch: { name: 'VSwitch', props: ['modelValue'], template: '<button />' },
       },
     },
@@ -51,6 +53,91 @@ beforeEach(() => {
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValue([])
   vi.mocked(mangaSuwayomiApi.listLibrary).mockResolvedValue({ categories: [], items: [] })
   vi.mocked(mangaSuwayomiApi.getDownloads).mockResolvedValue({ state: 'STOPPED', queue: [] })
+})
+
+const book: SuwayomiManga = {
+  id: 1,
+  title: '星海',
+  in_library: true,
+  source_id: '1',
+  chapter_count: 4,
+  unread_count: 2,
+  download_count: 1,
+}
+
+it('未启用时只展示配置，不访问漫画服务', async () => {
+  vi.mocked(mangaSuwayomiApi.getSettings).mockResolvedValueOnce({ ...settings, enabled: false })
+  const wrapper = mountPage()
+  try {
+    await flushPromises()
+    expect(wrapper.get('[aria-current="page"]').text()).toBe('连接设置')
+    expect(mangaSuwayomiApi.listLibrary).not.toHaveBeenCalled()
+    expect(mangaSuwayomiApi.listSources).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('检查更新')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('切换分类后不允许早先的请求覆盖当前结果，分类 0 仍有效', async () => {
+  type Library = Awaited<ReturnType<typeof mangaSuwayomiApi.listLibrary>>
+  let complete!: (data: Library) => void
+  vi.mocked(mangaSuwayomiApi.listLibrary)
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        complete = resolve
+      }),
+    )
+    .mockResolvedValueOnce({ categories: [], items: [book] })
+  const wrapper = mountPage()
+  try {
+    await flushPromises()
+    wrapper.getComponent({ name: 'VSelect' }).vm.$emit('update:modelValue', 0)
+    await flushPromises()
+    complete({ categories: [], items: [] })
+    await flushPromises()
+    expect(mangaSuwayomiApi.listLibrary).toHaveBeenLastCalledWith(0)
+    expect(wrapper.getComponent(SuwayomiGrid).props('items')).toEqual([book])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('翻页失败保留当前页，切源清空旧结果并按扩展能力限制最新模式', async () => {
+  vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValueOnce([
+    { id: '1', name: '甲', lang: 'zh', supports_latest: true, is_nsfw: false },
+    { id: '2', name: '乙', lang: 'zh', supports_latest: false, is_nsfw: false },
+  ])
+  vi.mocked(mangaSuwayomiApi.search)
+    .mockResolvedValueOnce({ items: [book], has_next_page: true, page: 1 })
+    .mockRejectedValueOnce(new Error('检索超时'))
+  const wrapper = mountPage()
+  try {
+    await flushPromises()
+    await wrapper.findAll('.sections button')[1].trigger('click')
+    const mode = wrapper.findAllComponents({ name: 'VSelect' }).find(s => s.props('label') === '检索模式')!
+    mode.vm.$emit('update:modelValue', 'latest')
+    await flushPromises()
+    const click = async (label: string) => {
+      await wrapper
+        .findAllComponents({ name: 'VBtn' })
+        .find(btn => btn.text() === label)!
+        .trigger('click')
+      await flushPromises()
+    }
+    await click('检索')
+    await click('下一页')
+    expect(wrapper.text()).toContain('第 1 页')
+    expect(wrapper.text()).toContain('检索超时')
+    expect(wrapper.getComponent(SuwayomiGrid).props('items')).toEqual([book])
+    wrapper.getComponent({ name: 'VAutocomplete' }).vm.$emit('update:modelValue', '2')
+    await flushPromises()
+    expect(mode.props('modelValue')).toBe('search')
+    expect(wrapper.findComponent(SuwayomiGrid).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('下一页')
+  } finally {
+    wrapper.unmount()
+  }
 })
 
 it('读取配置后回显请求层解包后的业务数据', async () => {
