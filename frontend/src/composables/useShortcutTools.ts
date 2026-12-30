@@ -10,9 +10,7 @@ import {
 import { useI18n } from 'vue-i18n'
 
 const NetTestView = defineAsyncComponent(() => import('@/views/system/NetTestView.vue'))
-const RuleTestView = defineAsyncComponent(() => import('@/views/system/RuleTestView.vue'))
 const ModuleTestView = defineAsyncComponent(() => import('@/views/system/ModuleTestView.vue'))
-const WordsView = defineAsyncComponent(() => import('@/views/system/WordsView.vue'))
 const AccountSettingService = defineAsyncComponent(() => import('@/views/system/ServiceView.vue'))
 const ShortcutLogDialog = defineAsyncComponent(() => import('@/components/dialog/ShortcutLogDialog.vue'))
 const ShortcutToolDialog = defineAsyncComponent(() => import('@/components/dialog/ShortcutToolDialog.vue'))
@@ -44,15 +42,6 @@ export function useShortcutTools() {
 
   const shortcuts: ShortcutToolItem[] = [
     {
-      title: t('shortcut.rule.title'),
-      subtitle: t('shortcut.rule.subtitle'),
-      icon: 'mdi-filter-cog',
-      dialog: 'ruleTest',
-      component: RuleTestView,
-      maxWidth: '65rem',
-      titleText: t('shortcut.rule.subtitle'),
-    },
-    {
       title: t('shortcut.log.title'),
       subtitle: t('shortcut.log.subtitle'),
       icon: 'mdi-file-document',
@@ -66,17 +55,6 @@ export function useShortcutTools() {
       dialog: 'netTest',
       component: NetTestView,
       titleText: t('shortcut.network.subtitle'),
-    },
-    {
-      title: t('shortcut.words.title'),
-      subtitle: t('shortcut.words.subtitle'),
-      icon: 'mdi-file-word-box',
-      dialog: 'words',
-      bodyClass: 'words-shortcut-dialog-body pa-0',
-      cardClass: 'words-shortcut-dialog-card',
-      component: WordsView,
-      maxWidth: '60rem',
-      titleText: t('shortcut.words.subtitle'),
     },
     {
       title: t('shortcut.scheduler.title'),

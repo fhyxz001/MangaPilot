@@ -494,7 +494,7 @@ onBeforeUnmount(() => {
                         <code class="truncate">{{ systemEnv.VERSION }}</code>
                         <a
                           v-if="latestRelease === systemEnv.VERSION"
-                          href="https://github.com/jxxghp/MoviePilot/releases"
+                          href="https://github.com/fhyxz001/MangaPilot/releases"
                           target="_blank"
                           rel="noopener noreferrer"
                         >
@@ -649,12 +649,12 @@ onBeforeUnmount(() => {
                     <dd class="flex text-sm sm:col-span-2 sm:mt-0">
                       <span class="flex-grow break-all">
                         <a
-                          href="https://movie-pilot.org"
+                          href="https://github.com/fhyxz001/MangaPilot#readme"
                           target="_blank"
                           rel="noreferrer"
                           class="text-indigo-500 transition duration-300 hover:underline"
                         >
-                          https://movie-pilot.org
+                          https://github.com/fhyxz001/MangaPilot#readme
                         </a>
                       </span>
                     </dd>
@@ -666,12 +666,12 @@ onBeforeUnmount(() => {
                     <dd class="flex text-sm sm:col-span-2 sm:mt-0">
                       <span class="flex-grow break-all">
                         <a
-                          href="https://github.com/jxxghp/MoviePilot/issues/new/choose"
+                          href="https://github.com/fhyxz001/MangaPilot/issues/new/choose"
                           target="_blank"
                           rel="noreferrer"
                           class="text-indigo-500 transition duration-300 hover:underline"
                         >
-                          https://github.com/jxxghp/MoviePilot/issues/new/choose
+                          https://github.com/fhyxz001/MangaPilot/issues/new/choose
                         </a>
                       </span>
                     </dd>

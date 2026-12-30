@@ -71,7 +71,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
         manifest: {
           'name': 'MangaPilot',
           'short_name': 'MangaPilot',
-          'description': 'MangaPilot - 智能影视媒体库管理工具',
+          'description': 'MangaPilot - 智能漫画媒体库管理工具',
           'start_url': './',
           'scope': './',
           'display': 'standalone',

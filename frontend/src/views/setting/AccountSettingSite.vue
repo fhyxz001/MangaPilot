@@ -387,7 +387,7 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                 <VTextField
                   v-model="siteSetting.Site.OCR_HOST"
                   :label="t('setting.site.ocrHost')"
-                  placeholder="https://movie-pilot.org"
+                  placeholder="https://example.com"
                   :hint="t('setting.site.ocrHostHint')"
                   persistent-hint
                   prepend-inner-icon="mdi-text-recognition"

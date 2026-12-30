@@ -362,10 +362,13 @@ onMounted(() => {
   }
 })
 
-watch(() => route.query.subject, (val, old) => {
-  if (route.path !== '/resource') return
-  if (val !== old) onRouteQueryChange()
-})
+watch(
+  () => [route.query.subject, route.query.keyword] as const,
+  ([subject, keyword], [oldSubject, oldKeyword]) => {
+    if (route.path !== '/resource') return
+    if (subject !== oldSubject || keyword !== oldKeyword) onRouteQueryChange()
+  },
+)
 </script>
 
 <template>
