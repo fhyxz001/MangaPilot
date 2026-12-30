@@ -149,10 +149,10 @@ onBeforeUnmount(stop)
       <VCardText>
         <VAlert v-if="error" type="error" variant="tonal" class="mb-3">{{ error }}</VAlert>
         <div v-if="!busy && !error && !rows.length" class="text-center py-8">
-          暂无追更。进入漫画详情，点击「缺卷与追更」即可添加。
+          <span class="mp-empty-bubble">暂无追更。进入漫画详情，点击「缺卷与追更」即可添加。</span>
         </div>
         <section v-for="row in rows" :key="row.id" class="follow-row mb-4 pa-4">
-          <div class="d-flex align-center flex-wrap ga-2">
+          <div class="follow-header d-flex align-center flex-wrap ga-2">
             <strong class="text-h6 text-wrap">{{ row.title }}</strong>
             <VChip size="small" :color="row.rule.enabled ? 'success' : 'default'">{{
               row.removed
@@ -178,10 +178,11 @@ onBeforeUnmount(stop)
                 :model-value="row.maximum ? (row.owned / row.maximum) * 100 : 0"
                 class="my-2"
                 color="primary"
-                rounded
+                :aria-label="`${row.title} 收录进度`"
                 height="6"
               />
-              <div v-if="row.missing_count" class="text-warning">
+              <div v-if="row.missing_count" class="font-weight-bold">
+                <VIcon icon="mdi-alert-circle-outline" size="18" />
                 缺 {{ row.missing_count }} {{ row.rule.kind === 'volume' ? '卷' : '话' }}：{{ row.missing.join('、')
                 }}{{ row.missing_count > row.missing.length ? '…' : '' }}
               </div>
@@ -354,9 +355,15 @@ onBeforeUnmount(stop)
 
 <style scoped>
 .follow-row {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
-  border-radius: 14px;
+  border: 1px solid var(--mp-ink);
+  background: var(--mp-paper);
   overflow-wrap: anywhere;
+}
+.follow-header {
+  margin: -16px -16px 0;
+  padding: 10px 16px;
+  border-bottom: var(--mp-frame-border);
+  background: var(--mp-tone-soft), var(--mp-paper-alt);
 }
 .settings-grid {
   display: grid;
@@ -365,6 +372,13 @@ onBeforeUnmount(stop)
 }
 summary {
   cursor: pointer;
-  color: rgb(var(--v-theme-primary));
+  color: var(--mp-ink);
+  padding-block: 6px;
+  border-block: var(--mp-thin-border);
+  font-weight: 700;
+}
+summary:hover,
+summary:focus-visible {
+  background: var(--mp-tone-soft), var(--mp-hover-bg);
 }
 </style>

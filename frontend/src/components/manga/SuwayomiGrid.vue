@@ -10,7 +10,7 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   <div class="book-grid" :aria-busy="loading">
     <template v-if="loading && !items.length">
       <div v-for="n in 6" :key="n" aria-hidden="true">
-        <div class="cover rounded-lg bg-muted d-flex align-center justify-center">
+        <div class="mp-cover-frame loading-cover d-flex align-center justify-center">
           <VIcon icon="mdi-book-outline" color="secondary" />
         </div>
         <VProgressLinear indeterminate class="mt-2" />
@@ -25,7 +25,7 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
       :aria-label="`查看 ${item.title} 的章节`"
       @click="emit('select', item)"
     >
-      <div class="cover rounded-lg">
+      <div class="cover mp-cover-frame">
         <VIcon class="cover-fallback" icon="mdi-book-open-page-variant-outline" size="36" />
         <VImg
           v-if="item.thumbnail_url"
@@ -39,7 +39,10 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
         <span v-if="search && item.in_library" class="badge"><VIcon icon="mdi-check" size="small" />已追更</span>
         <span v-else-if="!search && item.unread_count" class="badge num">{{ item.unread_count }} 未读</span>
       </div>
-      <span class="book-title text-body-2 font-weight-medium">{{ item.title || '未命名漫画' }}</span>
+      <span class="book-title text-body-2 font-weight-bold">{{ item.title || '未命名漫画' }}</span>
+      <span v-if="search && (item.author || item.artist) && source" class="text-truncate text-caption">{{
+        source
+      }}</span>
       <span class="meta text-caption text-medium-emphasis">
         <span class="text-truncate">{{
           search ? item.author || item.artist || source : item.source_name || item.author || '未知来源'
@@ -67,24 +70,24 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   text-align: start;
-  color: var(--mp-fg);
-  border-radius: 0.75rem;
+  color: var(--mp-ink);
 }
 .book:focus-visible {
-  outline: 2px solid var(--mp-ring);
+  outline: 2px solid var(--mp-ink);
   outline-offset: 0.2rem;
 }
 .cover {
   position: relative;
-  aspect-ratio: 2/3;
-  overflow: hidden;
-  background: var(--mp-muted);
+  width: 100%;
+}
+.loading-cover {
+  background: var(--mp-tone);
 }
 .cover-fallback {
   position: absolute;
   inset: 0;
   margin: auto;
-  color: var(--mp-faint);
+  color: var(--mp-ink-muted);
 }
 .badge {
   position: absolute;
@@ -93,11 +96,18 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   align-items: center;
   gap: 0.25rem;
   padding: 0.2rem 0.5rem;
-  border-radius: 1rem;
-  background: var(--mp-popover);
-  color: var(--mp-primary-fg);
+  border: 1px solid var(--mp-paper);
+  background: var(--mp-ink);
+  color: var(--mp-paper);
   font-size: var(--mp-text-caption);
-  font-weight: 600;
+  font-weight: 700;
+}
+.badge::after {
+  content: '';
+  position: absolute;
+  inset: 100% auto auto 0.45rem;
+  border-block-start: 0.4rem solid var(--mp-ink);
+  border-inline-end: 0.45rem solid transparent;
 }
 .book-title {
   margin-block: 0.5rem 0.15rem;
@@ -107,8 +117,9 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.book:hover .book-title {
-  color: var(--mp-primary-fg);
+.book:is(:hover, :focus-visible) .book-title {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 .meta {
   display: flex;

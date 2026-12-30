@@ -389,7 +389,7 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="resetFilters">重置篩選</button>
+          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="resetFilters">重置筛选</button>
         </div>
       </VCard>
 
@@ -399,9 +399,10 @@ onMounted(async () => {
         </div>
       </div>
 
-      <VAlert v-else-if="!items.length && loaded" type="info" variant="tonal" class="mb-4">
-        暂无漫画数据，请检查 Cookie 是否有效或稍后重试。
-      </VAlert>
+      <div v-else-if="!items.length && loaded" class="explore-empty" role="status">
+        <span class="mp-empty-bubble">暂无漫画数据，请检查 Cookie 是否有效或稍后重试。</span>
+        <VBtn v-if="hasActiveFilters" class="mt-5" variant="outlined" @click="resetFilters">重置筛选</VBtn>
+      </div>
 
       <div v-else class="explore-grid">
         <article
@@ -412,7 +413,7 @@ onMounted(async () => {
           @click="openDetail(item)"
           @keydown.enter="openDetail(item)"
         >
-          <div class="explore-cover">
+          <div class="explore-cover mp-cover-frame">
             <VImg v-if="coverSrc(item.cover_url)" :src="coverSrc(item.cover_url)" :alt="item.title" cover>
               <template #placeholder>
                 <div class="cover-fallback"><VIcon icon="mdi-image-loading-outline" size="34" /></div>
@@ -425,7 +426,7 @@ onMounted(async () => {
               <VIcon icon="mdi-book-open-page-variant-outline" size="40" />
             </div>
             <div v-if="formatScore(item.score)" class="explore-score">
-              <VIcon icon="mdi-star" size="14" color="amber" />
+              <VIcon icon="mdi-star" size="14" color="inherit" />
               {{ formatScore(item.score) }}
             </div>
             <div v-if="item.status || item.language" class="explore-badges">
@@ -515,7 +516,7 @@ onMounted(async () => {
 .explore-filters {
   padding: 0.85rem 1rem;
   margin-block-end: 1.25rem;
-  border-radius: 0.85rem;
+  border-block: var(--mp-frame-border);
 }
 
 .filter-row {
@@ -566,7 +567,7 @@ onMounted(async () => {
 .filter-chip {
   padding: 0.18rem 0.45rem;
   border: 0;
-  border-radius: 0.35rem;
+  min-block-size: 2rem;
   background: transparent;
   cursor: pointer;
   font-size: 0.8rem;
@@ -579,13 +580,13 @@ onMounted(async () => {
 
 .filter-chip:hover {
   color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.08);
+  background: var(--mp-tone);
 }
 
 .filter-chip--active,
 .filter-chip--active:hover {
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.14);
+  color: var(--mp-paper);
+  background: var(--mp-ink);
   font-weight: 700;
 }
 
@@ -593,7 +594,7 @@ onMounted(async () => {
   margin-inline-start: auto;
   padding: 0.2rem 0.5rem;
   border: 0;
-  border-radius: 0.35rem;
+  min-block-size: 2rem;
   background: transparent;
   cursor: pointer;
   font-size: 0.78rem;
@@ -606,6 +607,7 @@ onMounted(async () => {
 }
 
 .explore-empty {
+  background: var(--mp-tone-soft) var(--mp-paper) !important;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -620,10 +622,10 @@ onMounted(async () => {
   justify-content: center;
   inline-size: 4.5rem;
   block-size: 4.5rem;
-  border-radius: 1.25rem;
+  border: var(--mp-frame-border);
   margin-block-end: 1rem;
   color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.12);
+  background: var(--mp-tone);
 }
 
 .explore-grid {
@@ -636,14 +638,13 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   cursor: pointer;
-  border-radius: 0.75rem;
   outline: none;
   transition: transform 0.18s ease;
 }
 
 .explore-card:hover,
 .explore-card:focus-visible {
-  transform: translateY(-4px);
+  transform: translateY(-2px);
 }
 
 .explore-card:focus-visible .explore-cover {
@@ -652,12 +653,7 @@ onMounted(async () => {
 
 .explore-cover {
   position: relative;
-  aspect-ratio: 3 / 4.2;
   inline-size: 100%;
-  overflow: hidden;
-  border-radius: 0.75rem;
-  background: rgba(var(--v-border-color), var(--v-border-opacity));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
 }
 
 .explore-cover :deep(.v-img) {
@@ -688,7 +684,7 @@ onMounted(async () => {
   align-items: center;
   gap: 0.15rem;
   padding: 0.15rem 0.4rem;
-  border-radius: 999px;
+  border: 1px solid white;
   font-size: 0.75rem;
   font-weight: 600;
   color: #fff;
@@ -707,7 +703,7 @@ onMounted(async () => {
 
 .explore-badge {
   padding: 0.1rem 0.4rem;
-  border-radius: 999px;
+  border: 1px solid white;
   font-size: 0.68rem;
   line-height: 1.4;
   color: #fff;
@@ -747,7 +743,6 @@ onMounted(async () => {
 }
 
 .explore-skeleton {
-  border-radius: 0.75rem;
   overflow: hidden;
 }
 

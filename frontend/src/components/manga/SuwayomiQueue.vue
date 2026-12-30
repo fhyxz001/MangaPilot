@@ -116,8 +116,8 @@ onBeforeUnmount(() => {
 
 <template>
   <VCard v-if="enabled">
-    <div class="d-flex flex-wrap align-center justify-space-between gap-3 pa-4">
-      <div class="d-flex align-center gap-2">
+    <div class="queue-header d-flex flex-wrap align-center justify-space-between gap-3 pa-4">
+      <div class="d-flex flex-wrap align-center gap-2">
         <strong class="text-subtitle-1">下载队列</strong>
         <span v-if="status" class="num text-body-2 text-medium-emphasis">{{ queue.length }} 项</span>
         <VChip v-if="status" size="small" variant="tonal" :color="running ? 'success' : undefined">{{
@@ -162,9 +162,8 @@ onBeforeUnmount(() => {
     </VAlert>
     <VProgressLinear v-if="!status && loading" indeterminate aria-label="读取下载队列" />
     <div v-else-if="status && !queue.length && !error" class="pa-8 text-center text-medium-emphasis">
-      <VIcon icon="mdi-tray-arrow-down" size="large" class="mb-2" />
-      <div>下载队列为空</div>
-      <div class="text-caption mt-1">在漫画详情中选择章节下载后，可在这里查看进度。</div>
+      <div class="mp-empty-bubble"><VIcon icon="mdi-tray-arrow-down" size="20" class="me-1" />下载队列为空</div>
+      <div class="text-caption mt-4">在漫画详情中选择章节下载后，可在这里查看进度。</div>
     </div>
     <ul v-else class="queue-list">
       <li v-for="item in queue" :key="item.chapter_id" class="queue-row border-t px-4 py-3">
@@ -176,17 +175,16 @@ onBeforeUnmount(() => {
             {{ item.chapter_name || (item.chapter_number != null ? `第 ${item.chapter_number} 话` : '未命名章节') }}
           </div>
         </div>
-        <div class="queue-progress">
+        <div class="queue-progress" :class="{ failed: ['ERROR', 'FAILED'].includes(item.state) }">
           <div class="d-flex align-center justify-space-between gap-2 text-caption mb-1">
             <span :class="['ERROR', 'FAILED'].includes(item.state) ? 'text-error' : 'text-medium-emphasis'"
               >{{ labels[item.state] || '状态未知'
               }}<span v-if="item.tries > 1" class="num"> · 尝试 {{ item.tries }} 次</span></span
             >
-            <span class="num">{{ progress(item.progress) }}%</span>
+            <strong class="num">{{ progress(item.progress) }}%</strong>
           </div>
           <VProgressLinear
-            rounded
-            height="5"
+            height="6"
             :model-value="progress(item.progress)"
             :aria-label="`${item.chapter_name} 下载进度`"
             :color="['ERROR', 'FAILED'].includes(item.state) ? 'error' : 'primary'"
@@ -214,6 +212,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.queue-header {
+  background: var(--mp-tone-soft), var(--mp-paper-alt);
+  border-bottom: var(--mp-frame-border);
+}
 .queue-list {
   list-style: none;
   margin: 0;
@@ -226,7 +228,11 @@ onBeforeUnmount(() => {
   gap: 1rem;
 }
 .queue-row:hover {
-  background: var(--mp-muted);
+  background: var(--mp-tone-soft), var(--mp-hover-bg);
+}
+.queue-progress.failed {
+  border-inline-start: 3px solid var(--mp-ink);
+  padding-inline-start: 10px;
 }
 .queue-title,
 .queue-progress {

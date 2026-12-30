@@ -496,7 +496,7 @@ watch(
 
       <VCard class="detail-hero mb-4" elevation="0">
         <div class="d-flex flex-column flex-md-row gap-5">
-          <div class="detail-cover">
+          <div class="detail-cover mp-cover-frame">
             <VImg
               v-if="detail?.cover_url || selectedCandidate.cover_url"
               :src="detail?.cover_url || selectedCandidate.cover_url || ''"
@@ -708,7 +708,7 @@ watch(
 
         <div v-else-if="!resources.length && !books.length && !onlineLoading" class="empty-resource pa-6 text-center">
           <VIcon icon="mdi-book-search-outline" size="46" color="grey" />
-          <div class="text-body-1 font-weight-medium mt-2">没有找到相关资源</div>
+          <div class="mp-empty-bubble mt-2">没有找到相关资源</div>
           <div class="text-caption text-medium-emphasis mt-1">
             可尝试更换更短的标题关键词，或在站点管理中确认已启用站点和 Cookie。
           </div>
@@ -848,7 +848,7 @@ watch(
         <VRow v-if="candidates.length" dense>
           <VCol v-for="cand in candidates" :key="`${cand.source}-${cand.id}`" cols="12" sm="6" lg="4">
             <VCard class="candidate-card h-100" elevation="0" hover @click="openCandidate(cand)">
-              <div class="candidate-cover">
+              <div class="candidate-cover mp-cover-frame">
                 <VImg v-if="cand.cover_url" :src="cand.cover_url" cover>
                   <template #placeholder>
                     <div class="d-flex align-center justify-center fill-height bg-surface-variant">
@@ -960,32 +960,25 @@ watch(
 }
 
 .search-hero {
-  background: linear-gradient(135deg, rgba(var(--v-theme-primary), 0.08), rgba(var(--v-theme-secondary), 0.05));
-  border: 1px solid rgba(var(--v-theme-primary), 0.14);
-  border-radius: 14px;
+  background: var(--mp-tone-soft) var(--mp-paper) !important;
+  border-block: var(--mp-frame-border);
   padding: 20px;
 }
 
 .search-input :deep(.v-field) {
   background: rgb(var(--v-theme-surface));
-  border-radius: 12px;
 }
 
 .detail-hero,
 .resources-card {
   border: 1px solid rgba(var(--v-border-color), 0.16);
-  border-radius: 14px;
   padding: 18px;
 }
 
 .detail-cover {
   width: 190px;
   flex: 0 0 190px;
-  aspect-ratio: 0.7;
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgba(var(--v-theme-on-surface), 0.05);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  align-self: flex-start;
 }
 
 .detail-cover :deep(.v-img) {
@@ -1013,7 +1006,6 @@ watch(
   gap: 14px;
   padding: 12px;
   border: 1px solid rgba(var(--v-border-color), 0.16);
-  border-radius: 14px;
   cursor: pointer;
   transition:
     transform 0.18s ease,
@@ -1024,7 +1016,7 @@ watch(
 
 .candidate-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.1);
+  box-shadow: 3px 3px 0 var(--mp-ink);
   border-color: rgba(var(--v-theme-primary), 0.45);
 }
 
@@ -1032,10 +1024,7 @@ watch(
   position: relative;
   width: 112px;
   flex: 0 0 112px;
-  aspect-ratio: 0.7;
-  border-radius: 9px;
-  overflow: hidden;
-  background: rgba(var(--v-theme-on-surface), 0.05);
+  align-self: flex-start;
 }
 
 .candidate-cover :deep(.v-img) {
@@ -1048,7 +1037,7 @@ watch(
   left: 6px;
   bottom: 6px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border: 1px solid white;
   font-size: 12px;
   font-weight: 600;
   color: #fff;
@@ -1145,11 +1134,11 @@ watch(
 }
 
 .stat-seed {
-  color: #2e7d32;
+  color: var(--mp-ink);
 }
 
 .stat-peer {
-  color: #c62828;
+  color: var(--mp-ink-muted);
 }
 
 .stat-grab {
@@ -1157,6 +1146,7 @@ watch(
 }
 
 .empty-resource {
+  background: var(--mp-tone-soft);
   color: rgba(var(--v-theme-on-surface), 0.7);
 }
 
@@ -1169,7 +1159,6 @@ watch(
 .guide-card,
 .guide-step {
   border: 1px dashed rgba(var(--v-border-color), 0.35);
-  border-radius: 14px;
   padding: 18px;
   background: rgba(var(--v-theme-surface), 0.65);
 }
@@ -1191,7 +1180,7 @@ watch(
   font-size: 13px;
   font-weight: 700;
   color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.12);
+  background: var(--mp-tone);
 }
 
 .candidate-skeleton {
@@ -1199,21 +1188,18 @@ watch(
   gap: 12px;
   padding: 12px;
   border: 1px solid rgba(var(--v-border-color), 0.12);
-  border-radius: 14px;
 }
 
 .skeleton-cover {
   width: 112px;
   height: 158px;
   flex: 0 0 112px;
-  border-radius: 9px;
   background: rgba(var(--v-theme-on-surface), 0.07);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
 .skeleton-line {
   height: 12px;
-  border-radius: 6px;
   background: rgba(var(--v-theme-on-surface), 0.08);
   margin-bottom: 10px;
   animation: pulse 1.2s ease-in-out infinite;
@@ -1221,7 +1207,6 @@ watch(
 
 .resource-skeleton {
   border: 1px solid rgba(var(--v-border-color), 0.12);
-  border-radius: 10px;
   padding: 12px;
 }
 

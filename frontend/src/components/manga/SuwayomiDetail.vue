@@ -212,7 +212,7 @@ async function sync(ch: SuwayomiChapter, finish = false) {
         <span class="book-title flex-grow-1">{{ manga.title }}</span>
         <VBtn icon="mdi-close" variant="text" aria-label="关闭漫画详情" @click="close" />
       </VCardTitle>
-      <div class="d-flex align-center flex-wrap gap-2 px-4 pb-3">
+      <div class="d-flex align-center flex-wrap gap-2 px-4 py-3">
         <VBtn
           :color="manga.in_library ? 'default' : 'primary'"
           :variant="manga.in_library ? 'tonal' : 'flat'"
@@ -241,7 +241,7 @@ async function sync(ch: SuwayomiChapter, finish = false) {
         >{{ notice }}</VAlert
       >
       <VCardText class="pt-0">
-        <div class="text-caption text-medium-emphasis text-break">
+        <div class="text-body-2 font-weight-bold text-break">
           {{ [manga.author, manga.source_name].filter(Boolean).join(' · ') }}
         </div>
         <details v-if="manga.description" class="my-2 text-body-2">
@@ -263,8 +263,10 @@ async function sync(ch: SuwayomiChapter, finish = false) {
             <VTab value="all">全部</VTab><VTab value="unread">未读</VTab><VTab value="read">已读</VTab
             ><VTab value="downloaded">已下载</VTab>
           </VTabs>
-          <div v-if="!filtered.length" class="py-6 text-center text-medium-emphasis">没有符合条件的章节</div>
-          <div v-for="ch in filtered" :key="ch.id" class="chapter border-t">
+          <div v-if="!filtered.length" class="py-6 text-center">
+            <span class="mp-empty-bubble">没有符合条件的章节</span>
+          </div>
+          <div v-for="ch in filtered" :key="ch.id" class="chapter" :class="{ unread: !ch.is_read }">
             <button
               class="chapter-link"
               type="button"
@@ -272,7 +274,9 @@ async function sync(ch: SuwayomiChapter, finish = false) {
               :aria-label="`阅读 ${ch.name}`"
               @click="read(ch)"
             >
-              <span class="text-body-2" :class="{ 'text-medium-emphasis': ch.is_read }">{{ ch.name }}</span>
+              <span class="text-body-2" :class="ch.is_read ? 'text-medium-emphasis' : 'font-weight-bold'">{{
+                ch.name
+              }}</span>
               <span class="d-block text-caption text-medium-emphasis num">{{
                 [
                   ch.is_read ? '已读' : '未读',
@@ -304,8 +308,8 @@ async function sync(ch: SuwayomiChapter, finish = false) {
           </div>
         </template>
         <div v-else class="text-center py-6 text-medium-emphasis">
-          {{ failed ? '未能获取章节' : '暂无章节，可尝试刷新章节'
-          }}<VBtn v-if="failed" variant="text" @click="load(false)">重试</VBtn>
+          <span class="mp-empty-bubble">{{ failed ? '未能获取章节' : '暂无章节，可尝试刷新章节' }}</span>
+          <VBtn v-if="failed" variant="text" @click="load(false)">重试</VBtn>
         </div>
       </VCardText>
     </VCard>
@@ -367,11 +371,20 @@ async function sync(ch: SuwayomiChapter, finish = false) {
 .book-title {
   max-height: 5rem;
   overflow-y: auto;
+  font-weight: 800;
 }
 .chapter {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  padding-inline-start: 0.75rem;
+  border-block-start: 1px dashed var(--mp-ink-soft);
+}
+.chapter.unread {
+  box-shadow: inset 4px 0 var(--mp-ink);
+}
+.chapter:is(:hover, :focus-within) {
+  background: var(--mp-tone-soft);
 }
 .chapter-link {
   text-align: start;

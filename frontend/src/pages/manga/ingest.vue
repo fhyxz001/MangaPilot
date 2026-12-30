@@ -75,13 +75,13 @@ watch(recordPage, loadAll)
 </script>
 
 <template>
-  <div class="pa-2 pa-md-4">
+  <div class="ingest pa-2 pa-md-4">
     <div class="d-flex flex-wrap align-center justify-space-between mb-3 gap-2">
-      <div class="d-flex align-center gap-2">
+      <div class="d-flex flex-wrap align-center gap-2">
         <VBtn variant="text" prepend-icon="mdi-arrow-left" to="/manga">返回书架</VBtn>
         <h2 class="text-h6 font-weight-bold">下载整理入库（qBittorrent）</h2>
       </div>
-      <div class="d-flex gap-2">
+      <div class="d-flex flex-wrap gap-2">
         <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="loadAll">刷新</VBtn>
         <VBtn color="primary" prepend-icon="mdi-auto-fix" :loading="Boolean(status?.running)" @click="runAllIngest">
           一键整理待入库任务
@@ -94,13 +94,13 @@ watch(recordPage, loadAll)
     <VAlert v-if="status?.running" type="info" variant="tonal" class="mb-3">
       正在入库：{{ status.current_name || '扫描已完成任务...' }} （已处理 {{ status.processed }}，成功
       {{ status.completed }}，跳过 {{ status.skipped }}，失败 {{ status.failed }}）
-      <VProgressLinear indeterminate color="primary" class="mt-2" />
+      <VProgressLinear indeterminate color="primary" class="mt-2" height="6" aria-label="入库进度" />
     </VAlert>
 
     <!-- 手动路径入库 -->
     <VCard class="mb-4 pa-3">
-      <div class="text-subtitle-2 mb-2">
-        手动路径整理入库（自动改名、解压嵌套包、转 CBZ、写 ComicInfo.xml、按系列/卷归位）
+      <div class="text-body-2 mb-3">
+        <strong>手动路径整理入库</strong>（自动改名、解压嵌套包、转 CBZ、写 ComicInfo.xml、按系列/卷归位）
       </div>
       <div class="d-flex flex-wrap gap-2 align-center">
         <VTextField
@@ -181,7 +181,7 @@ watch(recordPage, loadAll)
             </td>
           </tr>
           <tr v-if="!candidates.length">
-            <td colspan="6" class="text-center text-medium-emphasis py-6">暂无已完成任务</td>
+            <td colspan="6" class="text-center py-6"><span class="mp-empty-bubble">暂无已完成任务</span></td>
           </tr>
         </tbody>
       </VTable>
@@ -209,7 +209,7 @@ watch(recordPage, loadAll)
             <td class="text-caption text-medium-emphasis">{{ r.message || r.stage || '-' }}</td>
           </tr>
           <tr v-if="!records.length">
-            <td colspan="4" class="text-center text-medium-emphasis py-6">暂无入库记录</td>
+            <td colspan="4" class="text-center py-6"><span class="mp-empty-bubble">暂无入库记录</span></td>
           </tr>
         </tbody>
       </VTable>
@@ -217,3 +217,23 @@ watch(recordPage, loadAll)
     </VCard>
   </div>
 </template>
+
+<style scoped>
+.ingest .v-card-title {
+  white-space: normal;
+  border-bottom: var(--mp-frame-border);
+}
+.ingest th {
+  white-space: nowrap;
+}
+.ingest td:not([colspan]) {
+  overflow-wrap: anywhere;
+}
+.ingest td:first-child:not([colspan]) {
+  min-width: 9rem;
+  font-weight: 600;
+}
+.ingest td.text-caption {
+  min-width: 8rem;
+}
+</style>

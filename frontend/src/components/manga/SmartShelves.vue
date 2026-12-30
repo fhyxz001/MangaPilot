@@ -158,12 +158,18 @@ function submit(save: boolean) {
         @click="toggle"
         >高级筛选{{ count ? ` · ${count}` : '' }}</VBtn
       >
-      <VChip :color="!Object.keys(current).length ? 'primary' : undefined" @click="apply({})">全部漫画</VChip>
+      <VChip
+        :class="{ 'is-selected': !Object.keys(current).length }"
+        :aria-pressed="!Object.keys(current).length"
+        @click="apply({})"
+        >全部漫画</VChip
+      >
       <VChip
         v-for="s in saved"
         :key="`custom-${s.name}`"
         prepend-icon="mdi-bookshelf"
-        :color="match?.name === s.name ? 'primary' : undefined"
+        :class="{ 'is-selected': match?.name === s.name }"
+        :aria-pressed="match?.name === s.name"
         closable
         @click="apply(s.filters)"
         @click:close.stop="persist(saved.filter(item => item !== s))"
@@ -172,7 +178,8 @@ function submit(save: boolean) {
       <VChip
         v-for="s in presets"
         :key="s.name"
-        :color="match?.name === s.name ? 'primary' : undefined"
+        :class="{ 'is-selected': match?.name === s.name }"
+        :aria-pressed="match?.name === s.name"
         @click="apply(s.filters)"
         >{{ s.name }}</VChip
       >
@@ -244,6 +251,9 @@ function submit(save: boolean) {
 }
 .smart-track > * {
   flex-shrink: 0;
+}
+.smart-track > .v-chip:not(.is-selected):hover {
+  background: var(--mp-tone-soft) !important;
 }
 .fields {
   display: grid;

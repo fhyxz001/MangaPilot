@@ -234,7 +234,10 @@ async function leave() {
   if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
   if (router.options.history.state.back) router.back()
   else if (cloudSource.value?.source === '115') {
-    await router.replace({ path: '/manga/115', query: cloudSource.value.cid ? { cid: cloudSource.value.cid } : undefined })
+    await router.replace({
+      path: '/manga/115',
+      query: cloudSource.value.cid ? { cid: cloudSource.value.cid } : undefined,
+    })
   } else if (book.value?.series_id) await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
   else await router.replace('/manga')
 }
@@ -480,11 +483,7 @@ onBeforeUnmount(stop)
           <div class="sheets" :class="{ spread }">
             <div v-for="n in pages" :key="`${book.id}:${n}`" class="sheet" :data-page="n">
               <div v-if="failed.has(n)" class="bad">
-                第 {{ n }} 页加载失败<button
-                  @click.stop="retryPage(n)"
-                >
-                  重试
-                </button>
+                第 {{ n }} 页加载失败<button @click.stop="retryPage(n)">重试</button>
               </div>
               <img
                 v-else
@@ -507,6 +506,7 @@ onBeforeUnmount(stop)
             min="1"
             :max="total"
             :value="page"
+            :style="{ '--read': `${total > 1 ? ((page - 1) / (total - 1)) * 100 : 100}%` }"
             aria-label="阅读进度"
             @input="jump(Number(($event.target as HTMLInputElement).value))"
           />
@@ -658,7 +658,7 @@ aside,
 .notice,
 .bad,
 .center {
-  background: rgba(17, 17, 17, 0.92);
+  background: #111;
   color: #f5f5f5;
 }
 .chrome {
@@ -669,8 +669,8 @@ aside,
   display: flex;
   align-items: center;
   gap: 8px;
-  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.14) 1px, transparent 1.1px);
-  background-size: 6px 6px;
+  background-image: radial-gradient(circle, #ffffff1a 1px, transparent 1.1px);
+  background-size: 7px 7px;
 }
 .top {
   top: 0;
@@ -683,10 +683,33 @@ aside,
   border-top: 1.5px solid #f5f5f5;
 }
 .bottom input[type='range'] {
-  accent-color: #ffffff;
-  background: repeating-linear-gradient(-45deg, #f5f5f5 0 4px, #777777 4px 6px);
-  height: 6px;
+  appearance: none;
+  height: 42px;
+  background:
+    repeating-linear-gradient(-45deg, #fff 0 4px, #888 4px 6px) left center / var(--read) 6px no-repeat,
+    linear-gradient(#555, #555) center / 100% 6px no-repeat;
+  cursor: pointer;
   border-radius: 0;
+}
+.bottom input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  background: white;
+  border: 2px solid #111;
+  outline: 1px solid white;
+}
+.bottom input::-moz-range-thumb {
+  width: 12px;
+  height: 18px;
+  background: white;
+  border: 2px solid #111;
+  outline: 1px solid white;
+  border-radius: 0;
+}
+.bottom span {
+  font-weight: 800;
+  white-space: nowrap;
 }
 .bottom input,
 .heading {
@@ -700,7 +723,7 @@ aside,
   white-space: nowrap;
 }
 small {
-  color: #c4c9d2;
+  color: #ccc;
 }
 button {
   display: inline-flex;
@@ -708,15 +731,15 @@ button {
   justify-content: center;
   gap: 4px;
   color: inherit;
-  border-radius: 10px;
+  border-radius: 2px;
   min-width: 42px;
   min-height: 42px;
   padding: 6px;
 }
-button:hover,
+button:enabled:hover,
 button:focus-visible {
-  background: #ffffff1c;
-  color: var(--accent);
+  background: #fff;
+  color: #111;
 }
 button:disabled {
   opacity: 0.4;
@@ -734,7 +757,16 @@ aside {
   align-content: start;
   overflow: auto;
   padding: calc(20px + env(safe-area-inset-top)) 20px 32px;
-  box-shadow: 0 0 36px #0006;
+  border-inline-start: 2px solid #fff;
+  box-shadow: -4px 0 #111;
+}
+aside .line:first-child {
+  border-bottom: 2px solid #fff;
+  font-size: 1.1rem;
+}
+aside button:not([title]) {
+  border: 1px solid currentColor;
+  margin: 2px;
 }
 .line,
 label {
@@ -747,9 +779,10 @@ select,
 input[type='number'] {
   max-width: 70%;
   color: white;
-  background: #30363e;
+  background: #222;
+  border: 1px solid #bbb;
   padding: 9px;
-  border-radius: 8px;
+  border-radius: 2px;
 }
 .notice,
 .center {
@@ -760,7 +793,7 @@ input[type='number'] {
   z-index: 5;
   padding: 10px 18px;
   border: 2px solid #111111;
-  border-radius: 999px;
+  border-radius: 24px;
   background: #ffffff;
   color: #111111;
   font-weight: 700;
@@ -777,14 +810,31 @@ input[type='number'] {
   margin: 40px auto;
   border: 2px solid #f5f5f5;
 }
-.notice button {
+.notice::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 32%;
+  width: 12px;
+  height: 12px;
+  transform: translateY(-50%) rotate(45deg);
+  background: white;
+  box-shadow: 3px 3px #111;
+}
+.notice button,
+.center button {
   color: #111111;
   text-decoration: underline;
   font-weight: 800;
 }
-.bad button,
-.center button {
-  color: var(--accent);
+:is(.notice, .center) button:is(:hover, :focus-visible) {
+  color: white;
+  background: #111;
+}
+@media (forced-colors: active) {
+  .bottom input[type='range'] {
+    appearance: auto;
+  }
 }
 @media (max-width: 480px) {
   .chrome {

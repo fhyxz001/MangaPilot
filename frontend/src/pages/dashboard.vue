@@ -15,7 +15,6 @@ import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 import MangaDashboardView from '@/views/dashboard/MangaDashboardView.vue'
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
-const ClassicDashboardView = defineAsyncComponent(() => import('@/views/dashboard/ClassicDashboardView.vue'))
 
 const router = useRouter()
 
@@ -34,7 +33,7 @@ function readStored<T extends string>(key: string, allowed: readonly T[], fallba
   return fallback
 }
 
-const viewMode = ref<'library' | '3d' | 'classic'>('library')
+const viewMode = ref<'library' | '3d'>('library')
 const isTheater = ref(false)
 const isStagePaused = ref(false)
 
@@ -240,18 +239,8 @@ onBeforeUnmount(() => {
           </div>
           <div class="d-flex flex-wrap justify-center gap-2">
             <VBtn variant="text" @click="openDashboard">返回看板</VBtn>
-            <VBtn
-              v-if="shelfSource === '115'"
-              variant="outlined"
-              @click="shelfSource = 'local'"
-              >切换本地书架</VBtn
-            >
-            <VBtn
-              v-else
-              variant="outlined"
-              @click="shelfSource = '115'"
-              >切换 115 云书架</VBtn
-            >
+            <VBtn v-if="shelfSource === '115'" variant="outlined" @click="shelfSource = 'local'">切换本地书架</VBtn>
+            <VBtn v-else variant="outlined" @click="shelfSource = '115'">切换 115 云书架</VBtn>
             <VBtn v-if="libraryFailed" color="primary" @click="loadMangaLibrary">重试</VBtn>
             <VBtn v-else-if="!libraryLoading" color="primary" @click="openLibrary">
               {{ shelfSource === '115' ? '前往 115 云书架' : '前往本地书架' }}
@@ -360,22 +349,12 @@ onBeforeUnmount(() => {
       </section>
     </Teleport>
 
-    <MangaDashboardView v-else-if="viewMode === 'library'" @shelf="showShelf" @system="viewMode = 'classic'" />
-    <div v-else class="classic-dashboard-wrap">
-      <div class="classic-dashboard-banner">
-        <button type="button" class="classic-back-btn" @click="openDashboard">
-          <VIcon icon="mdi-arrow-left" size="18" />
-          <span>返回漫画看板</span>
-        </button>
-      </div>
-      <ClassicDashboardView />
-    </div>
+    <MangaDashboardView v-else @shelf="showShelf" />
   </div>
 </template>
 
 <style scoped lang="scss">
-.mp-home-root,
-.classic-dashboard-wrap {
+.mp-home-root {
   inline-size: 100%;
 }
 
@@ -432,8 +411,7 @@ onBeforeUnmount(() => {
 }
 
 .shelf-floating-bar__controls,
-.shelf-caption-pill,
-.classic-back-btn {
+.shelf-caption-pill {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -446,8 +424,7 @@ onBeforeUnmount(() => {
   pointer-events: auto;
 }
 
-.shelf-caption-pill,
-.classic-back-btn {
+.shelf-caption-pill {
   max-inline-size: 100%;
   min-block-size: 46px;
   padding-inline: 1rem;
@@ -533,12 +510,6 @@ onBeforeUnmount(() => {
 .spotlight-swap-enter-from,
 .spotlight-swap-leave-to {
   opacity: 0;
-}
-
-.classic-dashboard-banner {
-  display: flex;
-  justify-content: flex-end;
-  margin-block-end: 0.75rem;
 }
 
 @media (max-width: 900px) {

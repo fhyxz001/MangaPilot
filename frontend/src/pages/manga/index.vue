@@ -490,7 +490,7 @@ onActivated(() => {
     </VAlert>
 
     <!-- 操作栏 -->
-    <VCard class="mb-4 pa-3">
+    <VCard class="shelf-controls mb-4 pa-3">
       <VTabs v-model="activeTab" density="compact" show-arrows color="primary">
         <VTab value="shelf">书架（{{ totalSeries }}）</VTab>
         <VTab value="corrupt">坏包（{{ stats?.corrupt_count ?? 0 }}）</VTab>
@@ -572,6 +572,7 @@ onActivated(() => {
               size="small"
               class="filter-chip"
               :class="{ 'is-selected': storageFilter === opt.value }"
+              :aria-pressed="storageFilter === opt.value"
               @click="storageFilter = opt.value"
             >
               {{ opt.label }}
@@ -591,6 +592,7 @@ onActivated(() => {
               size="small"
               class="filter-chip"
               :class="{ 'is-selected': ratingRange === opt.value }"
+              :aria-pressed="ratingRange === opt.value"
               @click="ratingRange = opt.value"
             >
               {{ opt.label }}
@@ -669,7 +671,7 @@ onActivated(() => {
       <VRow v-if="seriesList.length > 0" dense>
         <VCol v-for="series in seriesList" :key="series.id" cols="6" sm="4" md="3" lg="2">
           <VCard class="h-100 cursor-pointer manga-card" hover @click="openSeries(series.id)">
-            <div class="manga-cover-wrap">
+            <div class="mp-cover-frame manga-cover-wrap">
               <VCheckboxBtn
                 v-if="picking"
                 v-model="selectedIds"
@@ -679,14 +681,14 @@ onActivated(() => {
                 color="primary"
                 @click.stop
               />
-              <VImg v-if="series.cover_url" :src="series.cover_url" cover aspect-ratio="0.7">
+              <VImg v-if="series.cover_url" :src="series.cover_url" cover height="100%">
                 <template #placeholder>
-                  <div class="d-flex align-center justify-center fill-height bg-surface-variant">
+                  <div class="cover-placeholder d-flex align-center justify-center fill-height">
                     <VIcon icon="mdi-book-open-page-variant" size="36" color="grey" />
                   </div>
                 </template>
               </VImg>
-              <div v-else class="d-flex align-center justify-center bg-surface-variant" style="aspect-ratio: 0.7">
+              <div v-else class="cover-placeholder d-flex align-center justify-center fill-height">
                 <VIcon icon="mdi-book-open-page-variant-outline" size="42" color="grey" />
               </div>
               <div class="manga-badges">
@@ -699,12 +701,9 @@ onActivated(() => {
                 </span>
                 <span v-if="series.archived_count" class="mp-speech-badge"> 已归档 </span>
               </div>
-              <div v-if="series.item_count" class="manga-hover-bar">
-                <span class="mp-speech-badge num">{{ series.item_count }} 卷/话</span>
-              </div>
             </div>
             <VCardText class="pa-2">
-              <div class="text-subtitle-2 font-weight-medium text-truncate" :title="series.title">
+              <div class="text-subtitle-2 font-weight-bold text-truncate" :title="series.title">
                 {{ series.title_zh || series.title }}
               </div>
               <div class="text-caption text-medium-emphasis text-truncate">
@@ -716,7 +715,7 @@ onActivated(() => {
                 >
                 <span v-else-if="series.archived_count" class="text-info"> 已归档 {{ series.archived_count }} 项 </span>
                 <span v-else>0 卷/话</span>
-                <span v-if="series.rating" class="text-amber-darken-2">★ {{ series.rating }}</span>
+                <span v-if="series.rating" class="text-no-wrap font-weight-bold">★ {{ series.rating }}</span>
                 <MoreActions v-if="!picking" compact :label="`${series.title} 的操作`">
                   <VListItem title="查看详情" prepend-icon="mdi-book-open-outline" @click="openSeries(series.id)" />
                   <VListItem
@@ -739,11 +738,11 @@ onActivated(() => {
       </VRow>
       <div v-else-if="!loading" class="shelf-empty">
         <template v-if="stats?.series_count">
-          <span>没有符合条件的漫画。</span>
+          <span class="mp-empty-bubble">没有符合条件的漫画。</span>
           <VBtn variant="outlined" size="small" @click="resetAllFilters">清空筛选</VBtn>
         </template>
         <template v-else>
-          <span>书架暂无漫画。</span>
+          <span class="mp-empty-bubble">书架暂无漫画。</span>
           <VBtn variant="outlined" size="small" to="/manga/ingest">前往入库</VBtn>
         </template>
       </div>
@@ -776,7 +775,9 @@ onActivated(() => {
             <td class="text-caption text-medium-emphasis">{{ item.file_path }}</td>
           </tr>
           <tr v-if="!corruptItems.length">
-            <td colspan="5" class="text-center text-medium-emphasis py-6">未检测到坏包 🎉</td>
+            <td colspan="5" class="text-center text-medium-emphasis py-6">
+              <VIcon icon="mdi-check-circle-outline" /> 未检测到坏包
+            </td>
           </tr>
         </tbody>
       </VTable>
@@ -1050,6 +1051,9 @@ onActivated(() => {
 </template>
 
 <style scoped>
+.shelf-controls.v-card {
+  border-block-start: 3px solid var(--mp-ink) !important;
+}
 .shelf-toolbar {
   display: grid;
   gap: 10px;
@@ -1059,6 +1063,8 @@ onActivated(() => {
   grid-template-columns: minmax(0, 1fr) 11rem;
   gap: 0.625rem;
   align-items: center;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--mp-ink);
 }
 .shelf-search > * {
   min-width: 0;
@@ -1087,53 +1093,33 @@ onActivated(() => {
   font-weight: 700;
   color: var(--mp-muted-fg);
 }
-.filter-chip {
-  border: 1px solid var(--mp-ink, #111) !important;
-  background: var(--mp-surface) !important;
-  color: var(--mp-ink, #111) !important;
-  border-radius: 0 !important;
-  cursor: pointer;
+.filter-chip:not(.is-selected):hover {
+  background: var(--mp-tone-soft) !important;
 }
-.filter-chip.is-selected {
-  background-image: var(--mp-tone-strong) !important;
-  font-weight: 800;
-  box-shadow: 2px 2px 0 var(--mp-ink, #111);
+.manga-card.v-card {
+  border: 0 !important;
+  box-shadow: none !important;
 }
-.manga-card {
-  border: 1.5px solid var(--mp-ink, #111) !important;
-  border-radius: 0 !important;
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+.manga-card:is(:hover, :focus-within) .v-card-text {
+  background: var(--mp-tone-soft);
+  box-shadow: inset 0 -2px var(--mp-ink);
 }
-.manga-card:hover {
-  box-shadow: 3px 3px 0 var(--mp-ink, #111) !important;
-  transform: translate(-1px, -1px);
-}
-.manga-hover-bar {
-  position: absolute;
-  inset: auto 6px 6px 6px;
-  display: flex;
-  justify-content: flex-end;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  pointer-events: none;
-}
-.manga-card:hover .manga-hover-bar,
-.manga-card:focus-within .manga-hover-bar {
-  opacity: 1;
+.cover-placeholder {
+  background: var(--mp-tone);
 }
 .shelf-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 22px;
   min-height: 180px;
   padding: 24px;
-  border: 1px dashed var(--mp-ink, #111);
-  background-image: var(--mp-tone-soft);
+  border: var(--mp-thin-border);
+  background: var(--mp-tone-soft);
   font-size: 0.92rem;
 }
-@media (max-width: 60rem) {
+@media (width < 960px) {
   .shelf-search {
     grid-template-columns: minmax(0, 1fr) 9.5rem auto;
   }

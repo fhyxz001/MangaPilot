@@ -171,9 +171,9 @@ async function copyAddress() {
               >清空历史</VBtn
             >
           </div>
-          <div v-if="!loading && !entries.length" class="text-center pa-8">
+          <div v-if="!loading && !entries.length" class="reading-empty text-center pa-8">
             <VIcon icon="mdi-book-open-blank-variant" size="42" color="secondary" />
-            <p class="my-3">
+            <p class="mp-empty-bubble mt-3 mb-6">
               {{
                 view === 'recommend' ? '暂无更多未读漫画' : view === 'history' ? '还没有阅读记录' : '这份书单还是空的'
               }}
@@ -186,7 +186,7 @@ async function copyAddress() {
               :key="'created' in item ? `${item.id}-${item.created}` : item.id"
               class="book"
             >
-              <div class="cover">
+              <div class="mp-cover-frame cover">
                 <VImg v-if="item.cover" :src="item.cover" cover width="100%" height="100%" />
                 <VIcon v-else icon="mdi-book-open-outline" size="32" />
               </div>
@@ -248,6 +248,11 @@ async function copyAddress() {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
+.reading-empty {
+  display: grid;
+  justify-items: center;
+  background: var(--mp-tone-soft);
+}
 .shelf-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 335px), 1fr));
@@ -258,22 +263,22 @@ async function copyAddress() {
   grid-template-columns: min(31%, 108px) minmax(0, 1fr);
   gap: 14px;
   padding: 12px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  border-radius: 14px;
+  border-block-start: var(--mp-frame-border);
+  border-block-end: var(--mp-thin-border);
   position: relative;
 }
 .book:focus-within,
 .book:hover {
-  border-color: rgb(var(--v-theme-primary));
+  background: var(--mp-tone-soft);
 }
 .cover {
   display: grid;
   place-items: center;
-  aspect-ratio: 0.7;
-  background: rgba(var(--v-theme-primary), 0.08);
-  border-radius: 9px;
-  overflow: hidden;
-  color: rgb(var(--v-theme-primary));
+  align-self: start;
+  width: 100%;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--mp-ink-muted);
 }
 .book-body {
   display: flex;

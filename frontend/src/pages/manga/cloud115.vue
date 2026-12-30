@@ -91,7 +91,13 @@ const isIndexRunning = computed(() => Boolean(indexStatus.value?.running || sync
 const currentBreadcrumbPath = computed(() => {
   if (currentCid.value === '0') return '/'
   if (breadcrumbs.value.length <= 1) return `/${currentCid.value}`
-  return '/' + breadcrumbs.value.slice(1).map(item => item.name).join('/')
+  return (
+    '/' +
+    breadcrumbs.value
+      .slice(1)
+      .map(item => item.name)
+      .join('/')
+  )
 })
 const scheduleLabel = computed(() => {
   const cfg = indexStatus.value || indexConfig.value
@@ -237,9 +243,7 @@ async function toggleMangaDir(dir: U115MangaDir) {
   error.value = ''
   try {
     const exists = configuredCidSet.value.has(dir.cid)
-    const next = exists
-      ? indexConfig.value.dirs.filter(item => item.cid !== dir.cid)
-      : [...indexConfig.value.dirs, dir]
+    const next = exists ? indexConfig.value.dirs.filter(item => item.cid !== dir.cid) : [...indexConfig.value.dirs, dir]
     await persistDirs(next)
   } catch (err) {
     error.value = getErrorMessage(err, '保存漫画目录失败')
@@ -312,7 +316,13 @@ function openIndexedReader(bookId: number | null, cid: string) {
 
 function jumpToConfiguredDir(dir: U115MangaDir) {
   activeTab.value = 'browse'
-  breadcrumbs.value = dir.cid === '0' ? [{ id: '0', name: '根目录' }] : [{ id: '0', name: '根目录' }, { id: dir.cid, name: dir.name }]
+  breadcrumbs.value =
+    dir.cid === '0'
+      ? [{ id: '0', name: '根目录' }]
+      : [
+          { id: '0', name: '根目录' },
+          { id: dir.cid, name: dir.name },
+        ]
   void router.replace({ path: '/manga/115', query: dir.cid === '0' ? {} : { cid: dir.cid } })
   void loadDirectory(dir.cid)
 }
@@ -604,7 +614,7 @@ onBeforeUnmount(() => {
           </MoreActions>
         </template>
       </ShelfHeader>
-      <div class="d-flex flex-wrap align-center gap-x-4 gap-y-1 text-caption text-medium-emphasis num">
+      <div class="cloud-summary d-flex flex-wrap align-center gap-x-4 gap-y-1 text-caption text-medium-emphasis num">
         <template v-if="connected">
           <span>{{ indexConfig.dirs.length }} 个漫画目录</span>
           <span>{{ indexStatus?.series_count ?? 0 }} 部系列</span>
@@ -634,7 +644,7 @@ onBeforeUnmount(() => {
           已请求 {{ indexStatus?.requests ?? 0 }} 次 · 已发现 {{ indexStatus?.series_found ?? 0 }} 部
         </span>
       </div>
-      <VProgressLinear indeterminate color="primary" rounded height="5" />
+      <VProgressLinear indeterminate color="primary" height="6" aria-label="建立 115 索引" />
     </VAlert>
     <VAlert
       v-else-if="connected && indexStatus?.last_sync_error"
@@ -652,7 +662,7 @@ onBeforeUnmount(() => {
 
     <!-- 未授权：扫码登录 -->
     <VCard v-else-if="!connected" class="mx-auto pa-6 pa-md-8 text-center" max-width="460" variant="outlined">
-      <VAvatar color="info" variant="tonal" size="64" class="mb-4">
+      <VAvatar color="primary" variant="outlined" rounded="0" size="64" class="mb-4">
         <VIcon icon="mdi-qrcode-scan" size="34" />
       </VAvatar>
       <h2 class="text-h6 font-weight-bold mb-2">授权登录 115 网盘</h2>
@@ -661,8 +671,8 @@ onBeforeUnmount(() => {
       </p>
 
       <div v-if="qrImage" class="d-flex flex-column align-center mb-4">
-        <div class="pa-3 rounded-lg bg-white elevation-2 mb-3">
-          <img :src="qrImage" alt="115 授权二维码" width="220" height="220" style="display: block" />
+        <div class="cloud-qr pa-3 bg-white mb-3">
+          <img :src="qrImage" alt="115 授权二维码" width="220" height="220" />
         </div>
         <div class="text-body-2" :class="qrExpired ? 'text-error' : 'text-medium-emphasis'">
           {{ qrTip }}
@@ -672,7 +682,7 @@ onBeforeUnmount(() => {
         {{ qrTip }}
       </div>
 
-      <VBtn color="info" size="large" prepend-icon="mdi-qrcode-scan" :loading="qrLoading" @click="startQrAuth">
+      <VBtn color="primary" size="large" prepend-icon="mdi-qrcode-scan" :loading="qrLoading" @click="startQrAuth">
         {{ qrImage ? '刷新二维码' : '生成授权二维码' }}
       </VBtn>
     </VCard>
@@ -743,15 +753,24 @@ onBeforeUnmount(() => {
 
         <VRow v-if="indexSeries.length" dense>
           <VCol v-for="item in indexSeries" :key="item.id" cols="12" sm="6" md="4" lg="3">
-            <VCard class="h-100 d-flex flex-column cloud-index-card" variant="outlined" hover @click="openSeriesDetail(item)">
+            <VCard
+              class="h-100 d-flex flex-column cloud-index-card"
+              variant="outlined"
+              hover
+              @click="openSeriesDetail(item)"
+            >
               <VCardText class="flex-grow-1 pb-2">
                 <div class="d-flex align-start justify-space-between gap-2 mb-1">
                   <div class="text-subtitle-1 font-weight-bold text-truncate" :title="item.title">
                     {{ item.title }}
                   </div>
-                  <VChip size="x-small" color="info" variant="tonal" class="flex-shrink-0">
-                    {{ item.picture_count > 0 && item.book_count === 1 ? `${item.picture_count} 页` : `${item.book_count} 卷` }}
-                  </VChip>
+                  <span class="mp-speech-badge flex-shrink-0">
+                    {{
+                      item.picture_count > 0 && item.book_count === 1
+                        ? `${item.picture_count} 页`
+                        : `${item.book_count} 卷`
+                    }}
+                  </span>
                 </div>
                 <div class="text-caption text-medium-emphasis text-truncate mb-2" :title="item.path">
                   <VIcon icon="mdi-folder-outline" size="13" class="me-1" />{{ item.root_name }} · {{ item.path }}
@@ -762,7 +781,7 @@ onBeforeUnmount(() => {
                 </div>
               </VCardText>
               <VDivider />
-              <VCardActions class="px-3 py-2">
+              <VCardActions class="cloud-actions px-3 py-2">
                 <VBtn
                   size="small"
                   color="primary"
@@ -781,8 +800,8 @@ onBeforeUnmount(() => {
         </VRow>
 
         <VCard v-else-if="!loadingIndex" class="pa-8 text-center" variant="outlined">
-          <VIcon icon="mdi-cloud-search-outline" size="44" class="mb-2 opacity-60" />
-          <div class="text-subtitle-1 font-weight-medium mb-1">
+          <div class="mp-empty-bubble mb-4">
+            <VIcon icon="mdi-cloud-search-outline" size="22" class="me-1" />
             {{
               !indexConfig.dirs.length
                 ? '尚未配置 115 漫画目录'
@@ -844,7 +863,7 @@ onBeforeUnmount(() => {
         </VCard>
 
         <VCard variant="outlined">
-          <div class="d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3 border-b">
+          <div class="cloud-toolbar d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3">
             <div class="d-flex flex-wrap align-center gap-1">
               <VBtn
                 icon="mdi-arrow-up"
@@ -901,12 +920,17 @@ onBeforeUnmount(() => {
             <div class="text-body-2 text-medium-emphasis">正在读取 115 目录…</div>
           </div>
 
-          <div v-else-if="!folders.length && !books.length" class="pa-10 text-center text-medium-emphasis">
-            <VIcon icon="mdi-folder-open-outline" size="42" class="mb-2 opacity-60" />
-            <div>当前目录没有子文件夹或支持的漫画文件（zip/cbz/rar/cbr/pdf/图片）</div>
+          <div v-else-if="!folders.length && !books.length" class="pa-6 text-center">
+            <div class="mp-empty-bubble">
+              <VIcon
+                icon="mdi-folder-open-outline"
+                size="22"
+                class="me-1"
+              />当前目录没有子文件夹或支持的漫画文件（zip/cbz/rar/cbr/pdf/图片）
+            </div>
           </div>
 
-          <VList v-else lines="one" class="py-1">
+          <VList v-else lines="one" class="cloud-files py-1">
             <VListItem
               v-for="folder in folders"
               :key="`dir-${folder.id}`"
@@ -1017,7 +1041,7 @@ onBeforeUnmount(() => {
               </template>
             </VListItem>
           </VList>
-          <div v-else class="pa-8 text-center text-medium-emphasis">暂无卷话记录</div>
+          <div v-else class="pa-8 text-center"><span class="mp-empty-bubble">暂无卷话记录</span></div>
         </VCardText>
       </VCard>
     </VDialog>
@@ -1144,7 +1168,46 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cloud-summary {
+  border-top: var(--mp-thin-border);
+  padding-block-start: 8px;
+}
+.cloud-qr {
+  max-width: 100%;
+  border: 2px solid #111;
+}
+.cloud-qr img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.cloud-toolbar {
+  border-bottom: var(--mp-frame-border);
+  background: var(--mp-tone-soft), var(--mp-paper);
+}
 .cloud-index-card {
   cursor: pointer;
+  border-block-start: var(--mp-frame-border);
+  overflow-wrap: anywhere;
+}
+.cloud-actions {
+  background: var(--mp-hatch-soft), var(--mp-paper);
+}
+.cloud-index-card:is(:hover, :focus-within) .cloud-actions {
+  background: var(--mp-tone), var(--mp-paper-alt);
+}
+.cloud-files .v-list-item + .v-list-item {
+  border-top: var(--mp-thin-border);
+}
+@media (max-width: 600px) {
+  .cloud-files .v-list-item {
+    grid-template-areas: 'prepend content' 'append append';
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 4px;
+    padding-block: 8px;
+  }
+  .cloud-files :deep(.v-list-item__append) {
+    justify-self: end;
+  }
 }
 </style>

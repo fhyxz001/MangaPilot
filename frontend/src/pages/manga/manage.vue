@@ -80,7 +80,7 @@ const panelProps = computed(() =>
       >选择范围无效，请返回书架重新选择最多 500 部漫画。</VAlert
     >
     <template v-else>
-      <div v-if="ids" class="d-flex align-center flex-wrap gap-2">
+      <div v-if="ids" class="selection-bar d-flex align-center flex-wrap gap-2">
         <VChip color="primary" prepend-icon="mdi-checkbox-marked-circle-outline">已选 {{ ids.length }} 部</VChip>
         <span class="text-body-2">{{
           scoped ? '当前面板使用所选系列' : '当前面板展示全库，保留所选系列用于批量操作'
@@ -104,13 +104,18 @@ const panelProps = computed(() =>
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
+.selection-bar {
+  background: var(--mp-hatch-soft), var(--mp-paper);
+  border-inline-start: 4px solid var(--mp-ink);
+  padding: 8px 12px;
+}
 nav {
   display: flex;
   flex-wrap: wrap;
   padding: 4px;
   gap: 4px;
   background: var(--mp-paper);
-  border: 1.5px solid var(--mp-ink);
+  border: var(--mp-frame-border);
 }
 nav a {
   display: flex;
@@ -120,16 +125,16 @@ nav a {
   gap: 7px;
   color: inherit;
   font-size: 0.9rem;
+  min-height: 44px;
   padding: 10px;
 }
 nav a:hover,
 nav a:focus-visible {
-  background-image: var(--mp-tone-soft);
+  background: var(--mp-tone), var(--mp-hover-bg);
 }
 nav a[aria-current] {
-  color: var(--mp-ink);
-  background-image: var(--mp-tone-strong);
-  border: 1.5px solid var(--mp-ink);
+  color: var(--mp-paper);
+  background: var(--mp-ink);
   font-weight: 800;
 }
 @media (max-width: 600px) {

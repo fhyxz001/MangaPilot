@@ -436,14 +436,14 @@ watch(seriesId, loadDetail)
       />
       <VRow class="detail-hero__content">
         <VCol cols="12" sm="4" md="2" class="series-cover">
-          <VImg v-if="series.cover_url" :src="series.cover_url" cover aspect-ratio="0.7" class="rounded" />
-          <div v-else class="d-flex align-center justify-center rounded bg-surface-variant" style="aspect-ratio: 0.7">
-            <VIcon icon="mdi-book-open-page-variant-outline" size="48" color="grey" />
+          <div class="mp-cover-frame series-jacket">
+            <VImg v-if="series.cover_url" :src="series.cover_url" cover height="100%" />
+            <VIcon v-else icon="mdi-book-open-page-variant-outline" size="48" />
           </div>
         </VCol>
-        <VCol cols="12" sm="8" md="7" lg="7">
+        <VCol cols="12" sm="8" md="7" lg="7" class="series-info">
           <div class="d-flex flex-wrap align-center gap-2 mb-2">
-            <h2 class="text-h5 font-weight-bold text-break">{{ series.title_zh || series.title }}</h2>
+            <h2 class="series-title text-break">{{ series.title_zh || series.title }}</h2>
             <VChip :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color" size="small">
               {{ (MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).label }}
             </VChip>
@@ -463,9 +463,7 @@ watch(seriesId, loadDetail)
             >
               #{{ series.metadata_id }}
             </VBtn>
-            <VChip v-if="series.rating" size="small" color="amber-darken-2" variant="tonal">
-              ★ {{ series.rating }}
-            </VChip>
+            <VChip v-if="series.rating" size="small" color="primary" variant="tonal"> ★ {{ series.rating }} </VChip>
           </div>
 
           <div class="text-body-2 text-medium-emphasis mb-2">
@@ -480,7 +478,7 @@ watch(seriesId, loadDetail)
           </div>
 
           <div class="d-flex flex-wrap gap-1 mb-2">
-            <VChip v-for="a in series.authors" :key="`a-${a}`" size="x-small" color="primary" variant="tonal">
+            <VChip v-for="a in series.authors" :key="`a-${a}`" size="small" color="primary" variant="flat">
               作者：{{ a }}
             </VChip>
             <VChip v-for="c in series.circles" :key="`c-${c}`" size="x-small" color="secondary" variant="tonal">
@@ -554,7 +552,7 @@ watch(seriesId, loadDetail)
               />
             </MoreActions>
           </div>
-          <p v-if="series.summary" class="text-body-2 mt-3 mb-0 text-break">{{ series.summary }}</p>
+          <p v-if="series.summary" class="series-summary mt-3 mb-0 text-break">{{ series.summary }}</p>
           <VersionHub
             ref="versions"
             hide-trigger
@@ -587,7 +585,7 @@ watch(seriesId, loadDetail)
         <VCardTitle>修改历史</VCardTitle>
         <VCardText>
           <p class="text-medium-emphasis text-caption mb-3">还原后将锁定系列元数据，不会覆盖漫画文件。</p>
-          <div v-if="!changes.length">暂无修改记录</div>
+          <div v-if="!changes.length" class="mp-empty-bubble mb-4">暂无修改记录</div>
           <div v-for="change in changes" :key="change.id" class="py-3 border-b">
             <div class="d-flex flex-wrap align-center gap-2">
               <strong>{{ change.action }}</strong>
@@ -664,7 +662,7 @@ watch(seriesId, loadDetail)
     </VDialog>
     <!-- 卷/话列表 -->
     <VCard v-if="series">
-      <div class="d-flex flex-wrap align-center justify-space-between pa-3 gap-2">
+      <div class="chapter-heading d-flex flex-wrap align-center justify-space-between pa-3 gap-2">
         <strong>卷 / 话清单（{{ items.length }}）</strong>
         <VBtn
           v-if="selected.length"
@@ -676,7 +674,12 @@ watch(seriesId, loadDetail)
         >
         <SeriesBinding v-if="selected.length" :item-ids="selected" @saved="afterBinding" />
       </div>
-      <div v-for="item in items" :key="item.id" class="chapter-row border-t">
+      <div
+        v-for="item in items"
+        :key="item.id"
+        class="chapter-row"
+        :class="{ 'chapter-issue': item.missing || item.is_corrupt, 'chapter-selected': selected.includes(item.id) }"
+      >
         <VCheckboxBtn
           v-model="selected"
           class="flex-grow-0"
@@ -686,7 +689,8 @@ watch(seriesId, loadDetail)
         />
         <div class="chapter-name">
           <div class="text-body-2 font-weight-medium text-truncate" :title="item.title">
-            {{ [item.number_label, item.title].filter(Boolean).join(' · ') }}
+            <strong v-if="item.number_label" class="chapter-number">{{ item.number_label }}</strong
+            >{{ item.title }}
           </div>
           <div class="text-caption text-medium-emphasis text-truncate" :title="item.file_name">
             {{ item.file_name }}
@@ -915,10 +919,10 @@ watch(seriesId, loadDetail)
           <VList lines="three">
             <VListItem v-for="cand in candidates" :key="candidateKey(cand)" class="border rounded mb-2">
               <template #prepend>
-                <VAvatar rounded size="72" class="mr-3">
-                  <VImg v-if="cand.cover_url" :src="cand.cover_url" cover />
+                <div class="mp-cover-frame candidate-cover mr-3">
+                  <VImg v-if="cand.cover_url" :src="cand.cover_url" cover height="100%" />
                   <VIcon v-else icon="mdi-book-open-variant" />
-                </VAvatar>
+                </div>
               </template>
               <VListItemTitle class="font-weight-bold">
                 <VChip color="primary" size="x-small" class="mr-1">{{ sourceLabels[cand.source] }}</VChip>
@@ -937,7 +941,7 @@ watch(seriesId, loadDetail)
                 </VChip>
                 <VChip v-if="cand.volumes" size="x-small" class="ml-1" variant="tonal">全 {{ cand.volumes }} 卷</VChip>
                 <VChip v-if="cand.chapters" size="x-small" class="ml-1" variant="tonal">{{ cand.chapters }} 话</VChip>
-                <VChip v-if="cand.rating" size="x-small" class="ml-1" color="amber-darken-2" variant="tonal">
+                <VChip v-if="cand.rating" size="x-small" class="ml-1" color="primary" variant="tonal">
                   ★ {{ cand.rating }}
                   <span v-if="cand.rating_rank"> · #{{ cand.rating_rank }}</span>
                 </VChip>
@@ -993,7 +997,7 @@ watch(seriesId, loadDetail)
               v-if="!candidates.length && !scrapeLoading && !Object.keys(scrapeErrors).length && !applyingKey"
               class="text-center text-medium-emphasis py-6"
             >
-              暂无匹配候选，可尝试日文原名/别名重试，或直接输入条目 ID 匹配。
+              <span class="mp-empty-bubble">暂无匹配候选，可尝试日文原名/别名重试，或直接输入条目 ID 匹配。</span>
             </div>
           </VList>
         </VCardText>
@@ -1041,19 +1045,58 @@ watch(seriesId, loadDetail)
   inset: 0;
   background-position: center;
   background-size: cover;
-  filter: grayscale(1) contrast(1.25) brightness(1.05);
-  opacity: 0.14;
+  filter: grayscale(1) contrast(0.7);
+  opacity: 0.1;
   pointer-events: none;
 }
-.detail-hero__backdrop::after {
+.detail-hero::before {
   content: '';
   position: absolute;
   inset: 0;
-  background-image: var(--mp-tone);
+  background: var(--mp-tone);
+  mask-image: linear-gradient(to right, black, transparent 65%);
+  pointer-events: none;
+}
+.series-jacket,
+.candidate-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.series-jacket {
+  box-shadow: 4px 4px 0 var(--mp-ink);
+}
+.candidate-cover {
+  width: 48px;
+}
+.series-info {
+  overflow-wrap: anywhere;
+}
+.series-title {
+  font-size: clamp(1.375rem, 2vw, 2rem);
+  font-weight: 900;
+  line-height: 1.25;
+}
+.series-summary {
+  border-block-start: var(--mp-thin-border);
+  padding-block-start: 0.75rem;
+  font-size: var(--mp-font-body);
+  line-height: 1.75;
 }
 .detail-hero__content {
   position: relative;
   z-index: 1;
+}
+.chapter-heading {
+  border-block-end: var(--mp-frame-border);
+  background: var(--mp-tone);
+  font-size: var(--mp-font-section-title);
+}
+.chapter-number {
+  margin-inline-end: 0.5rem;
+  padding-inline-end: 0.5rem;
+  border-inline-end: var(--mp-frame-border);
+  font-variant-numeric: tabular-nums;
 }
 .reading-status-group {
   display: inline-flex;
@@ -1081,8 +1124,23 @@ watch(seriesId, loadDetail)
   gap: 0.5rem;
   padding: 0.75rem 1rem;
 }
-.chapter-row:hover {
-  background: var(--mp-muted);
+.chapter-row + .chapter-row {
+  border-block-start: 1px dashed var(--mp-ink-soft);
+}
+.chapter-row:is(:hover, :focus-within),
+.chapter-selected {
+  background: var(--mp-tone-soft);
+}
+.chapter-selected {
+  box-shadow: inset 4px 0 var(--mp-ink);
+}
+.chapter-issue {
+  background-image: var(--mp-hatch-soft);
+}
+.chapter-issue :is(.text-error, .text-warning) {
+  border: 1px solid currentColor;
+  padding-inline: 0.3rem;
+  font-weight: 700;
 }
 .chapter-name {
   flex: 1;

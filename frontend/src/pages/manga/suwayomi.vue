@@ -293,7 +293,7 @@ onMounted(loadSettings)
   <section class="tracking pa-2 pa-md-4" aria-label="Suwayomi 追更中心">
     <VCard class="mb-4">
       <div class="d-flex align-center justify-space-between flex-wrap gap-2 pa-4">
-        <h1 class="text-h5 font-weight-medium">Suwayomi 追更中心</h1>
+        <h1 class="text-h5 font-weight-bold">Suwayomi 追更中心</h1>
         <VChip
           v-if="settings"
           size="small"
@@ -401,12 +401,17 @@ onMounted(loadSettings)
           <div v-else-if="!libraryError" class="empty">
             <VIcon icon="mdi-bookshelf" size="40" />
             <template v-if="library.length"
-              >没有匹配的漫画<VBtn variant="tonal" @click="clearFilter">清除筛选</VBtn></template
+              ><span class="mp-empty-bubble">没有匹配的漫画</span
+              ><VBtn variant="tonal" @click="clearFilter">清除筛选</VBtn></template
             >
             <template v-else-if="category !== null"
-              >此分类暂无漫画<VBtn variant="tonal" @click="category = null">查看全部分类</VBtn></template
+              ><span class="mp-empty-bubble">此分类暂无漫画</span
+              ><VBtn variant="tonal" @click="category = null">查看全部分类</VBtn></template
             >
-            <template v-else>追更书架还是空的<VBtn color="primary" @click="tab = 'search'">去检索漫画</VBtn></template>
+            <template v-else
+              ><span class="mp-empty-bubble">追更书架还是空的</span
+              ><VBtn color="primary" @click="tab = 'search'">去检索漫画</VBtn></template
+            >
           </div>
         </VCard>
         <VCard v-if="tab === 'search'" class="pa-3 pa-md-4">
@@ -477,17 +482,19 @@ onMounted(loadSettings)
           />
           <div v-else-if="!sourceError && !searchError" class="empty">
             <VIcon icon="mdi-book-search-outline" size="40" />
-            {{
-              loadingSources
-                ? '正在加载扩展源…'
-                : !sources.length
-                  ? '请在 Suwayomi 安装扩展，再刷新扩展源。'
-                  : searchPage
-                    ? '本页没有找到漫画'
-                    : mode === 'search'
-                      ? '选择扩展源，输入漫画名后检索。'
-                      : '点击检索，浏览所选扩展源的漫画。'
-            }}
+            <span class="mp-empty-bubble">
+              {{
+                loadingSources
+                  ? '正在加载扩展源…'
+                  : !sources.length
+                    ? '请在 Suwayomi 安装扩展，再刷新扩展源。'
+                    : searchPage
+                      ? '本页没有找到漫画'
+                      : mode === 'search'
+                        ? '选择扩展源，输入漫画名后检索。'
+                        : '点击检索，浏览所选扩展源的漫画。'
+              }}
+            </span>
           </div>
           <div
             v-if="searchPage && (searchPage > 1 || hasNext)"
@@ -623,7 +630,7 @@ onMounted(loadSettings)
 .sections {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--mp-border);
+  border-block-start: var(--mp-frame-border);
 }
 .sections button {
   display: flex;
@@ -633,23 +640,23 @@ onMounted(loadSettings)
   padding: 0.875rem 0.25rem;
   color: var(--mp-muted-fg);
   font-size: var(--mp-text-body);
-  border-bottom: 2px solid transparent;
+  border-inline-end: var(--mp-thin-border);
 }
-.sections button[aria-current],
-.sections button:not(:disabled):hover {
-  background: var(--mp-muted);
-  color: var(--mp-primary-fg);
+.sections button:not(:disabled, [aria-current]):hover {
+  background: var(--mp-tone);
+  color: var(--mp-ink);
 }
 .sections button[aria-current] {
-  border-color: currentColor;
-  font-weight: 600;
+  background: var(--mp-ink);
+  color: var(--mp-paper);
+  font-weight: 800;
 }
 .sections button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 .sections button:focus-visible {
-  outline: 2px solid var(--mp-ring);
+  outline: 2px solid currentColor;
   outline-offset: -0.25rem;
 }
 .library-tools,
@@ -658,6 +665,11 @@ onMounted(loadSettings)
   display: grid;
   gap: 0.75rem;
   align-items: center;
+}
+.library-tools,
+.search-tools {
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--mp-ink);
 }
 .library-tools {
   grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) auto;
@@ -689,7 +701,8 @@ onMounted(loadSettings)
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.875rem;
+  gap: 1.375rem;
+  background: var(--mp-tone-soft);
   padding: 3rem 0.5rem;
   text-align: center;
   color: var(--mp-muted-fg);

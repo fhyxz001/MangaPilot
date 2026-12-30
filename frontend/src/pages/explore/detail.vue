@@ -100,7 +100,7 @@ onMounted(loadDetail)
     <template v-else-if="detail">
       <VCard class="detail-card" variant="outlined">
         <div class="detail-hero">
-          <div class="detail-cover">
+          <div class="detail-cover mp-cover-frame">
             <VImg v-if="coverSrc(detail.cover_url)" :src="coverSrc(detail.cover_url)" :alt="detail.title" cover>
               <template #placeholder>
                 <div class="cover-fallback"><VIcon icon="mdi-image-loading-outline" size="40" /></div>
@@ -124,7 +124,7 @@ onMounted(loadDetail)
               <VChip
                 v-if="detail.score !== null && detail.score !== undefined"
                 size="small"
-                color="amber"
+                color="primary"
                 variant="tonal"
                 prepend-icon="mdi-star"
               >
@@ -141,7 +141,9 @@ onMounted(loadDetail)
             <div class="detail-field">
               <span class="detail-field__label">评分</span>
               <span class="detail-field__value">
-                {{ detail.score !== null && detail.score !== undefined ? `${formatScore(detail.score)} 分` : '暂无评分' }}
+                {{
+                  detail.score !== null && detail.score !== undefined ? `${formatScore(detail.score)} 分` : '暂无评分'
+                }}
               </span>
             </div>
             <div class="detail-field">
@@ -166,7 +168,6 @@ onMounted(loadDetail)
           <p v-if="detail.description" class="detail-description">{{ detail.description }}</p>
           <p v-else class="text-body-2 text-medium-emphasis">暂无简介</p>
         </div>
-
       </VCard>
     </template>
 
@@ -210,11 +211,7 @@ onMounted(loadDetail)
 .detail-cover {
   flex: 0 0 220px;
   inline-size: 220px;
-  aspect-ratio: 3 / 4.2;
-  overflow: hidden;
-  border-radius: 0.75rem;
-  background: rgba(var(--v-border-color), var(--v-border-opacity));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  align-self: flex-start;
 }
 
 .detail-cover :deep(.v-img) {
@@ -268,10 +265,6 @@ onMounted(loadDetail)
   font-size: 0.92rem;
   color: rgba(var(--v-theme-on-surface), 0.85);
 }
-
-
-
-
 
 .cover-fallback {
   display: flex;
