@@ -139,8 +139,8 @@ function submit(save: boolean) {
 </script>
 
 <template>
-  <div class="mb-4">
-    <div class="d-flex flex-wrap align-center gap-2">
+  <div>
+    <div class="smart-track d-flex align-center gap-2">
       <VBtn
         color="primary"
         :variant="expanded || count ? 'flat' : 'tonal'"
@@ -228,6 +228,14 @@ function submit(save: boolean) {
 </template>
 
 <style scoped>
+.smart-track {
+  overflow-x: auto;
+  padding: 0.25rem 0;
+  scrollbar-width: thin;
+}
+.smart-track > * {
+  flex-shrink: 0;
+}
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr));

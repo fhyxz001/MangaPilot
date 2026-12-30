@@ -124,6 +124,21 @@ export interface MangaSeries {
   updated_at: number
 }
 
+/** 本地删除只接受索引编号。省略 token 时仅获取预览。 */
+export interface LocalDeleteSelection {
+  series_ids?: number[]
+  item_ids?: number[]
+}
+
+/** 服务端按本地书库和实际文件身份生成的删除清单。 */
+export interface LocalDeletePreview {
+  token: string
+  titles: string[]
+  rows: { id: number; path: string; missing: boolean }[]
+  paths: string[]
+  count: number
+}
+
 export interface MangaItem {
   id: number
   series_id?: number | null
@@ -298,6 +313,14 @@ export const mangaApi = {
       feedback: 'all',
     }),
   deleteSeries: (id: number) => api.delete(`manga/series/${id}`, { feedback: 'all' }),
+  previewLocalDelete: (selection: LocalDeleteSelection, files: boolean) =>
+    api.post<LocalDeletePreview>('manga/local-delete', { ...selection, files }, { feedback: 'silent', timeout: 60000 }),
+  confirmLocalDelete: (selection: LocalDeleteSelection, files: boolean, token: string) =>
+    api.post<{ removed: number[]; pending: string[] }>(
+      'manga/local-delete',
+      { ...selection, files, token },
+      { feedback: 'silent', timeout: 120000 },
+    ),
 
   listItems: (params: Record<string, string | number | boolean | undefined>) =>
     api.get<{ items: MangaItem[]; total: number; page: number; count: number }>('manga/items', { params }),

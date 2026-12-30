@@ -130,6 +130,107 @@ def _book(path, pages=("001.png",), color="red", info=None):
     return path
 
 
+@pytest.mark.parametrize('files', [False, True])
+def test_local_delete_series(shelf, files):
+    """
+    预览不写入，分开验证仅移除索引与永久删除；保留同目录无关文件。
+    """
+    from app.application.manga import scanner
+
+    api, factory, root, _ = shelf
+    path = _book(root / 'Atlas Vol.01.cbz')
+    other = root / 'notes.txt'
+    other.write_text('keep')
+    assert scanner.run_shelf_scan()['added'] == 1
+    with factory() as db:
+        sid = db.query(api.MangaSeries).one().id
+    req = api.LocalDeleteRequest(series_ids=[sid], files=files)
+    preview = api.local_delete(req).data
+    assert path.exists() and preview['count'] == int(files)
+    req.token = preview['token']
+    assert api.local_delete(req).data == {'removed': [sid], 'pending': []}
+    assert path.exists() != files and other.exists()
+    with factory() as db:
+        assert not db.query(api.MangaItem).count() and not db.query(api.MangaSeries).count()
+
+
+def test_delete_volume_rechecks_and_rolls_back(shelf, monkeypatch):
+    """
+    校验卷册选择、过期快照、事务失败恢复与 115 归档保护。
+    """
+    from fastapi import HTTPException
+
+    from app.application.manga import scanner
+
+    api, factory, root, _ = shelf
+    path = _book(root / 'Atlas Vol.01.cbz')
+    cloud = _book(root / 'Atlas Vol.02.cbz')
+    assert scanner.run_shelf_scan()['added'] == 2
+    with factory.begin() as db:
+        item = db.query(api.MangaItem).filter_by(file_path=str(path)).one()
+        archived = db.query(api.MangaItem).filter_by(file_path=str(cloud)).one()
+        archived.availability = 'archived_115'
+        sid, iid, cloud_id = item.series_id, item.id, archived.id
+    with pytest.raises(HTTPException):
+        api.local_delete(api.LocalDeleteRequest(item_ids=[cloud_id], files=True))
+    req = api.LocalDeleteRequest(item_ids=[iid], files=True)
+    req.token = api.local_delete(req).data['token']
+
+    def fail_before_commit(*_):
+        """
+        模拟文件暂存后数据库更新失败。
+        """
+        assert not path.exists()
+        raise RuntimeError('索引更新失败')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api, 'recompute_duplicates', fail_before_commit)
+        with pytest.raises(RuntimeError, match='索引更新失败'):
+            api.local_delete(req)
+    assert path.exists() and cloud.exists()
+    req.series_ids, req.item_ids = [sid], []
+    with pytest.raises(HTTPException):
+        api.local_delete(req)
+    req.token = ''
+    req.token = api.local_delete(req).data['token']
+    assert api.local_delete(req).data['removed'] == []
+    assert cloud.exists() and not path.exists()
+    with factory() as db:
+        assert db.query(api.MangaItem).one().id == cloud_id
+
+
+def test_delete_image_volume_respects_local_boundary(shelf, tmp_path):
+    """
+    图片卷只删除直接图片，保留非图片、子目录以及库外文件。
+    """
+    from fastapi import HTTPException
+
+    from app.application.manga import scanner
+
+    api, factory, root, _ = shelf
+    folder = root / 'Pages'
+    folder.mkdir()
+    (folder / 'keep.txt').touch()
+    (folder / 'sub').mkdir()
+    (folder / 'sub' / 'keep.txt').touch()
+    for i in range(12):
+        (folder / f'{i}.png').write_bytes(b'page')
+    assert scanner.run_shelf_scan()['added'] == 1
+    with factory() as db:
+        iid = db.query(api.MangaItem).one().id
+    req = api.LocalDeleteRequest(item_ids=[iid], files=True)
+    req.token = api.local_delete(req).data['token']
+    with factory.begin() as db:
+        db.get(api.MangaItem, iid).file_path = str(tmp_path)
+    with pytest.raises(HTTPException):
+        api.local_delete(req)
+    with factory.begin() as db:
+        db.get(api.MangaItem, iid).file_path = str(folder)
+    api.local_delete(req)
+    assert not list(folder.glob('*.png'))
+    assert (folder / 'keep.txt').exists() and (folder / 'sub' / 'keep.txt').exists()
+
+
 def test_quality_copy_and_isolation(shelf, monkeypatch, tmp_path):
     """在临时书库核验优化副本、重复证据、隔离与恢复，不接触下载器。"""
     import threading

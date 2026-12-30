@@ -2,9 +2,14 @@
 import { mangaApi, type MangaSeries } from '@/api/manga'
 
 /** 整个来源系列合并，或把选中条目拆分到新系列、归到已有系列。 */
-const props = defineProps<{ itemIds?: number[]; sourceId?: number }>()
+const props = defineProps<{ itemIds?: number[]; sourceId?: number; hideTrigger?: boolean }>()
 const emit = defineEmits<{ saved: [id: number] }>()
 const open = ref(false)
+defineExpose({
+  show: () => {
+    open.value = true
+  },
+})
 const target = ref<number>()
 const title = ref('')
 const create = ref(false)
@@ -39,7 +44,13 @@ async function save() {
 </script>
 
 <template>
-  <VBtn variant="tonal" color="primary" :disabled="!sourceId && !itemIds?.length" @click="open = true">
+  <VBtn
+    v-if="!hideTrigger"
+    variant="tonal"
+    color="primary"
+    :disabled="!sourceId && !itemIds?.length"
+    @click="open = true"
+  >
     {{ sourceId ? '合并系列' : `调整归属 / 拆分（${itemIds?.length || 0}）` }}
   </VBtn>
   <VDialog v-model="open" max-width="500">

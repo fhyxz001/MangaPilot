@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import api from '@/api'
+import { mangaU115Api } from '@/api/mangaU115'
 import { listDownloadDirectories, listStorageOptions } from '@/api/storage'
 import type { DownloadDirectory, FileItem, StorageOption } from '@/api/types'
 import FileBrowser from '@/components/filebrowser/FileBrowser.vue'
+import { useUserStore } from '@/stores'
 import { resolveStorageReference, storageReference } from '@/utils/storage'
 
 const endpoints = {
@@ -35,6 +37,11 @@ const endpoints = {
 // 所有存储
 const storages = ref<StorageOption[]>([])
 const storageReferences = computed(() => storages.value.map(storageReference))
+const { t } = useI18n()
+const user = useUserStore()
+const localId = computed(() => resolveStorageReference(storages.value, 'local'))
+const cloudId = ref<string>()
+const directories = ref<DownloadDirectory[]>([])
 
 // 当前文件项
 const operItem = ref<FileItem | undefined>(undefined)
@@ -86,9 +93,9 @@ interface BrowserInitialParams {
 }
 
 /** 从可用存储和下载目录中选择初始入口，未配置有效目录时回退到存储根路径。 */
-function determineBrowserInitialParams(downloadDirectories: DownloadDirectory[]): BrowserInitialParams {
+function determineBrowserInitialParams(preferred: string): BrowserInitialParams {
   const isAvailable = (storage: string) => storageReferences.value.includes(storage)
-  const buckets = downloadDirectories.reduce<Map<string, string[]>>((dict, item) => {
+  const buckets = directories.value.reduce<Map<string, string[]>>((dict, item) => {
     const storage = resolveStorageReference(storages.value, item.storage || 'local')
     // filter out directories whose storage is not available
     if (!isAvailable(storage)) {
@@ -105,71 +112,55 @@ function determineBrowserInitialParams(downloadDirectories: DownloadDirectory[])
     return dict
   }, new Map())
 
-  const cachedStorage = resolveStorageReference(storages.value, localStorage.getItem(STORAGE_KEY) || '')
-  // if no download directories are configured, fall back to cached storage or first available storage
-  if (buckets.size === 0) {
-    return {
-      storage: isAvailable(cachedStorage) ? cachedStorage : storageReferences.value[0] || 'local',
-      path: '/',
-      name: '/',
-    }
-  }
-  let selectedEntry: [string, string[]]
-  if (cachedStorage && buckets.has(cachedStorage)) {
-    selectedEntry = [cachedStorage, buckets.get(cachedStorage)!]
-  } else {
-    // if no storage selected previously, use the most populous one
-    selectedEntry = Array.from(buckets.entries()).reduce((prev, curr) => {
-      return curr[1].length > prev[1].length ? curr : prev
-    })
+  // 明确选择的存储即使没有下载目录，也应打开其根目录而不是其他盘的下载目录。
+  let storage = resolveStorageReference(storages.value, preferred)
+  if (!isAvailable(storage)) {
+    storage = Array.from(buckets.entries()).reduce<[string, string[]]>(
+      (prev, curr) => {
+        return curr[1].length > prev[1].length ? curr : prev
+      },
+      [localId.value, []],
+    )[0]
   }
 
-  const path = findCommonPath(selectedEntry[1])
+  const path = findCommonPath(buckets.get(storage) ?? [])
   return {
-    storage: selectedEntry[0],
+    storage,
     path,
-    name: path.split('/').filter(Boolean).pop() ?? '',
+    name: path.split('/').filter(Boolean).pop() ?? '/',
   }
 }
 
-/** 加载可用存储和初始下载目录，并建立导航路径栈。 */
-async function loadDownloadDirectories() {
-  try {
-    // fetch available storages
-    storages.value = await listStorageOptions()
-    const directories = await listDownloadDirectories()
-    const { storage, path, name } = determineBrowserInitialParams(directories)
-    // operItem初始化
-    operItem.value = {
-      type: 'dir',
-      storage,
-      name: name,
-      path: path,
-    }
-    // itemstack初始化
-    itemstack.value = [
-      {
-        storage: storage,
-        type: 'dir',
-        name: '/',
-        path: '/',
-        fileid: 'root',
-      },
-    ]
-    // 将初始数据拆分到堆栈中
-    const paths = path.split('/').filter(Boolean)
-    const prefix = path.startsWith('/') ? '/' : ''
-    paths.map((name, index) => {
-      const path = prefix + paths.slice(0, index + 1).join('/') + '/'
-      itemstack.value.push({
-        storage,
-        type: 'dir',
-        name,
-        path,
-      })
-    })
-  } catch (error) {
-    console.log(error)
+/** 快捷入口与存储菜单共用路径栈；再次点击当前盘不重置目录。 */
+function openStorage(reference: string) {
+  const entry = determineBrowserInitialParams(reference)
+  if (operItem.value?.storage === entry.storage) return
+  pathChanged({ type: 'dir', ...entry })
+}
+
+let loadVersion = 0
+/** 文件管理会被缓存；从扫码页返回时重新获取实例，不覆盖仍然有效的浏览位置。 */
+async function loadStorages() {
+  const version = ++loadVersion
+  const [options, paths, status] = await Promise.all([
+    listStorageOptions().catch(() => undefined),
+    listDownloadDirectories().catch(() => []),
+    user.superUser ? mangaU115Api.status().catch(() => undefined) : undefined,
+  ])
+  if (version !== loadVersion) return
+  if (!options && operItem.value) return
+  const available = options ?? []
+  const local = available.find(item => item.type === 'local') ?? { type: 'local', name: t('storage.local') }
+  // 授权接口只管理第一组 115；不要把其他已配置账号误当成云书架账号。
+  const first = available.find(item => item.type === 'u115')
+  cloudId.value = first && status?.connected !== false ? storageReference(first) : undefined
+  storages.value = [
+    local,
+    ...available.filter(item => item !== local && !(item === first && status?.connected === false)),
+  ]
+  directories.value = paths
+  if (!operItem.value || !storageReferences.value.includes(operItem.value.storage)) {
+    openStorage(localStorage.getItem(STORAGE_KEY) || '')
   }
 }
 
@@ -183,7 +174,7 @@ function directoryPath(path: string) {
 /** 切换当前路径并同步存储偏好及面包屑路径栈。 */
 function pathChanged(item: FileItem, treeAncestors: FileItem[] = []) {
   // save storage to localStorage
-  if (item.storage !== operItem.value?.storage) {
+  if (operItem.value && item.storage !== operItem.value.storage) {
     localStorage.setItem(STORAGE_KEY, item.storage)
   }
 
@@ -216,12 +207,40 @@ function pathChanged(item: FileItem, treeAncestors: FileItem[] = []) {
   itemstack.value = ancestors
 }
 
-// 加载初始目录
-onMounted(loadDownloadDirectories)
+let inactive = false
+onMounted(loadStorages)
+onDeactivated(() => {
+  inactive = true
+  loadVersion++
+})
+onActivated(() => {
+  if (inactive) void loadStorages()
+  inactive = false
+})
 </script>
 
 <template>
   <div class="file-browser-page">
+    <div v-if="operItem && (user.superUser || cloudId)" class="d-flex gap-2 mb-2">
+      <VBtn
+        size="small"
+        prepend-icon="mdi-harddisk"
+        :variant="operItem.storage === localId ? 'flat' : 'tonal'"
+        :aria-pressed="operItem.storage === localId"
+        @click="openStorage(localId)"
+        >{{ t('storage.local') }}</VBtn
+      >
+      <VBtn
+        size="small"
+        prepend-icon="mdi-cloud-outline"
+        :variant="operItem.storage === cloudId ? 'flat' : 'tonal'"
+        :aria-pressed="operItem.storage === cloudId"
+        :to="cloudId ? undefined : '/manga/115'"
+        :append-icon="cloudId ? undefined : 'mdi-open-in-new'"
+        @click="cloudId && openStorage(cloudId)"
+        >{{ t('storage.u115') }}</VBtn
+      >
+    </div>
     <FileBrowser
       v-if="operItem"
       :storages="storages"

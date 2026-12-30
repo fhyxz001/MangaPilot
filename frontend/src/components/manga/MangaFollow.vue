@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import api from '@/api'
 
 /** 传系列 ID 时打开该系列，省略时列出全部已保存规则。 */
-const props = defineProps<{ seriesId?: number }>()
+const props = defineProps<{ seriesId?: number; hideTrigger?: boolean }>()
 
 /** 定时任务、站点检索和下载均须显式开启。 */
 interface Rule {
@@ -40,6 +40,11 @@ interface Follow {
 }
 
 const open = ref(false)
+defineExpose({
+  show: () => {
+    open.value = true
+  },
+})
 const rows = ref<Follow[]>([])
 const busy = ref(false)
 const error = ref('')
@@ -130,7 +135,7 @@ onBeforeUnmount(stop)
 </script>
 
 <template>
-  <VBtn prepend-icon="mdi-bell-outline" color="primary" variant="tonal" @click="open = true">
+  <VBtn v-if="!hideTrigger" prepend-icon="mdi-bell-outline" color="primary" variant="tonal" @click="open = true">
     {{ seriesId ? '缺卷与追更' : '追更管理' }}
   </VBtn>
   <VDialog v-model="open" max-width="820" scrollable>

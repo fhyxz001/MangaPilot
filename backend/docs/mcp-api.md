@@ -4,6 +4,10 @@
 
 ### 网页账号的 REST 操作权限
 
+管理员 `POST /manga/local-delete` 传 `series_ids` 或 `item_ids` 预览本地删除，默认只移除索引。`files: true` 同时删除清单中的本地漫画文件。原参数加 `token` 确认执行，返回已删除的系列编号 `removed` 及未能清除的暂存路径 `pending`。不操作 115 资源。
+
+漫画管理员专用 REST 接口（非 MCP 工具）：`POST /manga/115/restore` 仅复制到本地，保留网盘原件。`POST /manga/115/rename` 提交 `cid` 预览当前目录，返回 `rows` 和 `token`；再提交同一 `cid`、`token` 和勾选的字符串 `ids` 执行。预览重名项不可选，计划变化返回 409，执行结果逐行检查 `reason`（空表示成功）。
+
 后端按账号当前权限检查站点、下载、整理、文件和工作流操作。未配置子开关的旧账号继承大类权限。
 关闭子开关后，后续请求立即受限。身份无效返回 HTTP 401，账号缺少所需权限返回 HTTP 403。
 

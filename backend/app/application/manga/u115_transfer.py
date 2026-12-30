@@ -1,4 +1,4 @@
-"""本地漫画与 115 归档目录之间的安全迁移任务。"""
+"""漫画上传归档后移除本地源文件；从 115 取回时仅复制，保留云端原件。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 
 from app.adapters.network.http import RequestUtils
+from app.application.manga.parser import IMAGE_EXTENSIONS
 from app.application.manga.progress import checkpoint
 from app.application.manga.scanner import index_paths, run_shelf_scan
 from app.application.manga.settings import MangaSettings, load_manga_settings
@@ -322,26 +323,27 @@ def _restore_folder(
     folder: FileItem,
     local_dir: Path,
     downloaded: list[Path],
-    remote_files: list[FileItem],
-    remote_dirs: list[FileItem],
-    counter: list[int],
 ) -> None:
-    """递归下载 115 文件夹并记录待删除的远端项。"""
+    """
+    递归复制 115 文件夹，保留云端文件与目录结构。
+
+    :param chain: 读取云端目录和文件的存储链
+    :param folder: 当前云端目录
+    :param local_dir: 对应的本地目录
+    :param downloaded: 各层共享的已取回文件路径列表
+    """
     local_dir.mkdir(parents=True, exist_ok=True)
     for child in sorted(_list_children(chain, folder), key=lambda item: item.name or ""):
         if not child.name:
             continue
-        checkpoint(stage="downloading", processed=counter[0], current_title=child.name)
+        checkpoint(stage="downloading", processed=len(downloaded), current_title=child.name)
         if child.type == "dir":
             subdir = local_dir / _safe_name(child.name, child.fileid or "folder")
-            _restore_folder(chain, child, subdir, downloaded, remote_files, remote_dirs, counter)
+            _restore_folder(chain, child, subdir, downloaded)
         elif child.type == "file":
             target = local_dir / _safe_name(child.name, child.fileid or "file")
             _download_file(chain, child, target)
             downloaded.append(target)
-            remote_files.append(child)
-            counter[0] += 1
-    remote_dirs.append(folder)
 
 
 def _find_cloud_book(chain: StorageChain, reference: str, cid: str, item_id: int) -> FileItem:
@@ -353,18 +355,14 @@ def _find_cloud_book(chain: StorageChain, reference: str, cid: str, item_id: int
     raise ValueError("115 漫画不存在或已移动")
 
 
-def _delete_remote(chain: StorageChain, items: list[FileItem], failures: list[dict[str, str]]) -> None:
-    """删除已取回本地的远端文件/目录，失败时保留可重试记录。"""
-    for item in items:
-        try:
-            if not chain.delete_file(item):
-                failures.append({"path": item.path or item.name or "", "error": "115 源文件删除失败"})
-        except Exception as exc:
-            failures.append({"path": item.path or item.name or "", "error": f"115 源文件删除失败：{exc}"})
-
-
 def _download_items(payload: dict[str, Any], settings: MangaSettings) -> dict[str, Any]:
-    """执行 115 到本地书架的取回迁移。"""
+    """
+    将 115 漫画或目录复制到本地书架，不删除云端原件。
+
+    :param payload: 取回任务参数
+    :param settings: 漫画书架配置
+    :return: 取回统计及本地索引或扫描失败记录
+    """
     reference = _u115_reference()
     chain = StorageChain()
     restore_root = _restore_root(settings, payload.get("target_dir"))
@@ -373,17 +371,14 @@ def _download_items(payload: dict[str, Any], settings: MangaSettings) -> dict[st
         raise ValueError("无效的 115 目录编号")
     failures: list[dict[str, str]] = []
     downloaded: list[Path] = []
-    remote_files: list[FileItem] = []
-    remote_dirs: list[FileItem] = []
     item_id = payload.get("item_id")
-    if item_id is not None:
+    pictures_only = item_id is not None and int(item_id) == _cloud_id('dir:' + cid)
+    if item_id is not None and not pictures_only:
         book = _find_cloud_book(chain, reference, cid, int(item_id))
         target = restore_root / _safe_name(book.name, f"book-{item_id}")
         checkpoint(stage="downloading", processed=0, current_title=book.name or "")
         _download_file(chain, book, target)
         downloaded.append(target)
-        remote_files.append(book)
-        _delete_remote(chain, remote_files, failures)
         try:
             index_paths({target: _root_for(target, settings)}, force=False)
         except Exception as exc:
@@ -405,10 +400,20 @@ def _download_items(payload: dict[str, Any], settings: MangaSettings) -> dict[st
     name = str(payload.get("name") or f"115-{cid}").strip()
     folder = FileItem(storage=reference, fileid=cid, path=f"/{cid}/", type="dir", name=name)
     target_dir = restore_root / _safe_name(name, f"115-{cid}")
-    target_dir.mkdir(parents=True, exist_ok=True)
-    counter = [0]
-    _restore_folder(chain, folder, target_dir, downloaded, remote_files, remote_dirs, counter)
-    _delete_remote(chain, remote_files + remote_dirs, failures)
+    if pictures_only:
+        # 云书架的“本目录图片”是虚拟卷，只复制当前层的图片，不展开子目录。
+        target_dir = restore_root / f'115-{cid}'
+        for child in _list_children(chain, folder):
+            if child.type != 'file' or not child.name or Path(child.name).suffix.lower() not in IMAGE_EXTENSIONS:
+                continue
+            checkpoint(stage='downloading', processed=len(downloaded), current_title=child.name)
+            target = target_dir / _safe_name(child.name, child.fileid or 'image')
+            _download_file(chain, child, target)
+            downloaded.append(target)
+        if not downloaded:
+            raise ValueError('当前 115 目录中已无图片')
+    else:
+        _restore_folder(chain, folder, target_dir, downloaded)
     try:
         scan = run_shelf_scan(roots=[str(target_dir)])
         if scan.get("error"):

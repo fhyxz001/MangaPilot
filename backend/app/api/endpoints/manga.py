@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -56,6 +57,7 @@ from app.application.manga.kzz import (
     load_kzz_settings,
     save_kzz_settings,
 )
+from app.application.manga.local_delete import local_files, stage_delete
 from app.application.manga.metadata import (
     apply_candidate_to_series,
     get_metadata_candidate,
@@ -72,11 +74,12 @@ from app.application.manga.settings import (
     load_manga_settings,
     save_manga_settings,
 )
+from app.db.adapters import manga_quality as quality_repo
 from app.db.adapters.manga import METADATA_FIELDS, duplicate_keys, recompute_duplicates, recycle_missing, remember
 from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
 from app.db.session import SessionFactory
 from app.schemas.response import Response as _SchemaResponse
-from app.startup.composition.manga import control, submit, task_status
+from app.startup.composition.manga import _gate, control, submit, task_status
 
 router = ResponseAPIRouter()
 router.include_router(manga_reader.router)
@@ -782,6 +785,95 @@ def update_series(
         message="元数据已更新" + (f"，已同步 {synced['ok']} 个 ComicInfo.xml" if synced else ""),
         data={"series": serialized, "synced": synced},
     )
+
+
+class LocalDeleteRequest(BaseModel):
+    """
+    系列或卷册二选一，默认仅预览删除本地索引。
+    """
+
+    series_ids: list[int] = Field(default_factory=list, max_length=500, description='选中的系列编号')
+    item_ids: list[int] = Field(default_factory=list, max_length=5000, description='选中的卷册编号')
+    files: bool = Field(False, description='同时永久删除本地漫画文件')
+    token: str = Field('', pattern=r'^(?:[0-9a-f]{64})?$', description='预览摘要，留空不执行')
+
+
+def _local_selection(session: Session, req: LocalDeleteRequest) -> tuple[list[MangaSeries], list[MangaItem]]:
+    """
+    严格核对所选编号，不扩大到未选卷册，跳过云归档和已移出书架的条目。
+    """
+    if bool(req.series_ids) == bool(req.item_ids):
+        raise HTTPException(400, '请选择系列或卷册')
+    query = select(MangaItem).where(MangaItem.removed_at.is_(None), MangaItem.availability != 'archived_115')
+    if req.series_ids:
+        query = query.where(MangaItem.series_id.in_(req.series_ids))
+    else:
+        query = query.where(MangaItem.id.in_(req.item_ids))
+    items = list(session.scalars(query.order_by(MangaItem.id)))
+    if req.item_ids and len(items) != len(set(req.item_ids)):
+        raise HTTPException(409, '卷册不存在、已归档或已移除，请刷新')
+    ids = set(req.series_ids) or {item.series_id for item in items if item.series_id is not None}
+    series = list(session.scalars(select(MangaSeries).where(MangaSeries.id.in_(ids)).order_by(MangaSeries.id)))
+    if len(series) != len(ids):
+        raise HTTPException(409, '系列已变化，请刷新')
+    return series, items
+
+
+@router.post('/local-delete', summary='预览或确认删除本地漫画', dependencies=[Depends(get_current_active_superuser)])
+def local_delete(req: LocalDeleteRequest) -> _SchemaResponse[dict]:
+    """
+    以服务端索引生成清单；执行时重新核验，保留含云归档或隔离记录的系列。
+    """
+    with _gate, SessionFactory() as session:
+        if session.scalar(select(MangaTask.id).where(MangaTask.status.in_(['running', 'pausing', 'cancelling'])).limit(1)):
+            raise HTTPException(409, '书架任务运行中，请稍后重试')
+        series, items = _local_selection(session, req)
+        files = {}
+        rows = []
+        libraries = quality_repo.roots(load_manga_settings()) if req.files else []
+        protected = set(session.scalars(select(MangaItem.series_id).where(
+            MangaItem.series_id.in_([s.id for s in series]),
+            or_(MangaItem.removed_at.is_not(None), MangaItem.availability == 'archived_115'))))
+        if not items and all(s.id in protected for s in series):
+            raise HTTPException(409, '没有可删除的本地漫画，已保留云归档和回收记录')
+        try:
+            for item in items:
+                if req.files and not item.missing:
+                    files.update(local_files(Path(item.file_path), item.file_format == 'folder', item.file_size,
+                                             item.mtime_ns, libraries))
+                rows.append({'id': item.id, 'path': item.file_path, 'missing': item.missing, 'created': item.created_at,
+                             'series_id': item.series_id, 'format': item.file_format})
+            titles = [(s.id, s.title_zh or s.title, s.created_at) for s in series]
+            snapshot = [req.series_ids, req.item_ids, req.files, titles, sorted(protected), rows,
+                        [(str(p), st) for p, st in files.items()]]
+            token = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+            if not req.token:
+                return _SchemaResponse(success=True, data={'token': token, 'rows': rows, 'count': len(files),
+                                                           'titles': [title for _, title, _ in titles],
+                                                           'paths': [str(path) for path in files]})
+            if req.token != token:
+                raise HTTPException(409, '删除清单已变化，请重新预览')
+            with stage_delete(files) as pending:
+                changed = {duplicate_keys(item) for item in items}
+                for item in items:
+                    session.delete(item)
+                session.flush()
+                remaining = set(session.scalars(select(MangaItem.series_id).where(
+                    MangaItem.series_id.in_([s.id for s in series]))))
+                removed = [s.id for s in series if s.id not in remaining]
+                for entry in session.scalars(select(MangaHistory).where(MangaHistory.series_id.in_(removed))):
+                    session.delete(entry)
+                for row in series:
+                    if row.id in removed:
+                        session.delete(row)
+                session.flush()
+                recompute_duplicates(session, changed)
+                session.commit()
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(409, '本地文件不存在、被占用或无权限，请重新扫描并检查目录') from exc
+        return _SchemaResponse(success=True, data={'removed': removed, 'pending': pending})
 
 
 @router.delete("/series/{series_id}", summary="删除系列记录（默认不删除磁盘文件）")

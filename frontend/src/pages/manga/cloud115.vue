@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import ShelfHeader from '@/components/manga/ShelfHeader.vue'
+import MoreActions from '@/components/manga/MoreActions.vue'
 import QRCode from 'qrcode'
 import { useRoute, useRouter } from 'vue-router'
 import { mangaApi } from '@/api/manga'
 import { mangaU115Api, type U115Book, type U115Folder } from '@/api/mangaU115'
+import U115RenameDialog from '@/components/dialog/U115RenameDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -83,13 +86,13 @@ async function startRestore(key: string, payload: { cid: string; item_id?: numbe
 
 async function restoreFolder(folder: U115Folder) {
   if (restoreKey.value) return
-  if (!window.confirm(`将 115 文件夹「${folder.name}」取回到本地书架并删除网盘源文件？`)) return
+  if (!window.confirm(`将文件夹「${folder.name}」及其内容复制到本地书架？115 网盘中的原目录和文件将保留。`)) return
   await startRestore(`folder-${folder.id}`, { cid: folder.id, name: folder.name })
 }
 
 async function restoreBook(book: U115Book) {
   if (restoreKey.value) return
-  if (!window.confirm(`将 115 漫画「${book.name}」取回到本地书架并删除网盘源文件？`)) return
+  if (!window.confirm(`将漫画「${book.name}」复制到本地书架？115 网盘中的原文件将保留。`)) return
   await startRestore(`book-${book.id}`, { cid: currentCid.value, item_id: book.id, name: book.name })
 }
 
@@ -108,13 +111,12 @@ function pollRestoreTask(taskId: number) {
       if (task.status === 'completed') {
         stopRestorePolling()
         restoreKey.value = ''
-        restoreMessage.value = '取回完成，已刷新本地书架'
-        await loadDirectory(currentCid.value, true)
+        restoreMessage.value = '取回完成，已保留 115 网盘中的原件'
       } else if (['failed', 'cancelled', 'skipped'].includes(task.status)) {
         stopRestorePolling()
         restoreKey.value = ''
+        restoreMessage.value = ''
         restoreError.value = task.error || '取回任务未完成'
-        await loadDirectory(currentCid.value, true)
       }
     } catch {
       // 网络抖动时继续轮询，离开页面或任务结束即可停止。
@@ -290,34 +292,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pa-4 pa-md-6">
-    <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-5">
-      <div>
-        <h1 class="text-h5 font-weight-bold d-flex align-center gap-2">
-          <VIcon icon="mdi-cloud-outline" color="info" />
-          115 云书架
-        </h1>
-        <p class="text-body-2 text-medium-emphasis mb-0 mt-1">
-          浏览 115 网盘漫画目录，压缩包按卷临时缓存、图片目录按页读取；支持将漫画或目录取回本地书架
-        </p>
-      </div>
-      <div class="d-flex flex-wrap gap-2">
-        <VBtn variant="tonal" prepend-icon="mdi-bookshelf" to="/manga">本地书架</VBtn>
+  <div class="pa-2 pa-md-4">
+    <VCard class="pa-3 pa-md-4 mb-3">
+      <ShelfHeader cloud>
         <template v-if="connected">
+          <U115RenameDialog
+            :key="currentCid"
+            :cid="currentCid"
+            :disabled="loadingFiles || !!restoreKey || !!error"
+            @refresh="loadDirectory(currentCid, true)"
+          />
           <VBtn
-            variant="tonal"
-            color="primary"
-            prepend-icon="mdi-refresh"
+            variant="text"
+            icon="mdi-refresh"
+            aria-label="刷新目录"
+            title="刷新目录"
             :loading="loadingFiles"
             @click="loadDirectory(currentCid, true)"
-          >
-            刷新目录
-          </VBtn>
-          <VBtn variant="outlined" color="error" prepend-icon="mdi-link-off" @click="disconnect"> 断开 115 </VBtn>
+          />
+          <MoreActions compact label="网盘设置"
+            ><VListItem title="断开 115 授权" class="text-error" prepend-icon="mdi-link-off" @click="disconnect"
+          /></MoreActions>
         </template>
+      </ShelfHeader>
+      <div class="text-caption text-medium-emphasis">
+        {{ connected ? '点击漫画即可阅读。取回只复制到本地，保留网盘原件。' : '连接 115 网盘后可在线阅读和取回漫画。' }}
       </div>
-    </div>
-
+    </VCard>
     <VAlert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">
       {{ error }}
     </VAlert>
@@ -380,7 +381,9 @@ onBeforeUnmount(() => {
               :color="idx === breadcrumbs.length - 1 ? 'primary' : undefined"
               @click="jumpBreadcrumb(idx)"
             >
-              {{ crumb.name }}
+              <span class="text-truncate" style="max-width: min(50vw, 20rem)" :title="crumb.name">{{
+                crumb.name
+              }}</span>
             </VBtn>
           </template>
           <VChip v-if="breadcrumbs.length === 1 && currentCid !== '0'" size="small" variant="tonal" class="ms-2">
@@ -411,9 +414,9 @@ onBeforeUnmount(() => {
           <template #append>
             <div class="d-flex align-center gap-2">
               <VBtn
-                variant="tonal"
+                variant="text"
                 size="small"
-                color="info"
+                color="primary"
                 prepend-icon="mdi-download"
                 :loading="restoreKey === `folder-${folder.id}`"
                 :disabled="Boolean(restoreKey)"
@@ -439,9 +442,9 @@ onBeforeUnmount(() => {
           <template #append>
             <div class="d-flex align-center gap-2">
               <VBtn
-                variant="tonal"
+                variant="text"
                 size="small"
-                color="info"
+                color="primary"
                 prepend-icon="mdi-download"
                 :loading="restoreKey === `book-${book.id}`"
                 :disabled="Boolean(restoreKey)"
@@ -449,15 +452,7 @@ onBeforeUnmount(() => {
               >
                 取回
               </VBtn>
-              <VBtn
-                variant="tonal"
-                size="small"
-                color="primary"
-                prepend-icon="mdi-book-open-outline"
-                @click.stop="openBook(book)"
-              >
-                阅读
-              </VBtn>
+              <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
             </div>
           </template>
         </VListItem>

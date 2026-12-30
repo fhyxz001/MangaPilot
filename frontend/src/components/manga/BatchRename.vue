@@ -2,7 +2,8 @@
 import api from '@/api'
 
 /** 空数组表示全库；执行后通知书架重新加载。 */
-const props = withDefaults(defineProps<{ seriesIds?: number[] }>(), { seriesIds: () => [] })
+const props = withDefaults(defineProps<{ seriesIds?: number[]; hideTrigger?: boolean }>(), { seriesIds: () => [] })
+defineExpose({ show })
 const emit = defineEmits<{ changed: [] }>()
 
 /** 服务端预览；执行请求只传模板和摘要，不回传文件路径。 */
@@ -123,7 +124,7 @@ async function run(apply: boolean) {
 </script>
 
 <template>
-  <VBtn variant="tonal" prepend-icon="mdi-file-edit-outline" @click="show">批量整理</VBtn>
+  <VBtn v-if="!hideTrigger" variant="tonal" prepend-icon="mdi-file-edit-outline" @click="show">批量整理</VBtn>
   <VDialog v-model="open" max-width="1000" scrollable :persistent="busy">
     <VCard :loading="busy">
       <VCardTitle class="d-flex align-center flex-wrap gap-2">

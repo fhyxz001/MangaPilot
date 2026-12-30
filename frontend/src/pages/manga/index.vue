@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import ShelfHeader from '@/components/manga/ShelfHeader.vue'
+import MoreActions from '@/components/manga/MoreActions.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
+import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import MangaFollow from '@/components/manga/MangaFollow.vue'
 import SmartShelves from '@/components/manga/SmartShelves.vue'
 import ShelfTasks from '@/components/manga/ShelfTasks.vue'
@@ -39,6 +42,14 @@ const filters = computed(() => ({
   sort: sortBy.value,
 }))
 const picking = ref(false)
+const follow = ref<InstanceType<typeof MangaFollow>>()
+const organize = ref<InstanceType<typeof BatchRename>>()
+const deleteDialog = ref<InstanceType<typeof LocalDeleteDialog>>()
+async function afterDelete() {
+  clearSelection()
+  await afterRename()
+  if (page.value > 1 && !seriesList.value.length) page.value = Math.max(1, Math.ceil(totalSeries.value / pageSize))
+}
 const selectedIds = ref<number[]>([])
 const allOnPage = computed(
   () => seriesList.value.length > 0 && seriesList.value.every(row => selectedIds.value.includes(row.id)),
@@ -209,6 +220,11 @@ async function saveSettings() {
   await loadStats()
 }
 
+function startSelection(id: number) {
+  picking.value = true
+  selectedIds.value = [id]
+}
+
 function openSeries(id: number) {
   if (picking.value) {
     selectedIds.value = selectedIds.value.includes(id)
@@ -226,6 +242,7 @@ async function convertSingleToCbz(itemId: number) {
 }
 
 watch(activeTab, () => {
+  clearSelection()
   loadActiveTab()
 })
 
@@ -267,45 +284,54 @@ onActivated(() => {
 
 <template>
   <div class="manga-shelf-page pa-2 pa-md-4">
-    <!-- 统计卡片 -->
-    <VRow class="mb-3" dense>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="primary" class="pa-3">
-          <div class="text-caption text-medium-emphasis">系列总数</div>
-          <div class="text-h5 font-weight-bold">{{ stats?.series_count ?? 0 }}</div>
-        </VCard>
-      </VCol>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="info" class="pa-3">
-          <div class="text-caption text-medium-emphasis">卷 / 话总数</div>
-          <div class="text-h5 font-weight-bold">{{ stats?.item_count ?? 0 }}</div>
-        </VCard>
-      </VCol>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="success" class="pa-3">
-          <div class="text-caption text-medium-emphasis">ComicInfo</div>
-          <div class="text-h5 font-weight-bold">{{ stats?.comicinfo_count ?? 0 }}</div>
-        </VCard>
-      </VCol>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="error" class="pa-3">
-          <div class="text-caption text-medium-emphasis">坏包</div>
-          <div class="text-h5 font-weight-bold">{{ stats?.corrupt_count ?? 0 }}</div>
-        </VCard>
-      </VCol>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="warning" class="pa-3">
-          <div class="text-caption text-medium-emphasis">重复条目</div>
-          <div class="text-h5 font-weight-bold">{{ stats?.duplicate_count ?? 0 }}</div>
-        </VCard>
-      </VCol>
-      <VCol cols="6" sm="4" md="2">
-        <VCard variant="tonal" color="secondary" class="pa-3">
-          <div class="text-caption text-medium-emphasis">总容量</div>
-          <div class="text-h6 font-weight-bold">{{ formatBytes(stats?.total_size ?? 0) }}</div>
-        </VCard>
-      </VCol>
-    </VRow>
+    <VCard class="pa-3 pa-md-4 mb-3">
+      <ShelfHeader>
+        <VBtn color="primary" prepend-icon="mdi-refresh" :loading="isScanning" @click="triggerScan(false)"
+          >增量扫描</VBtn
+        >
+        <MoreActions label="书架工具">
+          <VListItem title="漫画管理" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage" />
+          <VListItem title="下载入库" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest" />
+          <VListItem title="追更管理" prepend-icon="mdi-bell-outline" @click="follow?.show()" />
+          <VDivider class="my-1" />
+          <VListItem title="全量扫描" prepend-icon="mdi-radar" :disabled="isScanning" @click="triggerScan(true)" />
+          <VListItem
+            title="刮削未匹配漫画"
+            prepend-icon="mdi-auto-fix"
+            :disabled="scrapingAll || isScraping"
+            @click="scrapeAllUnmatched"
+          />
+          <VListItem
+            v-if="!picking"
+            title="全库批量整理"
+            prepend-icon="mdi-file-edit-outline"
+            @click="organize?.show()"
+          />
+          <VListItem
+            v-if="stats?.missing_count"
+            :title="`缺失记录移至回收站（${stats.missing_count}）`"
+            prepend-icon="mdi-broom"
+            @click="purgeMissing"
+          />
+          <VDivider class="my-1" />
+          <VListItem title="漫画设置" prepend-icon="mdi-cog-outline" @click="openSettings" />
+        </MoreActions>
+      </ShelfHeader>
+      <div class="d-flex flex-wrap align-center gap-x-4 gap-y-1 text-caption text-medium-emphasis num">
+        <span>{{ stats?.series_count ?? 0 }} 部系列</span><span>{{ stats?.item_count ?? 0 }} 卷 / 话</span>
+        <span>{{ formatBytes(stats?.total_size ?? 0) }}</span
+        ><span>ComicInfo {{ stats?.comicinfo_count ?? 0 }}</span>
+      </div>
+    </VCard>
+    <MangaFollow ref="follow" hide-trigger />
+    <BatchRename
+      v-if="!picking || selectedIds.length"
+      :key="picking ? 'selected' : 'all'"
+      ref="organize"
+      :series-ids="selectedIds"
+      hide-trigger
+      @changed="afterRename"
+    />
 
     <!-- 扫描进度条 -->
     <VAlert
@@ -350,15 +376,24 @@ onActivated(() => {
 
     <!-- 操作栏 -->
     <VCard class="mb-4 pa-3">
-      <div class="d-flex flex-wrap align-center gap-2">
+      <VTabs v-model="activeTab" density="compact" show-arrows color="primary">
+        <VTab value="shelf">书架（{{ totalSeries }}）</VTab>
+        <VTab value="corrupt">坏包（{{ stats?.corrupt_count ?? 0 }}）</VTab>
+        <VTab value="duplicates">重复（{{ stats?.duplicate_count ?? 0 }}）</VTab>
+        <VTab value="review">待整理中心</VTab>
+        <VTab value="tasks">任务中心</VTab>
+      </VTabs>
+      <div v-if="activeTab === 'shelf'" class="shelf-search mt-3 mb-2">
         <VTextField
           v-model="searchQuery"
-          placeholder="搜索系列 / 中日英别名 / 作者 / 标签"
+          placeholder="搜索漫画、作者或标签"
+          aria-label="搜索漫画、别名、作者或标签"
           prepend-inner-icon="mdi-magnify"
           density="compact"
           hide-details
           clearable
-          style="min-width: 240px; max-width: 340px"
+          class="shelf-query"
+          @click:prepend-inner="search"
           @keyup.enter="search"
           @click:clear="clearSearch"
         />
@@ -374,7 +409,7 @@ onActivated(() => {
           ]"
           density="compact"
           hide-details
-          style="max-width: 140px"
+          aria-label="连载状态"
         />
         <VSelect
           v-model="sortBy"
@@ -388,80 +423,47 @@ onActivated(() => {
           ]"
           density="compact"
           hide-details
-          style="max-width: 130px"
+          aria-label="书架排序"
         />
-        <VSpacer />
-        <VBtn color="primary" prepend-icon="mdi-refresh" :loading="isScanning" @click="triggerScan(false)">
-          增量扫描
-        </VBtn>
-        <VBtn
-          variant="tonal"
-          color="primary"
-          prepend-icon="mdi-radar"
-          :disabled="isScanning"
-          @click="triggerScan(true)"
-        >
-          全量扫描
-        </VBtn>
-        <VBtn
-          variant="tonal"
-          color="secondary"
-          prepend-icon="mdi-auto-fix"
-          :loading="scrapingAll || isScraping"
-          :disabled="isScraping"
-          @click="scrapeAllUnmatched"
-        >
-          多源刮削未匹配
-        </VBtn>
-        <MangaFollow />
-        <VBtn color="info" variant="tonal" prepend-icon="mdi-cloud-outline" to="/manga/115">115 云书架</VBtn>
-        <VBtn color="primary" variant="tonal" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage"
-          >漫画管理</VBtn
-        >
-        <VBtn variant="tonal" color="info" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest"> 下载入库 </VBtn>
-        <VBtn variant="outlined" icon="mdi-cog-outline" title="漫画设置" @click="openSettings" />
       </div>
-
-      <div class="d-flex flex-wrap align-center justify-space-between mt-3">
-        <VTabs v-model="activeTab" density="compact" color="primary">
-          <VTab value="shelf">书架（{{ totalSeries }}）</VTab>
-          <VTab value="corrupt">坏包（{{ stats?.corrupt_count ?? 0 }}）</VTab>
-          <VTab value="duplicates">重复（{{ stats?.duplicate_count ?? 0 }}）</VTab>
-          <VTab value="review">待整理中心</VTab>
-          <VTab value="tasks">任务中心</VTab>
-        </VTabs>
-        <VBtn
-          v-if="(stats?.missing_count ?? 0) > 0"
-          size="small"
-          variant="text"
-          color="warning"
-          prepend-icon="mdi-broom"
-          @click="purgeMissing"
-        >
-          移至回收站（{{ stats?.missing_count }}）
-        </VBtn>
-      </div>
+      <SmartShelves v-if="activeTab === 'shelf'" :filters="filters" @apply="setFilters" />
     </VCard>
 
     <!-- 书架网格 -->
     <div v-if="activeTab === 'shelf'">
-      <SmartShelves :filters="filters" @apply="setFilters" />
+      <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
       <div class="d-flex flex-wrap align-center gap-2 mb-3">
-        <span class="text-body-2 text-medium-emphasis">共 {{ totalSeries }} 部</span>
+        <span class="mp-canvas-pill num text-body-2">{{
+          picking ? `已选 ${selectedIds.length} 部` : `共 ${totalSeries} 部`
+        }}</span>
         <VSpacer />
         <template v-if="picking">
-          <span class="font-weight-bold">已选 {{ selectedIds.length }} 部</span>
-          <VBtn
-            v-if="selectedIds.length"
-            size="small"
-            color="primary"
-            :to="{ path: '/manga/manage', query: { tab: 'collection', ids: selectedIds.join(',') } }"
-            >管理所选</VBtn
-          >
           <VBtn size="small" variant="text" :disabled="loading" @click="togglePage">{{
             allOnPage ? '取消本页' : '全选本页'
           }}</VBtn>
-          <VBtn size="small" variant="text" @click="clearSelection">退出多选</VBtn>
+          <MoreActions v-if="selectedIds.length" label="批量操作">
+            <VListItem
+              title="管理所选"
+              prepend-icon="mdi-view-dashboard-outline"
+              :to="{ path: '/manga/manage', query: { tab: 'collection', ids: selectedIds.join(',') } }"
+            />
+            <VListItem title="批量整理" prepend-icon="mdi-file-edit-outline" @click="organize?.show()" />
+            <VDivider class="my-1" />
+            <VListItem
+              title="删除所选"
+              class="text-error"
+              prepend-icon="mdi-delete-outline"
+              @click="deleteDialog?.open({ series_ids: selectedIds })"
+            />
+          </MoreActions>
+          <VBtn
+            size="small"
+            icon="mdi-close"
+            variant="text"
+            title="退出多选"
+            aria-label="退出多选"
+            @click="clearSelection"
+          />
         </template>
         <VBtn
           v-else
@@ -471,12 +473,6 @@ onActivated(() => {
           @click="picking = true"
           >多选系列</VBtn
         >
-        <BatchRename
-          v-if="!picking || selectedIds.length"
-          :key="picking ? 'selection' : 'all'"
-          :series-ids="selectedIds"
-          @changed="afterRename"
-        />
       </div>
       <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
       <VRow v-if="seriesList.length > 0" dense>
@@ -533,6 +529,21 @@ onActivated(() => {
                 <span v-else-if="series.archived_count" class="text-info"> 已归档 {{ series.archived_count }} 项 </span>
                 <span v-else>0 卷/话</span>
                 <span v-if="series.rating" class="text-amber-darken-2">★ {{ series.rating }}</span>
+                <MoreActions v-if="!picking" compact :label="`${series.title} 的操作`">
+                  <VListItem title="查看详情" prepend-icon="mdi-book-open-outline" @click="openSeries(series.id)" />
+                  <VListItem
+                    title="加入多选"
+                    prepend-icon="mdi-checkbox-marked-outline"
+                    @click="startSelection(series.id)"
+                  />
+                  <VDivider class="my-1" />
+                  <VListItem
+                    title="删除本地漫画"
+                    class="text-error"
+                    prepend-icon="mdi-delete-outline"
+                    @click="deleteDialog?.open({ series_ids: [series.id] })"
+                  />
+                </MoreActions>
               </div>
             </VCardText>
           </VCard>
@@ -542,7 +553,7 @@ onActivated(() => {
         <template v-if="stats?.series_count"
           >没有符合条件的漫画。<VBtn variant="text" @click="setFilters({})">清空筛选</VBtn></template
         >
-        <template v-else>书架暂无漫画。点击右上角齿轮配置漫画目录后，点「增量扫描」开始索引。</template>
+        <template v-else>书架暂无漫画。在「书架工具 → 漫画设置」配置目录后，点「增量扫描」开始索引。</template>
       </VAlert>
 
       <div v-if="totalSeries > pageSize" class="d-flex justify-center mt-4">
@@ -847,6 +858,22 @@ onActivated(() => {
 </template>
 
 <style scoped>
+.shelf-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10rem 11rem;
+  gap: 0.625rem;
+}
+.shelf-search > * {
+  min-width: 0;
+}
+@media (max-width: 48rem) {
+  .shelf-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shelf-query {
+    grid-column: 1 / -1;
+  }
+}
 .manga-cover-wrap {
   position: relative;
 }

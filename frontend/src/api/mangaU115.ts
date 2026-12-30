@@ -41,6 +41,21 @@ export interface U115ArchivePayload {
   target_dir?: string
 }
 
+/** 远端原始编号不能转换为 JS 数字；reason 非空表示冲突或执行失败。 */
+export interface U115RenameRow {
+  id: string
+  type: 'dir' | 'file'
+  before: string
+  after: string
+  reason: string
+}
+
+/** 预览返回计划摘要，执行后返回逐项结果。 */
+export interface U115RenameResult {
+  token: string
+  rows: U115RenameRow[]
+}
+
 export interface U115RestorePayload {
   cid: string
   item_id?: number
@@ -56,6 +71,8 @@ export const mangaU115Api = {
   qr: () => api.post<U115QrResult>(`${root}/qr`, {}, quiet),
   poll: (ticket: string) => api.post<U115PollResult>(`${root}/poll`, { ticket }, quiet),
   disconnect: () => api.post<Record<string, never>>(`${root}/disconnect`, {}, quiet),
+  rename: (cid: string, token = '', ids: string[] = []) =>
+    api.post<U115RenameResult>(`${root}/rename`, { cid, token, ids }, { ...quiet, timeout: 300000 }),
   files: (cid = '0', refresh = false) =>
     api.get<U115Listing>(`${root}/files`, {
       ...quiet,

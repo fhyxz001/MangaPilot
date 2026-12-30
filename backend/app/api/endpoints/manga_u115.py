@@ -1,6 +1,7 @@
 """115 云书架：开放平台设备授权、目录浏览、按页读取、本地归档迁移和独立阅读记录。"""
 
 import hashlib
+import json
 import secrets
 import threading
 import time
@@ -18,6 +19,7 @@ from app.api.endpoints.manga_reader import Mark, Position
 from app.api.response import ResponseAPIRouter
 from app.application.manga.parser import IMAGE_EXTENSIONS, MANGA_ARCHIVE_EXTENSIONS, natural_sort_key
 from app.application.manga.reader import ReaderError
+from app.application.manga.u115_rename import rename_plan
 from app.application.storage import StorageHelper
 from app.chain.storage import StorageChain
 from app.db.adapters import manga_reader as progress
@@ -144,7 +146,7 @@ def archive(payload: ArchiveRequest) -> Response[dict]:
 
 @router.post('/restore', summary='将 115 漫画或目录取回到本地书架')
 def restore(payload: RestoreRequest) -> Response[dict]:
-    """下载 115 文件到本地书架，核验成功后删除网盘源文件。"""
+    """仅复制到本地书架，保留 115 源文件和目录。"""
     if not _account()[1]:
         raise HTTPException(403, '请先授权 115 网盘')
     cid = str(payload.cid or '').strip()
@@ -167,14 +169,21 @@ def _id(value: str) -> int:
     return int(hashlib.sha256(value.encode()).hexdigest()[:13], 16) or 1
 
 
+def _children(ref: str, cid: str) -> list[FileItem]:
+    """
+    获取完整目录；改名前必须重新读取，不能使用阅读缓存。
+    """
+    folder = FileItem(storage=ref, fileid=cid, path='/' if cid == '0' else f'/{cid}/', type='dir')
+    try:
+        return StorageChain().list_files_strict(folder)
+    except Exception as exc:
+        raise HTTPException(502, '115 目录读取失败，请刷新或重新扫码授权') from exc
+
+
 @lru_cache(maxsize=16)
 def _listing(ref: str, scope: str, cid: str, window: int) -> tuple[list, list, list]:
     """按授权会话和目录短暂缓存，客户端无须提交 pickcode 或直链。"""
-    folder = FileItem(storage=ref, fileid=cid, path='/' if cid == '0' else f'/{cid}/', type='dir')
-    try:
-        children = StorageChain().list_files_strict(folder)
-    except Exception as exc:
-        raise HTTPException(502, '115 目录读取失败，请刷新或重新扫码授权') from exc
+    children = _children(ref, cid)
     folders, books, pictures = [], [], []
     for item in sorted(children, key=lambda row: natural_sort_key(row.name or '')):
         if not item.fileid or not item.name:
@@ -187,6 +196,71 @@ def _listing(ref: str, scope: str, cid: str, window: int) -> tuple[list, list, l
         elif ext in IMAGE_EXTENSIONS:
             pictures.append(item)
     return folders, books, pictures
+
+
+class CloudRenameRequest(BaseModel):
+    """
+    不接受客户端指定目标名称或路径，只能选择当前预览中的资源。
+    """
+
+    cid: str = Field(pattern=r'^[0-9]{1,24}$', description='当前 115 目录编号')
+    token: str = Field(default='', pattern=r'^(?:[0-9a-f]{64})?$', description='预览摘要，留空只预览')
+    ids: list[str] = Field(default_factory=list, description='勾选的原始字符串文件或目录编号')
+
+
+_rename_lock = threading.Lock()
+
+
+@router.post('/rename', summary='预览或批量规范当前 115 目录的漫画名称')
+def rename(payload: CloudRenameRequest) -> Response[dict]:
+    """
+    重新生成计划并核对账号、目录及目标冲突，逐条返回失败原因。
+
+    :raises HTTPException: 未授权、预览过期或选择无效
+    """
+    with _rename_lock:
+        ref, scope = _account()
+        if not scope:
+            raise HTTPException(403, '请先授权 115 网盘')
+        items = _children(ref, payload.cid)
+        rows = rename_plan(items)
+        token = hashlib.sha256(json.dumps([ref, scope, payload.cid, rows]).encode()).hexdigest()
+        if _account() != (ref, scope):
+            raise HTTPException(409, '授权已变更，请刷新目录')
+        if not payload.token:
+            return Response(success=True, data={'rows': rows, 'token': token})
+        if token != payload.token:
+            raise HTTPException(409, '目录或授权已变化，请重新预览')
+        selected = set(payload.ids)
+        if not selected or not selected.issubset({row['id'] for row in rows if not row['reason']}):
+            raise HTTPException(400, '请选择无冲突的待改名资源')
+        targets = [row for row in rows if row['id'] in selected]
+        _apply_names(targets, {str(item.fileid): item for item in items}, (ref, scope))
+        return Response(success=True, data={'rows': targets, 'token': ''})
+
+
+def _apply_names(rows: list[dict[str, str]], items: dict[str, FileItem], account: tuple[str, str]) -> None:
+    """
+    按远端编号原地改名，不移动、不删除；部分失败也刷新目录缓存。
+
+    :param rows: 已确认的建议，失败信息写入对应行
+    :param items: 本次实际读取的文件项
+    :param account: 预览所属的存储实例及账号范围
+    """
+    chain = StorageChain()
+    try:
+        for row in rows:
+            with _auth_lock:
+                if _account() != account:
+                    row['reason'] = '授权变化，未执行'
+                    continue
+                try:
+                    if not chain.rename_file(items[row['id']], row['after']):
+                        row['reason'] = '115 未确认改名，请刷新核对'
+                except Exception:
+                    row['reason'] = '改名请求异常，请刷新核对'
+    finally:
+        _listing.cache_clear()
 
 
 def _directory(cid: str) -> tuple:

@@ -142,8 +142,8 @@ def test_upload_archives_series_file_and_marks_item(transfer_env, monkeypatch, t
         assert item is not None and item.missing and item.availability == "archived_115"
 
 
-def test_restore_single_book_downloads_and_removes_remote(transfer_env, monkeypatch):
-    """取回单本漫画后写入本地、索引并删除 115 源文件。"""
+def test_restore_single_book_downloads_and_keeps_remote(transfer_env, monkeypatch):
+    """取回单本漫画后写入本地并索引，保留 115 源文件。"""
     transfer, _, library = transfer_env
     fake = FakeChain()
     book = FileItem(
@@ -182,12 +182,13 @@ def test_restore_single_book_downloads_and_removes_remote(transfer_env, monkeypa
     assert result["failed"] == 0 and result["downloaded"] == 1
     target = library / "Vol 1.cbz"
     assert target.exists()
-    assert fake.deleted == ["f1"]
+    assert fake.deleted == []
     assert indexed and target in indexed[0]
 
 
-def test_restore_folder_preserves_tree_and_scans_local(transfer_env, monkeypatch):
-    """取回 115 文件夹时保留子目录结构并触发局部扫描。"""
+@pytest.mark.parametrize("scan_error", [None, "索引不可用"])
+def test_restore_folder_preserves_tree_and_scans_local(transfer_env, monkeypatch, scan_error):
+    """复制目录树并触发局部扫描，扫描成功或失败均保留云端文件和目录。"""
     transfer, _, library = transfer_env
     fake = FakeChain()
     folder = FileItem(
@@ -225,13 +226,37 @@ def test_restore_folder_preserves_tree_and_scans_local(transfer_env, monkeypatch
     monkeypatch.setattr(
         transfer,
         "run_shelf_scan",
-        lambda roots: scanned.append(roots) or {"error": None},
+        lambda roots: scanned.append(roots) or {"error": scan_error},
     )
 
     result = transfer.run_transfer({"direction": "download", "cid": "200", "name": "Atlas"})
 
-    assert result["failed"] == 0 and result["downloaded"] == 1
+    assert result["failed"] == (1 if scan_error else 0)
+    assert result["downloaded"] == 1
     target_dir = library / "Atlas"
     assert (target_dir / "sub" / "Vol 2.cbz").exists()
     assert scanned == [[str(target_dir)]]
-    assert fake.deleted == ["f2", "d2", "200"]
+    assert fake.deleted == []
+
+
+def test_restore_picture_book_only_copies_direct_images(transfer_env, monkeypatch):
+    """
+    虚拟图片卷不应递归复制整棵目录或删除任何原件。
+    """
+    transfer, _, library = transfer_env
+    fake = FakeChain()
+    fake.children['42'] = [
+        FileItem(fileid='1', name='p1.JPG', type='file'),
+        FileItem(fileid='2', name='sub', type='dir'),
+        FileItem(fileid='3', name='book.zip', type='file'),
+    ]
+    paths = []
+    monkeypatch.setattr(transfer, 'load_manga_settings', lambda: MangaSettings(
+        library_dirs=[str(library)], u115_restore_dir=str(library),
+    ))
+    monkeypatch.setattr(transfer, 'StorageChain', lambda: fake)
+    monkeypatch.setattr(transfer, '_download_file', lambda chain, item, target: paths.append(target))
+    monkeypatch.setattr(transfer, 'run_shelf_scan', lambda roots: {})
+    result = transfer.run_transfer({'direction': 'download', 'cid': '42', 'item_id': transfer._cloud_id('dir:42')})
+    assert result['downloaded'] == 1 and not fake.deleted
+    assert paths == [library / '115-42' / 'p1.JPG']

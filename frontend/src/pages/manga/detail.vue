@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import MoreActions from '@/components/manga/MoreActions.vue'
 import MangaFollow from '@/components/manga/MangaFollow.vue'
 import FavoriteButton from '@/components/manga/FavoriteButton.vue'
 import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
+import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
 import { mangaU115Api } from '@/api/mangaU115'
 import { useRoute, useRouter } from 'vue-router'
@@ -26,6 +28,21 @@ const series = ref<MangaSeries | null>(null)
 const items = ref<MangaItem[]>([])
 
 const selected = ref<number[]>([])
+const versions = ref<InstanceType<typeof VersionHub>>()
+const organize = ref<InstanceType<typeof BatchRename>>()
+const merge = ref<InstanceType<typeof SeriesBinding>>()
+function readable(item: MangaItem) {
+  return !item.missing && !item.is_corrupt && item.availability === 'available'
+}
+const firstBook = computed(() => items.value.find(readable))
+const deleteDialog = ref<InstanceType<typeof LocalDeleteDialog>>()
+async function afterDelete(removed: number[]) {
+  if (removed.includes(seriesId.value)) {
+    series.value = null
+    items.value = []
+    await router.replace('/manga')
+  } else await loadDetail()
+}
 const changes = ref<SeriesChange[]>([])
 const historyDialog = ref(false)
 const gaps = ref<{ volumes: string[]; chapters: string[] }>({ volumes: [], chapters: [] })
@@ -398,12 +415,13 @@ watch(seriesId, loadDetail)
 <template>
   <div class="pa-2 pa-md-4">
     <VBtn variant="text" prepend-icon="mdi-arrow-left" class="mb-3" @click="router.push('/manga')"> 返回书架 </VBtn>
+    <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
 
     <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
 
     <VCard v-if="series" class="mb-4 pa-4">
       <VRow>
-        <VCol cols="12" sm="4" md="2">
+        <VCol cols="12" sm="4" md="2" class="series-cover">
           <VImg v-if="series.cover_url" :src="series.cover_url" cover aspect-ratio="0.7" class="rounded" />
           <div v-else class="d-flex align-center justify-center rounded bg-surface-variant" style="aspect-ratio: 0.7">
             <VIcon icon="mdi-book-open-page-variant-outline" size="48" color="grey" />
@@ -411,7 +429,7 @@ watch(seriesId, loadDetail)
         </VCol>
         <VCol cols="12" sm="8" md="10">
           <div class="d-flex flex-wrap align-center gap-2 mb-2">
-            <h2 class="text-h5 font-weight-bold">{{ series.title_zh || series.title }}</h2>
+            <h2 class="text-h5 font-weight-bold text-break">{{ series.title_zh || series.title }}</h2>
             <VChip :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color" size="small">
               {{ (MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).label }}
             </VChip>
@@ -459,48 +477,67 @@ watch(seriesId, loadDetail)
             </VChip>
           </div>
 
-          <p class="text-body-2 mb-3">{{ series.summary || '暂无简介，可点击「刮削匹配」自动获取或手动编辑。' }}</p>
-
-          <div class="d-flex flex-wrap gap-2">
-            <VBtn color="primary" prepend-icon="mdi-magnify-scan" @click="openScrape">多源刮削 / 手动纠错</VBtn>
+          <div class="d-flex flex-wrap gap-2 align-center">
+            <VBtn
+              v-if="firstBook"
+              color="primary"
+              prepend-icon="mdi-book-open-page-variant"
+              :to="{ path: '/manga/reader', query: { id: firstBook.id } }"
+              >开始阅读</VBtn
+            >
             <FavoriteButton :key="`favorite-${series.id}`" :series-id="series.id" />
             <MangaFollow :key="series.id" :series-id="series.id" />
-            <VBtn
-              v-if="canArchive"
-              variant="tonal"
-              color="info"
-              prepend-icon="mdi-cloud-upload-outline"
-              @click="openArchiveDialog"
-            >
-              归档到 115
-            </VBtn>
-            <VersionHub :key="`version-${series.id}`" :series-id="series.id" @changed="loadDetail" />
-            <VBtn
-              variant="tonal"
-              prepend-icon="mdi-image-edit-outline"
-              :to="{ path: '/manga/manage', query: { tab: 'collection', ids: series.id } }"
-              >封面与备份</VBtn
-            >
-            <VBtn
-              variant="tonal"
-              prepend-icon="mdi-image-search-outline"
-              :to="{ path: '/manga/manage', query: { tab: 'quality', ids: series.id } }"
-              >质量检测</VBtn
-            >
-            <VBtn
-              variant="tonal"
-              prepend-icon="mdi-auto-fix"
-              :to="{ path: '/manga/manage', query: { tab: 'identify', ids: series.id } }"
-              >辅助识别</VBtn
-            >
-            <BatchRename :series-ids="[series.id]" @changed="loadDetail" />
-            <VBtn variant="tonal" prepend-icon="mdi-history" @click="showHistory">修改历史</VBtn>
-            <SeriesBinding :source-id="seriesId" @saved="afterBinding" />
-            <VBtn variant="tonal" color="primary" prepend-icon="mdi-pencil" @click="openEdit">编辑元数据</VBtn>
-            <VBtn variant="tonal" color="success" prepend-icon="mdi-file-xml-box" @click="syncAllComicInfo">
-              回写全部 ComicInfo.xml
-            </VBtn>
+            <MoreActions label="管理系列">
+              <VListSubheader>漫画资料</VListSubheader>
+              <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />
+              <VListItem title="多源刮削 / 手动纠错" prepend-icon="mdi-magnify-scan" @click="openScrape" />
+              <VListItem
+                title="辅助识别"
+                prepend-icon="mdi-auto-fix"
+                :to="{ path: '/manga/manage', query: { tab: 'identify', ids: series.id } }"
+              />
+              <VListItem title="修改历史" prepend-icon="mdi-history" @click="showHistory" />
+              <VListItem title="回写全部 ComicInfo.xml" prepend-icon="mdi-file-xml-box" @click="syncAllComicInfo" />
+              <VDivider class="my-1" />
+              <VListSubheader>版本与文件</VListSubheader>
+              <VListItem title="切换版本" prepend-icon="mdi-bookshelf" @click="versions?.show()" />
+              <VListItem title="合并系列" prepend-icon="mdi-call-merge" @click="merge?.show()" />
+              <VListItem title="批量整理" prepend-icon="mdi-file-edit-outline" @click="organize?.show()" />
+              <VListItem
+                title="封面与备份"
+                prepend-icon="mdi-image-edit-outline"
+                :to="{ path: '/manga/manage', query: { tab: 'collection', ids: series.id } }"
+              />
+              <VListItem
+                title="质量检测"
+                prepend-icon="mdi-image-search-outline"
+                :to="{ path: '/manga/manage', query: { tab: 'quality', ids: series.id } }"
+              />
+              <VListItem
+                v-if="canArchive"
+                title="归档到 115"
+                prepend-icon="mdi-cloud-upload-outline"
+                @click="openArchiveDialog"
+              />
+              <VDivider class="my-1" />
+              <VListItem
+                title="删除本地漫画"
+                class="text-error"
+                prepend-icon="mdi-delete-outline"
+                @click="deleteDialog?.open({ series_ids: [series.id] })"
+              />
+            </MoreActions>
           </div>
+          <p v-if="series.summary" class="text-body-2 mt-3 mb-0 text-break">{{ series.summary }}</p>
+          <VersionHub
+            ref="versions"
+            hide-trigger
+            :key="`version-${series.id}`"
+            :series-id="series.id"
+            @changed="loadDetail"
+          />
+          <BatchRename ref="organize" hide-trigger :series-ids="[series.id]" @changed="loadDetail" />
+          <SeriesBinding ref="merge" hide-trigger :source-id="seriesId" @saved="afterBinding" />
         </VCol>
       </VRow>
     </VCard>
@@ -600,76 +637,74 @@ watch(seriesId, loadDetail)
     <VCard v-if="series">
       <div class="d-flex flex-wrap align-center justify-space-between pa-3 gap-2">
         <strong>卷 / 话清单（{{ items.length }}）</strong>
-        <SeriesBinding :item-ids="selected" @saved="afterBinding" />
+        <VBtn
+          v-if="selected.length"
+          variant="tonal"
+          size="small"
+          color="error"
+          @click="deleteDialog?.open({ item_ids: selected })"
+          >删除所选卷册（{{ selected.length }}）</VBtn
+        >
+        <SeriesBinding v-if="selected.length" :item-ids="selected" @saved="afterBinding" />
       </div>
-      <VTable density="comfortable">
-        <thead>
-          <tr>
-            <th>选择</th>
-            <th>编号 / 标题</th>
-            <th>文件名</th>
-            <th>格式</th>
-            <th>页数</th>
-            <th>大小</th>
-            <th>ComicInfo</th>
-            <th>状态</th>
-            <th class="text-right">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in items" :key="item.id">
-            <td><VCheckboxBtn v-model="selected" :aria-label="item.file_name" :value="item.id" /></td>
-            <td>
-              <div class="font-weight-medium">{{ item.number_label || item.title }}</div>
-              <div class="text-caption text-medium-emphasis">{{ item.title }}</div>
-            </td>
-            <td class="text-caption">{{ item.file_name }}</td>
-            <td>
-              <VChip size="x-small">{{ item.file_format }}</VChip>
-            </td>
-            <td>{{ item.page_count }}</td>
-            <td>{{ formatBytes(item.file_size) }}</td>
-            <td>
-              <VIcon
-                :icon="item.has_comicinfo ? 'mdi-check-circle' : 'mdi-minus-circle-outline'"
-                :color="item.has_comicinfo ? 'success' : 'grey'"
-                size="18"
-              />
-            </td>
-            <td>
-              <VChip v-if="item.availability !== 'available' && !item.is_corrupt" size="x-small" color="warning">{{
-                availabilityLabels[item.availability]
-              }}</VChip>
-              <VChip v-else-if="item.is_corrupt" size="x-small" color="error" :title="item.corrupt_reason || ''"
-                >坏包</VChip
-              >
-              <VChip v-else-if="item.is_duplicate" size="x-small" color="warning">重复</VChip>
-              <VChip v-else size="x-small" color="success">正常</VChip>
-            </td>
-            <td class="text-right">
-              <VBtn
-                v-if="!item.missing && !item.is_corrupt && item.availability === 'available'"
-                size="small"
-                color="primary"
-                variant="tonal"
-                prepend-icon="mdi-book-open-page-variant"
-                :to="{ path: '/manga/reader', query: { id: item.id } }"
-                >阅读</VBtn
-              >
-              <VBtn size="x-small" variant="text" color="primary" @click="openComicInfo(item)">ComicInfo</VBtn>
-              <VBtn
-                v-if="item.file_format !== 'cbz' && !item.missing"
-                size="x-small"
-                variant="text"
-                color="secondary"
-                @click="convertToCbz(item)"
-              >
-                转 CBZ
-              </VBtn>
-            </td>
-          </tr>
-        </tbody>
-      </VTable>
+      <div v-for="item in items" :key="item.id" class="chapter-row border-t">
+        <VCheckboxBtn
+          v-model="selected"
+          class="flex-grow-0"
+          :aria-label="`选择 ${item.file_name}`"
+          :value="item.id"
+          :disabled="item.availability === 'archived_115'"
+        />
+        <div class="chapter-name">
+          <div class="text-body-2 font-weight-medium text-truncate" :title="item.title">
+            {{ [item.number_label, item.title].filter(Boolean).join(' · ') }}
+          </div>
+          <div class="text-caption text-medium-emphasis text-truncate" :title="item.file_name">
+            {{ item.file_name }}
+          </div>
+          <div class="text-caption num text-medium-emphasis d-flex flex-wrap align-center gap-1">
+            <span
+              >{{ item.file_format.toUpperCase() }} · {{ item.page_count }} 页 · {{ formatBytes(item.file_size) }}</span
+            >
+            <VIcon
+              v-if="item.has_comicinfo"
+              icon="mdi-file-xml-box"
+              size="small"
+              title="含 ComicInfo"
+              aria-label="含 ComicInfo"
+            />
+            <span v-if="item.is_corrupt" class="text-error" :title="item.corrupt_reason || ''">坏包</span>
+            <span v-else-if="item.availability !== 'available'" class="text-warning">{{
+              availabilityLabels[item.availability]
+            }}</span>
+            <span v-else-if="item.is_duplicate" class="text-warning">重复</span>
+          </div>
+        </div>
+        <VBtn
+          v-if="readable(item)"
+          size="small"
+          variant="tonal"
+          color="primary"
+          :to="{ path: '/manga/reader', query: { id: item.id } }"
+          >阅读</VBtn
+        >
+        <MoreActions compact :label="`${item.file_name} 的操作`">
+          <VListItem title="ComicInfo" prepend-icon="mdi-file-xml-box" @click="openComicInfo(item)" />
+          <VListItem
+            v-if="item.file_format !== 'cbz' && !item.missing"
+            title="转为 CBZ"
+            prepend-icon="mdi-file-convert-outline"
+            @click="convertToCbz(item)"
+          />
+          <VListItem
+            v-if="item.availability !== 'archived_115'"
+            class="text-error"
+            title="删除本地卷册"
+            prepend-icon="mdi-delete-outline"
+            @click="deleteDialog?.open({ item_ids: [item.id] })"
+          />
+        </MoreActions>
+      </div>
     </VCard>
 
     <!-- 手动编辑对话框 -->
@@ -965,3 +1000,29 @@ watch(seriesId, loadDetail)
     </VDialog>
   </div>
 </template>
+
+<style scoped>
+.chapter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+}
+.chapter-row:hover {
+  background: var(--mp-muted);
+}
+.chapter-name {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 37.49rem) {
+  .series-cover {
+    max-width: 10rem;
+    margin-inline: auto;
+  }
+  .chapter-row {
+    padding-inline: 0.5rem;
+    gap: 0.25rem;
+  }
+}
+</style>
