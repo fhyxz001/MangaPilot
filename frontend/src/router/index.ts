@@ -42,6 +42,11 @@ const router = createRouter({
           meta: { keepAlive: false, permission: 'manage' },
         },
         {
+          path: '/manga/suwayomi',
+          component: () => import('../pages/manga/suwayomi.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
           path: '/manga/manage',
           component: () => import('../pages/manga/manage.vue'),
           meta: { keepAlive: false, permission: 'manage' },

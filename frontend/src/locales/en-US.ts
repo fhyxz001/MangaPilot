@@ -1045,6 +1045,7 @@ export default {
     dashboard: 'Dashboard',
     mangaShelf: 'Manga Shelf',
     mangaIngest: 'Auto Ingest',
+    mangaSuwayomi: 'Suwayomi',
     mediaInfo: 'Media Library',
     recommend: 'Recommend',
     site: 'Sites',

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints import (
     manga_collection, manga_follow, manga_health, manga_quality, manga_reader,
-    manga_rename, manga_social, manga_u115, manga_updates, manga_versions,
+    manga_rename, manga_social, manga_suwayomi, manga_u115, manga_updates, manga_versions,
 )
 from app.api.response import ResponseAPIRouter
 from app.application.manga.bangumi import (
@@ -80,6 +80,7 @@ router.include_router(manga_quality.router)
 router.include_router(manga_social.router)
 router.include_router(manga_updates.router)
 router.include_router(manga_versions.router)
+router.include_router(manga_suwayomi.router)
 
 
 def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] = None) -> dict[str, Any]:

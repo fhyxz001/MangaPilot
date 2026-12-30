@@ -45,6 +45,15 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       permission: 'manage',
     },
     {
+      title: t('navItems.mangaSuwayomi'),
+      icon: 'mdi-book-sync-outline',
+      iconColor: 'secondary',
+      to: '/manga/suwayomi',
+      header: t('menu.start'),
+      admin: false,
+      permission: 'manage',
+    },
+    {
       title: '漫画管理',
       icon: 'mdi-bookshelf',
       iconColor: 'primary',

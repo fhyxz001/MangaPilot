@@ -357,6 +357,8 @@ class SystemConfigKey(Enum):
     MangaSettings = "MangaSettings"
     # kzz.moe 探索模块配置；包含用户浏览器 Cookie，不向普通调用方下发
     KzzExploreSettings = "KzzExploreSettings"
+    # Suwayomi-Server GraphQL 对接配置；包含可选登录密码/令牌
+    SuwayomiSettings = "SuwayomiSettings"
     # 下载器配置
     Downloaders = "Downloaders"
     # 媒体服务器配置
