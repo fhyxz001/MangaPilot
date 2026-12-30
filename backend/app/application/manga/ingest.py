@@ -10,21 +10,25 @@ import shutil
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
+from PIL import Image
 from sqlalchemy import select
 
 from app.application.manga.archive import (
     _extract_archive_with_cli,
-    compute_fast_hash,
+    compute_full_hash,
     convert_to_cbz,
     detect_format,
+    inspect_manga,
     is_manga_image_folder,
 )
-from app.application.manga.comicinfo import comicinfo_from_series_and_item, write_comicinfo
-from app.application.manga.metadata import search_metadata_candidates, apply_candidate_to_series
+from app.application.manga.comicinfo import comicinfo_from_series_and_item, read_comicinfo, write_comicinfo
+from app.application.manga.metadata import scrape_unmatched_series
 from app.application.manga.parser import (
+    IMAGE_EXTENSIONS,
     MANGA_ARCHIVE_EXTENSIONS,
     RAR_EXTENSIONS,
     ZIP_EXTENSIONS,
@@ -32,7 +36,8 @@ from app.application.manga.parser import (
     render_template,
     sanitize_filename,
 )
-from app.application.manga.scanner import discover_manga_entries, run_shelf_scan
+from app.application.manga.progress import TaskInterrupted, checkpoint
+from app.application.manga.scanner import discover_manga_entries, index_paths, recompute_duplicates
 from app.application.manga.settings import MangaSettings, load_manga_settings
 from app.db.models.manga import MangaIngestRecord, MangaItem, MangaSeries
 from app.db.session import SessionFactory
@@ -54,11 +59,17 @@ _ingest_state: dict[str, Any] = {
 
 
 def get_ingest_status() -> dict[str, Any]:
+    """
+    读取当前批次进度副本。
+    """
     with _ingest_lock:
         return dict(_ingest_state)
 
 
 def _update_ingest_state(**kwargs: Any) -> None:
+    """
+    原子更新当前入库批次进度。
+    """
     with _ingest_lock:
         _ingest_state.update(kwargs)
 
@@ -67,7 +78,7 @@ def _remap_path(raw_path: str, settings: MangaSettings) -> Path:
     """将下载器上报路径按前缀映射为本机/容器可访问路径。"""
     src = settings.downloader_path_prefix.rstrip("/\\")
     dst = settings.local_path_prefix.rstrip("/\\")
-    if src and dst and raw_path.startswith(src):
+    if src and dst and (raw_path == src or raw_path.startswith((src + "/", src + "\\"))):
         rel = raw_path[len(src):].lstrip("/\\")
         return Path(dst) / rel
     return Path(raw_path)
@@ -145,46 +156,35 @@ def list_completed_candidates() -> tuple[list[dict[str, Any]], Optional[str]]:
     return items, None
 
 
-def _place_file(src: Path, dst: Path, mode: str) -> tuple[bool, str]:
-    """按 hardlink / copy / move 模式放置文件（hardlink 跨盘失败时自动回退 copy）。"""
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if src.is_dir():
-        if mode == "move":
-            shutil.move(str(src), str(dst))
-            return True, "moved_dir"
-        shutil.copytree(src, dst, dirs_exist_ok=True)
-        return True, "copied_dir"
-
-    if mode == "move":
-        shutil.move(str(src), str(dst))
-        return True, "moved"
-    if mode == "hardlink":
-        try:
-            os.link(src, dst)
-            return True, "hardlinked"
-        except OSError:
-            shutil.copy2(src, dst)
-            return True, "copied_fallback"
-    shutil.copy2(src, dst)
-    return True, "copied"
-
-
-def _resolve_target_path(target_dir: Path, stem: str, ext: str, src_hash: Optional[str]) -> tuple[Path, bool]:
-    """生成不覆盖既有文件的目标路径；若已存在且内容指纹相同返回 (existing, True)。"""
-    candidate = target_dir / f"{stem}{ext}"
-    if not candidate.exists():
-        return candidate, False
-    if src_hash and compute_fast_hash(candidate) == src_hash:
-        return candidate, True
-    idx = 2
-    while idx < 1000:
-        alt = target_dir / f"{stem} ({idx}){ext}"
-        if not alt.exists():
-            return alt, False
-        if src_hash and compute_fast_hash(alt) == src_hash:
-            return alt, True
-        idx += 1
-    return target_dir / f"{stem}_{int(time.time())}{ext}", False
+def _place_original(src: Path, dest: Path, mode: str, digest: str, create_copy: bool) -> tuple[Path, bool]:
+    """
+    原样放置必须排他创建。移动模式延后到全部目标索引成功才处理源文件。
+    """
+    for number in range(1, 10001):
+        target = dest if number == 1 else dest.with_stem(f"{dest.stem} ({number})")
+        if target.is_symlink():
+            continue
+        if target.exists():
+            if not create_copy and compute_full_hash(target) == digest:
+                return target, False
+            continue
+        if src.is_dir():
+            shutil.copytree(src, target)
+        else:
+            if mode == "hardlink":
+                try:
+                    os.link(src, target)
+                    return target, True
+                except FileExistsError:
+                    continue
+                except OSError:
+                    pass
+            with src.open("rb") as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+        if compute_full_hash(target) != digest:
+            raise ValueError(f"复制后完整校验失败：{target}")
+        return target, True
+    raise ValueError("目标目录同名文件过多")
 
 
 def _collect_source_units(source: Path, temp_root: Path, *, min_images: int = 3) -> list[tuple[Path, Path]]:
@@ -213,7 +213,7 @@ def _collect_source_units(source: Path, temp_root: Path, *, min_images: int = 3)
         units: list[tuple[Path, Path]] = []
         for entry in entries:
             if entry.is_file() and entry.suffix.lower() in (ZIP_EXTENSIONS | RAR_EXTENSIONS) and _is_bundle_archive(entry):
-                sub_dir = temp_root / sanitize_filename(entry.stem)
+                sub_dir = temp_root / str(len(units)) / sanitize_filename(entry.stem)
                 sub_dir.mkdir(parents=True, exist_ok=True)
                 ok, _ = _extract_archive_with_cli(entry, sub_dir)
                 if ok:
@@ -230,8 +230,6 @@ def _is_bundle_archive(path: Path) -> bool:
     """快速判断压缩包是否为“合集包”（包含嵌套的 cbz/zip/rar/pdf）。"""
     ext = path.suffix.lower()
     if ext in {".cbz", ".zip"}:
-        import zipfile
-
         try:
             with zipfile.ZipFile(path, "r") as zf:
                 nested = [n for n in zf.namelist() if Path(n).suffix.lower() in MANGA_ARCHIVE_EXTENSIONS]
@@ -241,189 +239,205 @@ def _is_bundle_archive(path: Path) -> bool:
     return False
 
 
-def ingest_source_path(
-    source_path: Path,
-    *,
-    download_hash: str,
-    torrent_name: str,
-    downloader: Optional[str] = None,
-    force: bool = False,
-) -> dict[str, Any]:
-    """整理并入库单个本地/NAS 源路径（可来自 qBittorrent 或手动指定）。"""
-    settings = load_manga_settings()
-    library_dir_str = settings.ingest_library_dir or (settings.library_dirs[0] if settings.library_dirs else "")
-    if not library_dir_str:
-        raise ValueError("未配置入库目标书架目录（ingest_library_dir 或 library_dirs）")
-    library_root = Path(library_dir_str)
-    library_root.mkdir(parents=True, exist_ok=True)
+def _validate_unit(path: Path) -> bool:
+    """
+    验证真实格式、归档 CRC 和图片内容，不让普通文件或只包含文档的归档进入放置流程。
+    """
+    fmt = detect_format(path)
+    if not fmt:
+        return False
+    inspection = inspect_manga(path, extract_cover=False, verify_crc=True)
+    if inspection.is_corrupt:
+        if "未找到任何图片" in (inspection.corrupt_reason or ""):
+            return False
+        raise ValueError(inspection.corrupt_reason)
+    if not inspection.page_count:
+        raise ValueError(f"无法验证漫画页数：{path.name}")
+    if fmt in {"zip", "cbz"}:
+        with zipfile.ZipFile(path) as archive:
+            for entry in archive.infolist():
+                if Path(entry.filename).suffix.lower() in IMAGE_EXTENSIONS and not Path(entry.filename).name.startswith("._"):
+                    with archive.open(entry) as page, Image.open(page) as image:
+                        image.verify()
+    elif fmt in {"rar", "cbr"}:
+        with tempfile.TemporaryDirectory(prefix="manga-verify-") as tmp:
+            ok, message = _extract_archive_with_cli(path, Path(tmp))
+            if not ok:
+                raise ValueError(message)
+            images = [p for p in Path(tmp).rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS]
+            if len(images) != inspection.page_count:
+                raise ValueError("RAR 解包前后图片数量不一致")
+            for page in images:
+                with Image.open(page) as image:
+                    image.verify()
+    elif fmt == "folder":
+        for page in path.iterdir():
+            if page.suffix.lower() in IMAGE_EXTENSIONS:
+                with Image.open(page) as image:
+                    image.verify()
+    return True
 
+
+def _organize(unit: Path, base: Path, root: Path, settings: MangaSettings, digest: str,
+              create_copy: bool) -> Path:
+    """
+    将单本漫画整理至书库。原始收藏仅建索引，保种模式不改变下载文件或硬链接内容。
+    """
+    if settings.storage_policy == "original":
+        return unit
+    parsed = parse_manga_path(unit, root=base)
+    original = read_comicinfo(unit) or {}
+    title = original.get("Series") or parsed.series_title
+    variables = {
+        "series": title, "author": parsed.author_hint or "", "year": str(parsed.year_hint or ""),
+        "volume": f"{parsed.volume_no:g}" if parsed.volume_no is not None else "",
+        "chapter": f"{parsed.chapter_no:g}" if parsed.chapter_no is not None else "",
+        "number_label": parsed.number_label or "",
+    }
+    directory = root / render_template(settings.ingest_folder_template, variables, fallback=sanitize_filename(title))
+    stem = render_template(settings.ingest_file_template, variables, fallback=parsed.item_title)
+    if not directory.resolve().is_relative_to(root):
+        raise ValueError("入库目标不在配置的书库目录内")
+    directory.mkdir(parents=True, exist_ok=True)
+    info = None
+    if settings.ingest_write_comicinfo:
+        series = MangaSeries(title=title, authors=[parsed.author_hint] if parsed.author_hint else [],
+                            circles=[parsed.circle_hint] if parsed.circle_hint else [], tags=parsed.tags_hint,
+                            year=parsed.year_hint, status="unknown")
+        item = MangaItem(title=stem, kind=parsed.kind, volume_no=parsed.volume_no, chapter_no=parsed.chapter_no)
+        info = {**comicinfo_from_series_and_item(series, item), **original}
+    if settings.storage_policy == "standard" and settings.ingest_convert_cbz:
+        published = []
+        ok, message, _ = convert_to_cbz(unit, directory / f"{stem}.cbz", comicinfo=info,
+                                        published=published, create_copy=create_copy)
+        if not ok:
+            raise ValueError(message)
+        return published[0]
+    ext = "" if unit.is_dir() else unit.suffix.lower()
+    mode = "hardlink" if settings.storage_policy == "seed" else settings.ingest_mode
+    target, created = _place_original(unit, directory / f"{stem}{ext}", mode, digest, create_copy)
+    if info and created:
+        ok, message = write_comicinfo(target, info, policy=settings.storage_policy)
+        if not ok:
+            raise ValueError(message)
+    return target
+
+
+def _save_record(record_id: int, **values: Any) -> None:
+    """
+    短事务记录每个可恢复的阶段，不长时间持有数据库写锁。
+    """
+    with SessionFactory() as db:
+        record = db.get(MangaIngestRecord, record_id)
+        for key, value in values.items():
+            setattr(record, key, value)
+        record.updated_at = time.time()
+        db.commit()
+
+
+def ingest_source_path(source_path: Path, *, download_hash: str, torrent_name: str,
+                       downloader: Optional[str] = None, force: bool = False, create_copy: bool = False,
+                       deferred: set | None = None) -> dict[str, Any]:
+    """
+    入库按单元保存双指纹和阶段，重试复用已校验的目标；强制重检不代表创建副本。
+    """
+    settings = load_manga_settings()
+    location = settings.ingest_library_dir or next(iter(settings.library_dirs), "")
+    source_path = source_path.resolve()
+    if not location and settings.storage_policy != "original":
+        raise ValueError("未配置入库目标书架目录")
+    root = Path(location).resolve() if location else source_path.parent
+    if settings.storage_policy == "original" and create_copy:
+        raise ValueError("原始收藏模式不创建副本")
+    if root.is_relative_to(source_path) and settings.storage_policy != "original":
+        raise ValueError("源目录不能包含目标书库，请分开下载目录与正式书库")
     if not source_path.exists():
         raise FileNotFoundError(f"源路径不存在：{source_path}")
-
-    session = SessionFactory()
-    try:
-        existing_rec = session.execute(
-            select(MangaIngestRecord).where(MangaIngestRecord.download_hash == download_hash).limit(1)
-        ).scalars().first()
-        if existing_rec and existing_rec.status == "completed" and not force:
-            return {
-                "hash": download_hash,
-                "status": "skipped",
-                "message": "该任务已入库，跳过重复处理",
-                "target_paths": existing_rec.target_paths or [],
-            }
-        now = time.time()
-        if existing_rec is None:
-            existing_rec = MangaIngestRecord(
-                download_hash=download_hash,
-                downloader=downloader,
-                torrent_name=torrent_name,
-                source_path=str(source_path),
-                status="processing",
-                target_paths=[],
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(existing_rec)
-            session.flush()
-        else:
-            existing_rec.status = "processing"
-            existing_rec.updated_at = now
-        rec_id = existing_rec.id
-        session.commit()
-    finally:
-        session.close()
-
-    target_paths: list[str] = []
-    touched_dirs: set[str] = set()
-    notes: list[str] = []
+    with SessionFactory() as db:
+        record = db.scalar(select(MangaIngestRecord).where(MangaIngestRecord.download_hash == download_hash))
+        if record is None:
+            record = MangaIngestRecord(download_hash=download_hash, downloader=downloader, torrent_name=torrent_name,
+                                       source_path=str(source_path), target_paths=[])
+            db.add(record)
+            db.flush()
+        previous = record.fingerprints or {}
+        was_complete = record.status == "completed"
+        record.status, record.stage, record.message = "processing", "checking", None
+        record.source_path = str(source_path)
+        record_id = record.id
+        db.commit()
+    target_paths, receipts, moves = [], {}, []
+    changed = force or create_copy or not was_complete
+    stage = "checking"
     try:
         with tempfile.TemporaryDirectory(prefix="mangaingest_") as tmp:
             units = _collect_source_units(source_path, Path(tmp), min_images=settings.ingest_min_images)
-            if not units:
-                raise ValueError("未在源路径中找到可识别的漫画文件或图片文件夹")
-
-            for base_root, item_path in units:
-                parsed = parse_manga_path(item_path, root=base_root)
-                # 若解析出的系列名过于泛化且来自种子，优先回退到种子名清洗
-                series_title = parsed.series_title
-                if series_title.lower() in {"untitled", "unknown series"}:
-                    series_title = parse_manga_path(Path(torrent_name)).series_title
-
-                vars_map = {
-                    "series": series_title,
-                    "author": parsed.author_hint or "",
-                    "year": str(parsed.year_hint or ""),
-                    "volume": str(int(parsed.volume_no)) if (parsed.volume_no is not None and float(parsed.volume_no).is_integer()) else str(parsed.volume_no or ""),
-                    "chapter": str(int(parsed.chapter_no)) if (parsed.chapter_no is not None and float(parsed.chapter_no).is_integer()) else str(parsed.chapter_no or ""),
-                    "number_label": parsed.number_label or item_path.stem,
-                }
-                folder_rel = render_template(settings.ingest_folder_template, vars_map, fallback=series_title)
-                file_stem = render_template(settings.ingest_file_template, vars_map, fallback=parsed.item_title)
-                target_dir = library_root / folder_rel
-                target_dir.mkdir(parents=True, exist_ok=True)
-                touched_dirs.add(str(target_dir.resolve()))
-
-                src_hash = compute_fast_hash(item_path)
-                fmt = detect_format(item_path)
-
-                if settings.ingest_convert_cbz and fmt is not None:
-                    dest_path, is_same = _resolve_target_path(target_dir, file_stem, ".cbz", src_hash)
-                    if is_same:
-                        notes.append(f"跳过相同文件：{dest_path.name}")
-                        target_paths.append(str(dest_path))
+            for index, (base, unit) in enumerate(units):
+                stage = "checking"
+                checkpoint(stage="checking", processed=index, total=len(units), current_name=unit.name)
+                if not detect_format(unit):
+                    continue
+                if settings.storage_policy == "original" and unit.is_relative_to(Path(tmp)):
+                    raise ValueError("原始收藏无法索引临时解压目录，请先手动解包")
+                key = unit.relative_to(source_path).as_posix() if unit.is_relative_to(source_path) else (
+                    f"bundle:{unit.relative_to(Path(tmp)).as_posix()}"
+                )
+                digest = compute_full_hash(unit)
+                prior = previous.get(key, {})
+                target = Path(prior["path"]) if prior else None
+                # 已验证过的同一源和同一目标只需各读一次完整指纹；索引仍会独立复核。
+                reuse = (target is not None and not create_copy and prior["source"] == digest
+                         and target.exists() and not target.is_symlink()
+                         and (target == unit if settings.storage_policy == "original" else target.resolve().is_relative_to(root))
+                         and compute_full_hash(target) == prior["target"])
+                if reuse:
+                    receipts[key] = prior
+                else:
+                    if not _validate_unit(unit):
                         continue
-                    ci_payload = None
-                    if settings.ingest_write_comicinfo:
-                        mock_series = MangaSeries(
-                            title=series_title,
-                            authors=[parsed.author_hint] if parsed.author_hint else [],
-                            circles=[parsed.circle_hint] if parsed.circle_hint else [],
-                            tags=parsed.tags_hint,
-                            year=parsed.year_hint,
-                            status="unknown",
-                        )
-                        mock_item = MangaItem(
-                            title=file_stem,
-                            kind=parsed.kind,
-                            volume_no=parsed.volume_no,
-                            chapter_no=parsed.chapter_no,
-                            file_name=dest_path.name,
-                            file_path=str(dest_path),
-                            file_format="cbz",
-                        )
-                        ci_payload = comicinfo_from_series_and_item(mock_series, mock_item)
-                    ok, msg, _ = convert_to_cbz(item_path, dest_path, comicinfo=ci_payload)
-                    if not ok:
-                        # PDF 无渲染工具等场景回退原样放置
-                        orig_ext = "" if item_path.is_dir() else item_path.suffix.lower()
-                        fallback_dst, f_same = _resolve_target_path(target_dir, file_stem, orig_ext, src_hash)
-                        if not f_same:
-                            _place_file(item_path, fallback_dst, settings.ingest_mode)
-                        dest_path = fallback_dst
-                        notes.append(f"{item_path.name} 转 CBZ 回退原样（{msg}）")
-                    else:
-                        notes.append(f"入库 {dest_path.name}（{msg}）")
-                    target_paths.append(str(dest_path))
-                else:
-                    orig_ext = "" if item_path.is_dir() else item_path.suffix.lower()
-                    dest_path, is_same = _resolve_target_path(target_dir, file_stem, orig_ext, src_hash)
-                    if is_same:
-                        notes.append(f"跳过相同文件：{dest_path.name}")
-                    else:
-                        _place_file(item_path, dest_path, settings.ingest_mode)
-                        notes.append(f"入库 {dest_path.name}（{settings.ingest_mode}）")
-                        if settings.ingest_write_comicinfo:
-                            mock_series = MangaSeries(
-                                title=series_title,
-                                authors=[parsed.author_hint] if parsed.author_hint else [],
-                                circles=[parsed.circle_hint] if parsed.circle_hint else [],
-                                tags=parsed.tags_hint,
-                                year=parsed.year_hint,
-                                status="unknown",
-                            )
-                            mock_item = MangaItem(
-                                title=file_stem,
-                                kind=parsed.kind,
-                                volume_no=parsed.volume_no,
-                                chapter_no=parsed.chapter_no,
-                                file_name=dest_path.name,
-                                file_path=str(dest_path),
-                                file_format=detect_format(dest_path) or "unknown",
-                            )
-                            write_comicinfo(dest_path, comicinfo_from_series_and_item(mock_series, mock_item))
-                    target_paths.append(str(dest_path))
-
-        # 触发书架根目录增量扫描，保持 parent_series 与 folder_path 语义一致
-        if touched_dirs:
-            run_shelf_scan(roots=[str(library_root.resolve())], force=False)
-
-        # 可选自动在线刮削
-        series_id = None
-        if settings.ingest_auto_scrape and target_paths:
-            s_session = SessionFactory()
-            try:
-                first_item = s_session.execute(
-                    select(MangaItem).where(MangaItem.file_path == str(Path(target_paths[0]).resolve())).limit(1)
-                ).scalars().first()
-                if first_item and first_item.series_id:
-                    series_id = first_item.series_id
-                    series_obj = s_session.get(MangaSeries, series_id)
-                    series_name = series_obj.title if series_obj else None
-                else:
-                    series_name = None
-            finally:
-                s_session.close()
-            if series_id and series_name:
-                cands, _ = search_metadata_candidates(series_name, limit_per_source=1)
-                if cands:
-                    apply_candidate_to_series(
-                        series_id,
-                        cands[0],
-                        lock=False,
-                        sync_comicinfo=settings.ingest_write_comicinfo,
-                    )
-
+                    stage = "organizing"
+                    _save_record(record_id, stage=stage)
+                    target = _organize(unit, base, root, settings, digest, create_copy).resolve()
+                    changed = True
+                    stage = "verifying"
+                    if not _validate_unit(target) or compute_full_hash(unit) != digest:
+                        raise ValueError("目标校验失败或入库期间源文件发生变化")
+                    receipts[key] = {"source": digest, "target": compute_full_hash(target), "path": str(target)}
+                assert target is not None
+                target_paths.append(str(target))
+                _save_record(record_id, stage=stage, fingerprints={**previous, **receipts}, target_paths=target_paths)
+                if (not create_copy and settings.storage_policy == "standard" and settings.ingest_mode == "move"
+                        and not settings.ingest_convert_cbz and target != unit and not unit.is_relative_to(Path(tmp))):
+                    moves.append((unit, digest))
+        if not target_paths:
+            message = "未识别到受支持的漫画内容，未移动源文件"
+            _save_record(record_id, status="skipped_unsupported", stage=stage, message=message)
+            return {"hash": download_hash, "status": "skipped_unsupported", "message": message, "target_paths": []}
+        stage = "indexing"
+        _save_record(record_id, stage=stage)
+        checkpoint(stage=stage, total=len(target_paths))
+        paths = {Path(t): root if Path(t).is_relative_to(root) else source_path.parent for t in target_paths}
+        indexed = index_paths(paths, force=changed, deferred=deferred)
+        if indexed["failures"]:
+            raise RuntimeError(indexed["failures"][0]["error"])
+        with SessionFactory() as db:
+            ids = dict(db.execute(select(MangaItem.file_path, MangaItem.series_id).where(
+                MangaItem.file_path.in_(target_paths), MangaItem.availability == "available",
+                MangaItem.is_corrupt.is_(False), MangaItem.missing.is_(False), MangaItem.page_count > 0,
+            )).all())
+        if ids.keys() != set(target_paths):
+            raise RuntimeError("部分目标未建立有效书架索引，请重试")
+        series_id = ids[target_paths[0]]
+        _save_record(record_id, series_id=series_id, fingerprints=receipts)
+        if settings.ingest_auto_scrape and changed:
+            stage = "scraping"
+            _save_record(record_id, stage=stage)
+            for sid in set(ids.values()) - {None}:
+                scrape_unmatched_series(series_id=sid, sync=settings.ingest_write_comicinfo)
+        for unit, digest in moves:
+            # 文件夹可能还包含非漫画资料，不递归删除源目录。
+            if unit.is_file() and compute_full_hash(unit) == digest:
+                unit.unlink()
         # 给 qBittorrent 任务打标签（尽力而为，不阻断入库结果）
         if settings.ingest_done_tag and download_hash and not download_hash.startswith("manual:"):
             qb = _get_qbittorrent_module()
@@ -435,44 +449,17 @@ def ingest_source_path(
                 except Exception as tag_err:
                     logger.warning(f"回写 qBittorrent 标签失败：{tag_err}")
 
-        summary_msg = "；".join(notes[:10]) or f"成功入库 {len(target_paths)} 项"
-        session = SessionFactory()
-        try:
-            rec = session.get(MangaIngestRecord, rec_id)
-            if rec:
-                rec.status = "completed"
-                rec.series_id = series_id
-                rec.target_paths = target_paths
-                rec.message = summary_msg
-                rec.updated_at = time.time()
-                session.commit()
-        finally:
-            session.close()
-
-        return {
-            "hash": download_hash,
-            "status": "completed",
-            "message": summary_msg,
-            "target_paths": target_paths,
-        }
+        message = f"成功入库 {len(target_paths)} 项" if changed else "已验证源文件、目标和索引，跳过重复入库"
+        _save_record(record_id, status="completed", stage="completed", message=message)
+        return {"hash": download_hash, "status": "completed" if changed else "skipped",
+                "message": message, "target_paths": target_paths}
+    except TaskInterrupted:
+        _save_record(record_id, status="pending", stage=stage, message="任务已中断，可从已有目标继续")
+        raise
     except Exception as error:
-        logger.error(f"漫画入库失败 {torrent_name}: {error}")
-        session = SessionFactory()
-        try:
-            rec = session.get(MangaIngestRecord, rec_id)
-            if rec:
-                rec.status = "failed"
-                rec.message = str(error)
-                rec.updated_at = time.time()
-                session.commit()
-        finally:
-            session.close()
-        return {
-            "hash": download_hash,
-            "status": "failed",
-            "message": str(error),
-            "target_paths": target_paths,
-        }
+        message = f"{stage}: {error}"
+        _save_record(record_id, status="failed", stage=stage, message=message)
+        return {"hash": download_hash, "status": "failed", "message": message, "target_paths": target_paths}
 
 
 def run_qbittorrent_ingest(
@@ -496,6 +483,7 @@ def run_qbittorrent_ingest(
             "error": None,
         })
 
+    deferred = set()
     try:
         candidates, warn = list_completed_candidates()
         if warn and not candidates:
@@ -507,10 +495,15 @@ def run_qbittorrent_ingest(
                 continue
             if not download_hash and not cand["tag_match"]:
                 continue
-            if cand["ingest_status"] == "completed" and not force:
+            checkpoint(processed=processed, current_name=cand["name"])
+            if cand["ingest_status"] == "completed" and not force and not download_hash and (
+                cand["target_paths"] and all(Path(p).exists() for p in cand["target_paths"])
+            ):
                 skipped += 1
                 continue
             if not cand["path_exists"]:
+                if download_hash:
+                    raise FileNotFoundError("下载任务源路径不可达")
                 skipped += 1
                 continue
             _update_ingest_state(current_name=cand["name"])
@@ -519,12 +512,12 @@ def run_qbittorrent_ingest(
                 download_hash=cand["hash"],
                 torrent_name=cand["name"],
                 downloader=cand.get("downloader"),
-                force=force,
+                force=force, deferred=deferred,
             )
             processed += 1
             if res["status"] == "completed":
                 completed += 1
-            elif res["status"] == "skipped":
+            elif res["status"].startswith("skipped"):
                 skipped += 1
             else:
                 failed += 1
@@ -535,26 +528,19 @@ def run_qbittorrent_ingest(
                 failed=failed,
             )
 
-        _update_ingest_state(running=False, finished_at=time.time(), current_name="")
+        if download_hash and not processed:
+            raise ValueError("找不到指定下载任务")
+        _update_ingest_state(running=False, finished_at=time.time(), current_name="", skipped=skipped)
+    except TaskInterrupted:
+        _update_ingest_state(running=False, finished_at=time.time())
+        raise
     except Exception as error:
         logger.error(f"qBittorrent 自动入库失败：{error}")
         _update_ingest_state(running=False, finished_at=time.time(), current_name="", error=str(error))
 
+    finally:
+        if deferred:
+            with SessionFactory() as db:
+                recompute_duplicates(db, deferred)
+                db.commit()
     return get_ingest_status()
-
-
-def start_qbittorrent_ingest_background(
-    *,
-    download_hash: Optional[str] = None,
-    force: bool = False,
-) -> dict[str, Any]:
-    state = get_ingest_status()
-    if state["running"]:
-        return state
-    threading.Thread(
-        target=run_qbittorrent_ingest,
-        kwargs={"download_hash": download_hash, "force": force},
-        name="manga-qb-ingest",
-        daemon=True,
-    ).start()
-    return {**state, "running": True}

@@ -2,6 +2,7 @@
 书架搜索和文件统计的隔离回归测试。
 """
 
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,16 @@ def test_series_filters_and_totals(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         assert book["item_count"] == book["corrupt_count"] == 1
         assert book["duplicate_count"] == 0
         assert book["total_size"] == 2048
+        filtered = manga.list_series(
+            None, "all", None, None, False, "size", 1, 24,
+            metadata="unmatched", file_format="zip", min_mb=0.001, max_mb=0.003, added_days=7,
+        ).data
+        assert filtered["total"] == 1 and filtered["items"][0]["id"] == 2
+        with factory() as db:
+            dashboard = manga._dashboard_stats(db)
+        assert dashboard["formats"] == [{"format": "zip", "size": 2048, "count": 1}]
+        assert dashboard["daily"][-1]["count"] == 1
+        assert dashboard["ranking"][0]["size"] == 2048
 
         empty = manga.list_series(
             q="冒险", status="completed", tag=None, author=None, only_issues=True, sort="year", page=1, count=10,
@@ -59,3 +70,576 @@ def test_series_filters_and_totals(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         assert empty and empty["total"] == 0
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def shelf(tmp_path, monkeypatch):
+    """
+    隔离所有漫画业务会话、设置、缓存和后台线程，不接触真实书库或在线服务。
+    """
+    monkeypatch.setenv("CONFIG_DIR", str(tmp_path))
+    from app.api.endpoints import manga as api
+    from app.application.manga import archive, ingest, metadata, scanner, settings
+    from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
+    from app.startup.composition import manga as tasks
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    factory = sessionmaker(bind=engine, autoflush=False)
+    for model in (MangaSeries, MangaItem, MangaIngestRecord, MangaHistory, MangaTask):
+        model.__table__.create(engine)
+    library = tmp_path / "books"
+    library.mkdir()
+    cfg = settings.MangaSettings(library_dirs=[str(library)], extract_covers=False, auto_sync_comicinfo=False)
+    for module in (api, tasks, ingest, metadata, scanner):
+        monkeypatch.setattr(module, "SessionFactory", factory)
+        monkeypatch.setattr(module, "load_manga_settings", lambda: cfg)
+    for module in (api, archive, scanner):
+        monkeypatch.setattr(module, "get_cover_cache_dir", lambda: tmp_path)
+    for module, name in ((scanner, "_scan_state"), (metadata, "_scrape_state"), (ingest, "_ingest_state")):
+        monkeypatch.setattr(module, name, dict(getattr(module, name)))
+    # 隔离详情请求；测试中的 101 对应临时失败后重试的系列。
+    monkeypatch.setattr(metadata, "get_metadata_candidate", lambda source, sid: {
+        "source": source, "id": sid, "title": "Retry" if sid == "101" else "Book 0",
+    })
+    monkeypatch.setattr(tasks, "_stopping", False)
+    try:
+        yield api, factory, library, cfg
+    finally:
+        tasks.stop()
+        engine.dispose()
+
+
+def _book(path, pages=("001.png",), color="red", info=None):
+    """
+    在临时目录生成真实、可校验的图片页与可选 ComicInfo。
+    """
+    import io
+    import zipfile
+
+    from PIL import Image
+
+    from app.application.manga.comicinfo import build_comicinfo_xml
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (12, 16), color).save(buffer, format="PNG")
+    with zipfile.ZipFile(path, "w") as zf:
+        for page in pages:
+            zf.writestr(page, buffer.getvalue())
+        if info:
+            zf.writestr("ComicInfo.xml", build_comicinfo_xml(info))
+    return path
+
+
+def test_quality_copy_and_isolation(shelf, monkeypatch, tmp_path):
+    """在临时书库核验优化副本、重复证据、隔离与恢复，不接触下载器。"""
+    import threading
+    import zipfile
+
+    from app.application.manga import scanner
+    from app.db.adapters import manga_quality as repo
+
+    api, factory, root, cfg = shelf
+    quality = api.manga_quality
+    for module in (repo, quality):
+        monkeypatch.setattr(module, 'SessionFactory', factory)
+        monkeypatch.setattr(module, 'load_manga_settings', lambda: cfg)
+    monkeypatch.setattr(repo, 'get_manga_config_dir', lambda: tmp_path)
+    monkeypatch.setattr(repo, '_get_qbittorrent_module', lambda: None)
+    monkeypatch.setattr(quality, '_state', {})
+    monkeypatch.setattr(quality, '_stop', threading.Event())
+    first = _book(root / 'Atlas Vol.01.cbz', ('1.png', '2.png'))
+    second = root / 'Atlas Vol.02.cbz'
+    original = first.read_bytes()
+    second.write_bytes(original)
+    assert scanner.run_shelf_scan()['added'] == 2
+    quality._run_books(quality.Job(action='scan'))
+    duplicate, = quality.report('duplicates', 1).data['items']
+    assert duplicate['kind'] == 'exact' and duplicate['repeat'] == 1
+    source = Path(duplicate['path'])
+    repo.recover('isolate', duplicate, lambda _: None, threading.Lock())
+    assert not source.exists() and Path(duplicate['keeper']['path']).read_bytes() == original
+    assert api.review_items('recycle', 1, 20).data['total'] == 0
+    isolated, = quality.report('vault', 1).data['items']
+    repo.recover('restore', isolated, lambda _: None, threading.Lock())
+    assert source.read_bytes() == original
+    quality._run_books(quality.Job(action='optimize', item_id=duplicate['id']))
+    output, = quality.report('all', 1).data['items']
+    with zipfile.ZipFile(output['output']) as archive:
+        assert archive.namelist() == ['00001.webp', '00002.webp']
+    assert first.read_bytes() == second.read_bytes() == original
+
+
+def test_updates_and_preflight(shelf, monkeypatch, tmp_path):
+    """在没有外部服务时，查重、追更提醒与日历仍可使用。"""
+    from datetime import datetime, timedelta, timezone
+    from app.startup.composition import manga_follow, manga_preflight, manga_updates
+
+    api, factory, _, _ = shelf
+    for module in (api.manga_updates, manga_preflight):
+        monkeypatch.setattr(module, 'SessionFactory', factory)
+    monkeypatch.setattr(manga_follow, '_read', lambda: {})
+    monkeypatch.setattr(manga_updates, 'get_manga_config_dir', lambda: tmp_path)
+    with factory.begin() as db:
+        db.add(api.MangaSeries(id=1, title='Atlas'))
+        db.flush()
+        db.add(api.MangaItem(series_id=1, title='Atlas', file_name='Atlas.cbz', file_path='Atlas.cbz',
+                             file_format='cbz', volume_no=1))
+    resource = api.manga_updates.Resource(title='Atlas 第1卷')
+    check, = manga_preflight.inspect_resources([resource], [])
+    assert check['warning'] and '在库 1/1' in check['label']
+    for _ in range(2):
+        manga_updates.record(1, {'title': 'Atlas', 'created': 1}, {'rule': {'kind': 'volume'}}, {}, [2], {1})
+    assert api.manga_updates.inbox(1).data['unread'] == 1
+    month = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m')
+    assert {e['kind'] for e in api.manga_updates.calendar(month).data} == {'ingest', 'update'}
+
+
+def test_management_health_and_identification(shelf, monkeypatch):
+    """检查未归属条目、AI 回退、确认归属和重复提交保护，不调用远程服务。"""
+    from fastapi import HTTPException
+    from app.api.endpoints import manga_health as health
+    from app.application.manga import scanner
+
+    api, factory, root, _ = shelf
+    monkeypatch.setattr(health, 'SessionFactory', factory)
+    monkeypatch.setattr(health, 'identify_names', lambda names: [{'index': 0, 'title': 'Atlas', 'volume': 2}])
+    source = _book(root / 'Atlas Vol.02.cbz')
+    assert scanner.run_shelf_scan()['added'] == 1
+    with factory.begin() as db:
+        item = db.get(api.MangaItem, 1)
+        item.series_id = None
+    assert health.health('unbound', 1).data['counts']['unbound'] == 1
+    with pytest.raises(HTTPException):
+        health.identify(health.Identify(ids=[1], engine='ai', confirmed_names=['other.cbz']))
+    result = health.identify(health.Identify(ids=[1], engine='ai', confirmed_names=[source.name])).data[0]
+    assert result['volume'] == 2 and result['ai']
+    payload = health.Assignment.model_validate({**result, 'target': 1})
+    assert health.assign(payload).data['series_id'] == 1
+    assert health.health('empty', 1).data['counts']['empty'] == 0
+    with pytest.raises(HTTPException) as stale:
+        health.assign(payload)
+    assert stale.value.status_code == 409 and source.is_file()
+
+
+def test_personal_library_and_opds(shelf, monkeypatch, tmp_path):
+    """验证收藏、阅读历史及 OPDS 目录的独立认证、权限和实际链接。"""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.endpoints import manga_social
+    from app.application.manga import scanner
+    from app.db.adapters import manga_reader, manga_social as social
+
+    api, factory, root, cfg = shelf
+    monkeypatch.setattr(manga_social, 'SessionFactory', factory)
+    monkeypatch.setattr(manga_social, 'load_manga_settings', lambda: cfg)
+    monkeypatch.setattr(social, 'SessionFactory', factory)
+    monkeypatch.setattr(manga_reader, 'get_manga_config_dir', lambda: tmp_path)
+    src = _book(root / 'Atlas.cbz')
+    assert scanner.run_shelf_scan()['added'] == 1
+    with factory() as db:
+        created = db.get(api.MangaItem, 1).created_at
+    assert social.preference(1, 1, {'favorite': True})['favorite']
+    assert social.shelf(1, 'favorite', 1, 20)['total'] == 1
+    assert social.shelf(1, 'recommend', 1, 20)['total'] == 1
+    assert manga_reader.save((1, 1, created), 1, 1, True, 0)
+    assert social.shelf(1, 'recommend', 1, 20)['total'] == 0
+    assert social.history(1, 1, 20)['total'] == 1
+    app = FastAPI()
+    app.include_router(api.router, prefix='/manga')
+    monkeypatch.setenv('MANGAPILOT_OPDS_TOKEN', 't' * 36)
+    with TestClient(app) as client:
+        path = '/manga/social/opds'
+        assert client.get(path).status_code == 401
+        assert client.get(path + '/download/1').status_code == 401
+        client.headers['Authorization'] = 'Bearer ' + 't' * 36
+        assert 'Atlas' in client.get(path).text
+        assert '/download/1' in client.get(path + '/1').text
+        assert client.get(path + '/download/1').content == src.read_bytes()
+
+
+def test_no_clobber_and_conversion_receipt(shelf):
+    """
+    目标不同则改名，相同则复用；坏包不发布，转换接口仅索引最终目标。
+    """
+    from sqlalchemy import select
+
+    from app.application.manga import archive, scanner
+    api, factory, root, _ = shelf
+    src = _book(root / "Saga.zip", ("1.png", "extra.png"))
+    dest = _book(root / "Saga.cbz", color="blue")
+    original = dest.read_bytes()
+    assert scanner.run_shelf_scan()["added"] == 2
+    with factory() as db:
+        item_id = db.scalar(select(api.MangaItem.id).where(api.MangaItem.file_path == str(src)))
+    for _ in range(2):
+        response = api.api_convert_item_cbz(item_id)
+        assert response.success, response.message
+        assert response.data["dest"] == str(root / "Saga (2).cbz")
+        assert response.data["page_count"] == 2
+    assert len(list(root.glob("*.cbz"))) == 2
+    assert dest.read_bytes() == original
+    src.write_bytes(b"invalid zip")
+    assert not archive.convert_to_cbz(src, dest)[0]
+    assert dest.read_bytes() == original and not list(root.glob(".tocbz*"))
+
+
+def test_scan_isolation_authors_and_unreachable(shelf, monkeypatch):
+    """
+    同目录异名、同名异作者不能合并，单文件失败继续扫描，断连不能推进清理。
+    """
+    from sqlalchemy import select
+
+    from app.application.manga import scanner
+    api, factory, root, _ = shelf
+    for name in ("Alpha", "Bravo", "Broken", "Zulu"):
+        _book(root / f"{name}.cbz")
+    for author in ("A", "B"):
+        _book(root / f"{author}.zip", info={"Series": "Same", "Writer": author})
+    inspect = scanner.inspect_manga
+
+    def flaky(path, **kwargs):
+        """
+        模拟一个检查器错误，后续条目仍需成功。
+        """
+        if path.stem == "Broken":
+            raise ValueError("broken")
+        return inspect(path, **kwargs)
+
+    monkeypatch.setattr(scanner, "inspect_manga", flaky)
+    status = scanner.run_shelf_scan()
+    assert status["added"] == 5 and len(status["failures"]) == 1, status
+    with factory() as db:
+        assert sorted(db.scalars(select(api.MangaSeries.title))) == ["Alpha", "Bravo", "Same", "Same", "Zulu"]
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", lambda self: (_ for _ in ()).throw(OSError("NAS offline")))
+        assert scanner.run_shelf_scan()["error"]
+        assert api.purge_missing().data["removed"] == 0
+        with factory() as db:
+            assert set(db.scalars(select(api.MangaItem.availability))) == {"unreachable"}
+
+
+def test_missing_recheck_and_recycle(shelf):
+    """
+    两次扫描后才确认缺失，清理前再次核对，软删除条目可重新发现。
+    """
+    from app.application.manga import scanner
+    api, _, root, _ = shelf
+    path = _book(root / "Alpha.zip")
+    _book(root / "Bravo.zip")
+    scanner.run_shelf_scan()
+    for restored in (True, False):
+        path.unlink()
+        assert scanner.run_shelf_scan()["missing"] == 0
+        assert scanner.run_shelf_scan()["missing"] == 1
+        if restored:
+            _book(path)
+        assert api.purge_missing().data["removed"] == int(not restored)
+        if not restored:
+            assert api.review_items("recycle", 1, 10).data["total"] == 1
+            _book(path)
+        assert scanner.run_shelf_scan()["updated"] == 1
+    assert api.review_items("recycle", 1, 10).data["total"] == 0
+
+
+def test_ingest_retry_and_unsupported(shelf, tmp_path, monkeypatch):
+    """
+    索引失败不能假成功；重试复用转换结果，强制重检不创建副本，非漫画移动模式保留源文件。
+    """
+    from app.application.manga import ingest
+    api, _, root, cfg = shelf
+    source = _book(tmp_path / "Atlas.zip")
+    cfg.ingest_mode = "move"
+    request = api.IngestRunRequest(source_path=str(source))
+    with monkeypatch.context() as patch:
+        patch.setattr(ingest, "index_paths", lambda *a, **k: {"failures": []})
+        assert not api.api_ingest_run(request).success
+    for force in (False, False, True):
+        request.force = force
+        result = api.api_ingest_run(request)
+        assert result.success, result.message
+        assert result.data["target_paths"] == [str(root / "Atlas" / "Atlas.cbz")]
+    assert len(list(root.rglob("*.cbz"))) == 1
+    request.create_copy = True
+    assert api.api_ingest_run(request).success
+    assert len(list(root.rglob("*.cbz"))) == 2
+    text = tmp_path / "Hello.txt"
+    text.write_text("hello")
+    unsupported = api.api_ingest_run(api.IngestRunRequest(source_path=str(text)))
+    assert not unsupported.success and unsupported.data["status"] == "skipped_unsupported" and text.exists()
+
+
+def test_scrape_lock_threshold_and_fairness(shelf, monkeypatch):
+    """
+    首批全部未命中时优先处理第 21 个系列；相近候选、低分、写入前人工锁定均不覆盖。
+    """
+    from app.application.manga import metadata
+    api, factory, _, _ = shelf
+    with factory.begin() as db:
+        db.add_all(api.MangaSeries(title=f"Book {index}") for index in range(21))
+    calls = []
+    monkeypatch.setattr(metadata, "search_metadata_candidates", lambda q, **kw: (calls.append(q) or [], {}))
+    assert metadata.scrape_unmatched_series()["missed"] == 20
+    assert metadata.scrape_unmatched_series()["missed"] == 1
+    assert len(set(calls)) == 21
+    for titles, status in [(["Other"], "low_confidence"), (["Book 0", "Book 0"], "ambiguous")]:
+        candidates = [{"title": t, "id": str(i)} for i, t in enumerate(titles)]
+        monkeypatch.setattr(metadata, "search_metadata_candidates", lambda *a, **k: (candidates, {}))
+        result = metadata.scrape_unmatched_series(force=True, series_id=1)
+        assert result["details"][0]["status"] == status
+    with factory.begin() as db:
+        row = db.get(api.MangaSeries, 1)
+        row.metadata_locked, row.title_zh = True, "Manual"
+    assert metadata.apply_candidate_to_series(1, {"title": "Book 0", "title_zh": "Other"}, lock=False)["skipped"]
+    with factory() as db:
+        row = db.get(api.MangaSeries, 1)
+        assert row.metadata_locked and row.title_zh == "Manual" and row.next_retry_at
+
+
+def test_organize_history_gaps_and_comicinfo(shelf, tmp_path):
+    """
+    验证分卷调整、缺卷区间、人工归属、元数据撤销、保种回写和完整指纹更新。
+    """
+    import os
+
+    from app.application.manga import archive, metadata, scanner
+    from app.application.manga.comicinfo import read_comicinfo
+    api, factory, root, cfg = shelf
+    first = _book(root / "Atlas Vol.1.cbz", info={"Translator": "小组甲"})
+    _book(root / "Atlas Vol.3.cbz", color="blue")
+    link = tmp_path / "download.cbz"
+    os.link(first, link)
+    assert scanner.run_shelf_scan()["added"] == 2
+    detail = api.get_series_detail(1).data
+    assert detail["gaps"]["volumes"] == ["2"]
+    api.update_series(1, api.SeriesUpdateRequest(title_zh="编辑", sync_comicinfo=False))
+    api.restore_history(1, api.history(1).data[0]["id"])
+    assert not api.get_series_detail(1).data["series"]["title_zh"]
+    new_id = api.organize(api.BindRequest(item_ids=[2], title="独立作品")).data["series_id"]
+    scanner.run_shelf_scan(force=True)
+    assert len(api.get_series_detail(new_id).data["items"]) == 1
+    api.organize(api.BindRequest(source_id=new_id, target_id=1))
+    assert len(api.get_series_detail(1).data["items"]) == 2
+    cfg.storage_policy = "seed"
+    metadata.write_item_comicinfo(1, {"Summary": "独立"})
+    assert first.samefile(link) and read_comicinfo(first)["Translator"] == "小组甲"
+    cfg.storage_policy = "standard"
+    metadata.write_item_comicinfo(2, {"Summary": "嵌入"})
+    with factory() as db:
+        item = db.get(api.MangaItem, 2)
+        assert item.content_hash == archive.compute_fast_hash(Path(item.file_path))
+        assert item.full_hash == archive.compute_full_hash(Path(item.file_path))
+
+
+def test_incremental_full_hash_confirmation_and_mass_loss(shelf, monkeypatch):
+    """
+    快速指纹碰撞不能确认完全重复；无变化不加载条目，批量消失不能误清理。
+    """
+    from sqlalchemy import select
+
+    from app.application.manga import archive, scanner
+    api, factory, root, _ = shelf
+    monkeypatch.setattr(archive, "compute_fast_hash", lambda path: "same")
+    for num in range(6):
+        _book(root / f"Manga{chr(65 + num)}.zip", color=(num, 0, 0))
+    assert scanner.run_shelf_scan()["duplicates"] == 0
+    loaded = []
+    with event_context(api.MangaItem, "load", lambda obj, ctx: loaded.append(obj.id)):
+        assert scanner.run_shelf_scan()["skipped"] == 6
+    assert not loaded
+    for path in root.glob("*.zip"):
+        path.unlink()
+    for _ in range(2):
+        assert scanner.run_shelf_scan()["error"]
+    assert api.purge_missing().data["removed"] == 0
+    with factory() as db:
+        assert set(db.scalars(select(api.MangaItem.availability))) == {"unreachable"}
+
+
+@contextmanager
+def event_context(target, name, handler):
+    """
+    临时安装 ORM 观察器，离开用例时撤销。
+    """
+    from sqlalchemy import event
+    event.listen(target, name, handler)
+    try:
+        yield
+    finally:
+        event.remove(target, name, handler)
+
+
+def test_shelf_sql_page_budget(shelf):
+    """
+    万级数据下仅实例化当前页，同时确认搜索转义、总数和分页边界。
+    """
+    from statistics import median
+    from time import perf_counter
+
+    from sqlalchemy import insert
+    api, factory, _, _ = shelf
+    with factory.begin() as db:
+        db.execute(insert(api.MangaSeries), [{"title": f"Book {n}", "id": n} for n in range(1, 10001)])
+        db.execute(insert(api.MangaItem), [{"series_id": n, "file_path": f"/books/{n}.zip", "file_format": "zip",
+                                            "title": f"Book {n}", "file_name": f"{n}.zip"} for n in range(1, 10001)])
+    loads = []
+    timings = []
+    with event_context(api.MangaSeries, "load", lambda obj, ctx: loads.append(obj.id)):
+        for _ in range(4):
+            start = perf_counter()
+            result = api.list_series(None, "all", None, None, False, "updated_at", 1, 24).data
+            timings.append((perf_counter() - start) * 1000)
+            assert result["total"] == 10000 and len(result["items"]) == 24
+    assert len(loads) == 96
+    print(f"10000 series, 24 rows, median: {median(timings[1:]):.2f} ms")
+    assert api.list_series("%", "all", None, None, False, "title", 1, 24).data["total"] == 0
+    result = api.list_items(None, None, None, False, None, None, 417, 24).data
+    assert result["total"] == 10000 and len(result["items"]) == 16
+
+
+def test_migration_existing_and_fresh_schema(tmp_path, monkeypatch):
+    """
+    在未标记版本的旧表上升级，模拟启动期已建新表后重复执行也不会丢数据。
+    """
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import inspect, text
+    monkeypatch.setenv("CONFIG_DIR", str(tmp_path))
+    revision = import_module("database.versions.20261230_manga_shelf")
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE mangaitem(id integer primary key, missing boolean, is_corrupt boolean, updated_at float)"))
+            conn.execute(text("INSERT INTO mangaitem VALUES (1, true, false, 1)"))
+            conn.execute(text("CREATE TABLE mangaseries(id integer primary key, updated_at float)"))
+            conn.execute(text("CREATE TABLE mangaingestrecord(id integer primary key)"))
+            with Operations.context(MigrationContext.configure(conn)):
+                revision.upgrade()
+                revision.upgrade()
+            assert conn.execute(text("SELECT missing,availability,missing_scans FROM mangaitem")).one() == (0, "pending_verify", 0)
+            assert {"mangatask", "mangahistory"} <= set(inspect(conn).get_table_names())
+    finally:
+        engine.dispose()
+
+
+def test_queue_recovery_pause_cancel_retry(shelf, monkeypatch):
+    """
+    重启不丢失排队任务；主动暂停不会阻塞下一个任务，取消和重试保留历史。
+    """
+    import threading
+
+    from app.startup.composition import manga as tasks
+    api, factory, _, _ = shelf
+    entered, release = threading.Event(), threading.Event()
+    seen = []
+
+    def work(kind, payload):
+        """
+        用事件固定安全检查点到达时间。
+        """
+        seen.append(kind)
+        entered.set()
+        assert release.wait(timeout=10)
+        tasks.checkpoint(processed=1)
+        return {"processed": 1}
+
+    monkeypatch.setattr(tasks, "_dispatch", work)
+    with factory.begin() as db:
+        db.add(api.MangaTask(kind="scan", status="running", payload={}))
+    tasks.recover()
+    try:
+        assert entered.wait(timeout=10)
+        tasks.control(1, "pause")
+        second = tasks.submit("cover", {})["task_id"]
+        tasks.control(second, "cancel")
+    finally:
+        release.set()
+    tasks.submit("duplicate", {}, wait=True)
+    assert seen == ["scan", "duplicate"]
+    with factory() as db:
+        assert db.get(api.MangaTask, 1).status == "paused"
+        assert db.get(api.MangaTask, second).status == "cancelled"
+    tasks.control(1, "resume")
+    tasks.control(second, "retry")
+    tasks.submit("duplicate", {}, wait=True)
+    assert seen == ["scan", "duplicate", "scan", "cover", "duplicate"]
+    assert api.list_tasks(1, 10).data["total"] == 5
+
+
+def test_targeted_ingest_lock_and_delayed_retry(shelf, tmp_path, monkeypatch):
+    """
+    自动入库不能检索或覆盖锁定系列。临时错误仅在到期后重试，成功后退出队列。
+    """
+    from app.application.manga import metadata
+    api, factory, _, cfg = shelf
+    cfg.ingest_auto_scrape = True
+    calls = []
+    monkeypatch.setattr(metadata, "search_metadata_candidates", lambda q, **kw: (calls.append(q) or [], {"bangumi": "断网"}))
+    with factory.begin() as db:
+        db.add(api.MangaSeries(title="Atlas", title_zh="人工校对", metadata_locked=True))
+    result = api.api_ingest_run(api.IngestRunRequest(source_path=str(_book(tmp_path / "Atlas.zip"))))
+    assert result.success and not calls
+    assert api.get_stats().data["item_count"] == 1
+    with factory.begin() as db:
+        assert db.get(api.MangaSeries, 1).title_zh == "人工校对"
+        db.add(api.MangaSeries(title="Retry"))
+    assert metadata.scrape_unmatched_series()["missed"] == 1
+    assert not metadata.has_due_retries()
+    with factory.begin() as db:
+        db.get(api.MangaSeries, 2).next_retry_at = 1
+    assert metadata.has_due_retries()
+    monkeypatch.setattr(metadata, "search_metadata_candidates", lambda *a, **kw: ([{"title": "Retry", "id": "101"}], {}))
+    assert metadata.scrape_unmatched_series(retry_only=True)["matched"] == 1
+    assert not metadata.has_due_retries()
+
+
+def test_incremental_slot_groups_and_legacy_xml(shelf):
+    """
+    不同版本与完全重复分开标注，变更后撤销旧分组；回写保留未知扩展和页索引。
+    """
+    import zipfile
+
+    from app.application.manga import metadata, scanner
+    api, _, root, _ = shelf
+    first = _book(root / "Book Vol.1.zip")
+    with zipfile.ZipFile(first, "a") as archive:
+        archive.writestr("ComicInfo.xml", '<ComicInfo><Pages><Page Image="0" /></Pages><Translator>team</Translator></ComicInfo>')
+    second = _book(root / "Book Vol.1.cbz", color="blue")
+    assert scanner.run_shelf_scan()["duplicates"] == 2
+    assert api.list_duplicates().data[0]["group"].startswith("slot:")
+    second.write_bytes(first.read_bytes())
+    scanner.run_shelf_scan(force=True)
+    group = api.list_duplicates().data[0]
+    assert group["group"].startswith("hash:")
+    item_id = next(row["id"] for row in group["items"] if row["file_path"] == str(first))
+    metadata.write_item_comicinfo(item_id, {"Title": "new"})
+    with zipfile.ZipFile(first) as archive:
+        xml = archive.read("ComicInfo.xml")
+        assert b'<Page Image="0"' in xml and b"team" in xml
+    assert api.list_duplicates().data[0]["group"].startswith("slot:")
+    second.unlink()
+    scanner.run_shelf_scan()
+    scanner.run_shelf_scan()
+    assert not api.list_duplicates().data
+
+
+def test_localized_scan_and_queue_outcomes(shelf):
+    """
+    局部目录核验不影响其他系列；维护任务确实执行并保留进度。
+    """
+    from app.application.manga import scanner
+    from app.startup.composition import manga as tasks
+    api, _, root, _ = shelf
+    folder = root / "Single"
+    folder.mkdir()
+    _book(folder / "01.cbz")
+    other = _book(root / "Other.cbz")
+    scanner.run_shelf_scan()
+    other.unlink()
+    for _ in range(2):
+        assert not scanner.run_shelf_scan(roots=[str(folder)])["missing"]
+    assert api.get_stats().data["missing_count"] == 0
+    assert tasks.submit("duplicate", {}, wait=True)["task_status"] == "completed"
+    assert tasks.submit("cover", {}, wait=True)["scanned"] == 1
+    assert api.list_tasks(1, 20).data["total"] == 2

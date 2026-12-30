@@ -1,5 +1,5 @@
 """
-漫画元数据刮削服务（Bangumi 单源）。
+漫画元数据刮削服务（Bangumi、AniList、MangaDex）。
 
 能力：
 - 通过 Bangumi API 检索候选条目并归一化标题/别名/作者/社团/标签/连载状态/册数/话数/评分
@@ -15,15 +15,16 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 
+from app.application.manga.archive import compute_fast_hash, compute_full_hash
 from app.application.manga.bangumi import (
     BangumiError,
     BangumiNotFound,
     download_cover_to_cache,
-    get_bangumi_api_key,
+    _resolve_api_base,
     fetch_bangumi_candidate,
-    remove_cached_cover,
+    get_bangumi_api_key,
     search_bangumi_candidates,
     title_match_score,
 )
@@ -32,8 +33,13 @@ from app.application.manga.comicinfo import (
     read_comicinfo,
     write_comicinfo,
 )
+from app.application.manga.metadata_cache import cached_candidates
+from app.application.manga.metadata_sources import SOURCES, fetch_candidates, normalize_id
+from app.application.manga.progress import checkpoint
+from app.application.manga.scanner import _file_stamp
 from app.application.manga.settings import load_manga_settings
-from app.db.models.manga import MangaItem, MangaSeries
+from app.db.adapters.manga import duplicate_keys, recompute_duplicates, remember
+from app.db.models.manga import MangaIngestRecord, MangaItem, MangaSeries
 from app.db.session import SessionFactory
 from app.runtime.log import logger
 
@@ -74,58 +80,59 @@ def search_metadata_candidates(
     sources: Optional[list[str]] = None,
     limit_per_source: int = 8,
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    """
-    从 Bangumi 检索漫画元数据候选，返回 (candidates, errors_by_source)。
-
-    ``sources`` 仅作兼容保留：显式传入且不包含 bangumi 时返回不支持提示。
-    """
+    """按来源检索，允许单源失败；手动搜索按标题匹配度合并展示。"""
     keyword = str(query or "").strip()
     if not keyword:
-        return [], {"bangumi": "搜索关键词不能为空"}
-    if sources:
-        keys = {str(s).strip().lower() for s in sources if str(s).strip()}
-        if keys and "bangumi" not in keys:
-            return [], {"bangumi": "当前仅支持 Bangumi 数据源"}
-    settings = load_manga_settings()
-    try:
-        candidates = search_bangumi_candidates(
-            keyword,
-            limit=max(1, min(int(limit_per_source), 20)),
-            token=get_bangumi_api_key() or settings.bangumi_token,
-        )
-        return candidates, {}
-    except BangumiNotFound:
-        return [], {}
-    except BangumiError as error:
-        logger.warning(f"Bangumi 检索 '{keyword}' 失败：{error}")
-        return [], {"bangumi": str(error)}
-    except Exception as error:
-        logger.warning(f"Bangumi 检索 '{keyword}' 出现异常：{error}")
-        return [], {"bangumi": str(error)}
+        return [], {"all": "搜索关键词不能为空"}
+    limit = max(1, min(int(limit_per_source), 20))
+    candidates, errors = [], {}
+    for source in dict.fromkeys(s.strip().lower() for s in sources or SOURCES):
+        if source not in SOURCES:
+            errors[source] = "不支持的数据源"
+            continue
+        try:
+            candidates.extend(_load_source(source, keyword=keyword, limit=limit))
+        except BangumiNotFound:
+            continue
+        except Exception as error:
+            logger.warning(f"{source} 检索异常：{error}")
+            errors[source] = str(error) or "元数据检索失败"
+    candidates.sort(key=lambda item: title_match_score(keyword, item), reverse=True)
+    return candidates, errors
+
+
+def _load_source(source: str, *, sid: str = "", keyword: str = "", limit: int = 1) -> list[dict]:
+    """隔离不同代理和凭据的缓存，详情与搜索分开保存。"""
+    token = ""
+    scope = ()
+    if source == "bangumi":
+        token = get_bangumi_api_key() or load_manga_settings().bangumi_token
+        scope = (_resolve_api_base(), token)
+
+    def fetch() -> list[dict]:
+        """仅在缓存未命中时访问外部服务。"""
+        if source != "bangumi":
+            return fetch_candidates(source, sid=sid, keyword=keyword, limit=limit)
+        if sid:
+            return [fetch_bangumi_candidate(sid, token=token)]
+        return search_bangumi_candidates(keyword, limit=limit, token=token)
+
+    return cached_candidates(source, (scope, sid, keyword, limit), fetch, detail=bool(sid))
+
+
+def get_metadata_candidate(source: str, subject_id: str) -> dict[str, Any]:
+    """按来源和条目 ID 查询详情，绑定时只使用服务端返回的元数据。"""
+    source = source.strip().lower()
+    sid = normalize_id(source, str(subject_id).strip())
+    rows = _load_source(source, sid=sid)
+    if not rows or str(rows[0].get("id")) != sid:
+        raise BangumiNotFound("漫画条目不存在或编号不符")
+    return rows[0]
 
 
 def get_bangumi_subject_candidate(subject_id: str) -> dict[str, Any]:
     """按 Bangumi 条目 ID 拉取候选，供前端精确匹配使用。"""
-    settings = load_manga_settings()
-    return fetch_bangumi_candidate(subject_id, token=get_bangumi_api_key() or settings.bangumi_token)
-
-
-def _refresh_bangumi_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
-    """应用前按 Bangumi ID 刷新完整条目详情，失败时回退到前端提交的候选。"""
-    source = str(candidate.get("source") or "bangumi").strip().lower()
-    subject_id = str(candidate.get("id") or "").strip()
-    if source != "bangumi" or not subject_id:
-        return candidate
-    settings = load_manga_settings()
-    try:
-        fresh = fetch_bangumi_candidate(subject_id, token=get_bangumi_api_key() or settings.bangumi_token)
-        # 以 Bangumi 最新详情为准，避免前端候选数据过期
-        return {**candidate, **fresh}
-    except BangumiNotFound:
-        return candidate
-    except Exception as error:
-        logger.warning(f"刷新 Bangumi 条目 {subject_id} 详情失败，使用候选数据：{error}")
-        return candidate
+    return get_metadata_candidate("bangumi", subject_id)
 
 
 def apply_candidate_to_series(
@@ -134,17 +141,31 @@ def apply_candidate_to_series(
     *,
     lock: bool = True,
     sync_comicinfo: bool = True,
+    manual: bool = False,
 ) -> dict[str, Any]:
-    """将选中的 Bangumi 候选应用到系列记录，下载封面并可选批量回写 ComicInfo.xml。"""
-    candidate = _refresh_bangumi_candidate(candidate)
-    settings = load_manga_settings()
+    """将指定源的完整详情应用到系列记录，下载封面并可选批量回写 ComicInfo.xml。"""
+    automatic = not lock and not manual
+    candidate = get_metadata_candidate(str(candidate.get("source") or "bangumi"), str(candidate.get("id") or ""))
     session = SessionFactory()
-    old_cover: Optional[str] = None
     try:
+        if automatic:
+            # 网络检索与最终写入之间用户可能锁定；同事务条件更新在 SQLite 上也取得写锁。
+            guarded = session.execute(update(MangaSeries).where(
+                MangaSeries.id == series_id, MangaSeries.metadata_locked.is_(False)
+            ).values(id=MangaSeries.id))
+            if not guarded.rowcount:
+                return {"series_id": series_id, "skipped": True, "reason": "系列已锁定或不存在"}
         series = session.get(MangaSeries, series_id)
         if series is None:
             raise ValueError(f"未找到系列 ID={series_id}")
-        old_cover = series.cover_path
+        if automatic:
+            score = max(title_match_score(title, candidate) for title in (series.title, series.title_zh, series.title_ja, series.title_en) if title)
+            changed_binding = series.metadata_id and (
+                str(candidate.get("id")) != series.metadata_id or candidate["source"] != (series.metadata_source or "bangumi")
+            )
+            if score < AUTO_MATCH_THRESHOLD or changed_binding:
+                return {"series_id": series_id, "skipped": True, "reason": "刷新后候选与原系列不符"}
+        remember(session, series, "自动刮削" if automatic else "手动匹配")
 
         if candidate.get("title_zh"):
             series.title_zh = str(candidate["title_zh"])
@@ -162,7 +183,8 @@ def apply_candidate_to_series(
         if candidate.get("circles"):
             series.circles = list(dict.fromkeys([str(c) for c in candidate["circles"] if c]))
         if candidate.get("tags"):
-            series.tags = list(dict.fromkeys([str(t) for t in candidate["tags"] if t]))
+            categories = [tag for tag in series.tags or [] if str(tag).startswith('分类：')]
+            series.tags = list(dict.fromkeys([str(t) for t in candidate["tags"] if t] + categories))
         status = str(candidate.get("status") or "unknown").strip().lower()
         if status and status != "unknown":
             series.status = status
@@ -186,8 +208,12 @@ def apply_candidate_to_series(
             series.metadata_source = str(candidate["source"])
         if candidate.get("id"):
             series.metadata_id = str(candidate["id"])
-        series.metadata_locked = bool(lock)
-        series.metadata_updated_at = time.time()
+        if not automatic:
+            series.metadata_locked = lock
+        series.scrape_status = "matched"
+        series.scrape_error = series.next_retry_at = None
+        custom_cover = (series.cover_path or "").startswith("custom-")
+        applied_at = series.metadata_updated_at = time.time()
         series.updated_at = time.time()
         session.commit()
     finally:
@@ -195,30 +221,31 @@ def apply_candidate_to_series(
 
     # 封面下载失败不影响元数据入库；新的封面文件名带 URL 摘要，避免浏览器缓存旧图
     cover_downloaded = False
-    if candidate.get("remote_cover_url") or candidate.get("cover_url"):
+    if not custom_cover and (candidate.get("remote_cover_url") or candidate.get("cover_url")):
         try:
             remote_url = candidate.get("remote_cover_url") or candidate.get("cover_url")
             filename = download_cover_to_cache(
                 series_id,
                 str(remote_url),
-                token=get_bangumi_api_key() or settings.bangumi_token,
+                timeout=8.0,
             )
             if filename:
                 session = SessionFactory()
                 try:
-                    series = session.get(MangaSeries, series_id)
-                    if series is not None:
-                        series.cover_path = filename
-                        session.commit()
+                    stmt = update(MangaSeries).where(
+                        MangaSeries.id == series_id, MangaSeries.metadata_updated_at == applied_at,
+                        or_(MangaSeries.cover_path.is_(None), ~MangaSeries.cover_path.startswith("custom-")),
+                    )
+                    if automatic:
+                        stmt = stmt.where(MangaSeries.metadata_locked.is_(False))
+                    cover_downloaded = bool(session.execute(stmt.values(cover_path=filename)).rowcount)
+                    session.commit()
                 finally:
                     session.close()
-                if old_cover and old_cover != filename and old_cover.startswith("bangumi-"):
-                    remove_cached_cover(old_cover)
-                cover_downloaded = True
         except Exception as error:
             logger.warning(f"系列 {series_id} 封面缓存失败：{error}")
 
-    sync_result = sync_series_comicinfo(series_id) if sync_comicinfo else None
+    sync_result = sync_series_comicinfo(series_id, expected=applied_at) if sync_comicinfo else None
     return {
         "series_id": series_id,
         "synced": sync_result,
@@ -226,219 +253,183 @@ def apply_candidate_to_series(
     }
 
 
-def sync_series_comicinfo(series_id: int) -> dict[str, Any]:
-    """将系列的当前元数据批量写入该系列所有非缺失条目的 ComicInfo.xml。"""
-    session = SessionFactory()
+def _refresh_written(session, item: MangaItem, info: dict, changed: set) -> None:
+    """
+    回写后更新快速指纹、完整指纹与关联入库凭证，防止误报重复或创建副本。
+    """
+    changed.add(duplicate_keys(item))
+    path = Path(item.file_path)
+    item.has_comicinfo, item.comicinfo_json = True, info
+    item.file_size, item.mtime_ns = _file_stamp(path)
+    item.content_hash = compute_fast_hash(path)
+    item.full_hash = compute_full_hash(path)
+    item.updated_at = time.time()
+    changed.add(duplicate_keys(item))
+    for rec in session.scalars(select(MangaIngestRecord).where(MangaIngestRecord.series_id == item.series_id)):
+        if item.file_path in (rec.target_paths or []):
+            rec.fingerprints = {
+                key: {**value, "target": item.full_hash} if value["path"] == item.file_path else value
+                for key, value in (rec.fingerprints or {}).items()
+            }
+
+
+def sync_series_comicinfo(series_id: int, *, expected: float | None = None) -> dict[str, Any]:
+    """
+    仅回写正常且未被后续编辑替代的系列，保留翻译者、备注等已有字段。
+    """
+    policy = load_manga_settings().storage_policy
+    messages = []
     ok_count = 0
-    fail_count = 0
-    messages: list[str] = []
-    try:
+    changed = set()
+    with SessionFactory() as session:
         series = session.get(MangaSeries, series_id)
         if series is None:
             raise ValueError(f"未找到系列 ID={series_id}")
-        items = session.execute(
-            select(MangaItem).where(
-                MangaItem.series_id == series_id,
-                MangaItem.missing.is_(False),
-                MangaItem.is_corrupt.is_(False),
-            )
-        ).scalars().all()
+        if policy == "original" or (expected and expected != series.metadata_updated_at):
+            return {"ok": 0, "failed": 0, "messages": ["原始收藏或元数据已更新，跳过同步"]}
+        items = session.scalars(select(MangaItem).where(
+            MangaItem.series_id == series_id, MangaItem.missing.is_(False), MangaItem.availability == "available",
+            MangaItem.is_corrupt.is_(False)))
         for item in items:
             path = Path(item.file_path)
-            if not path.exists():
-                fail_count += 1
-                messages.append(f"{item.file_name}: 文件不存在")
-                continue
-            info = comicinfo_from_series_and_item(series, item)
-            ok, msg = write_comicinfo(path, info)
-            if ok:
-                ok_count += 1
-                item.has_comicinfo = True
-                item.comicinfo_json = info
-                # 同步刷新 mtime_ns，避免下次增量扫描误判为外部变更
-                try:
-                    st = path.stat()
-                    item.mtime_ns = int(st.st_mtime_ns)
-                    item.file_size = 0 if path.is_dir() else int(st.st_size)
-                except OSError:
-                    pass
-                item.updated_at = time.time()
-            else:
-                fail_count += 1
-                messages.append(f"{item.file_name}: {msg}")
+            try:
+                info = {**(read_comicinfo(path) or {}), **comicinfo_from_series_and_item(series, item)}
+                ok, message = write_comicinfo(path, info, policy=policy)
+                if ok:
+                    _refresh_written(session, item, info, changed)
+                    ok_count += 1
+                else:
+                    messages.append(f"{item.file_name}: {message}")
+            except OSError as error:
+                messages.append(f"{item.file_name}: {error}")
+        if changed:
+            recompute_duplicates(session, changed)
         session.commit()
-    finally:
-        session.close()
-    return {"ok": ok_count, "failed": fail_count, "messages": messages[:20]}
+    return {"ok": ok_count, "failed": len(messages), "messages": messages[:20]}
 
 
-def _select_scrape_targets(limit: int, force: bool) -> list[tuple[int, str, list[str]]]:
-    """查询待刮削系列，返回 (id, 主标题, 可用检索标题列表)。"""
-    session = SessionFactory()
+def _select_scrape_targets(limit: int, force: bool, series_id: int | None = None, retry_only: bool = False) -> list[tuple[int, str, list[str]]]:
+    """
+    优先从未尝试的系列，其次为到期重试；强制刷新也不能越过锁。
+    """
+    with SessionFactory() as db:
+        stmt = select(MangaSeries).where(MangaSeries.metadata_locked.is_(False))
+        if retry_only:
+            stmt = stmt.where(MangaSeries.next_retry_at <= time.time(), MangaSeries.scrape_status == "error",
+                              MangaSeries.scrape_attempts < 5)
+        if series_id is not None:
+            stmt = stmt.where(MangaSeries.id == series_id)
+        if not force:
+            stmt = stmt.where(or_(MangaSeries.metadata_id.is_(None), MangaSeries.metadata_id == ""),
+                              or_(MangaSeries.next_retry_at.is_(None), MangaSeries.next_retry_at <= time.time()))
+        stmt = stmt.order_by(MangaSeries.last_scrape_at.asc().nullsfirst(), MangaSeries.id).limit(min(200, max(1, limit)))
+        return [(row.id, row.title, list(dict.fromkeys(t for t in (row.title, row.title_zh, row.title_ja, row.title_en) if t)))
+                for row in db.scalars(stmt)]
+
+
+def has_due_retries() -> bool:
+    """
+    定时器仅自动重试到期的临时错误，不反复提交低分或歧义作品。
+    """
+    return bool(_select_scrape_targets(1, False, retry_only=True))
+
+
+def _auto_match(sid: int, title: str, queries: list[str], sync: bool) -> dict:
+    """
+    入库与批量任务共用匹配、冲突处理和指数退避。相近的不同条目交由人工判断。
+    """
+    result = {"series_id": sid, "title": title, "status": "missed", "message": "没有匹配结果"}
     try:
-        rows = session.execute(
-            select(MangaSeries)
-            .where(MangaSeries.metadata_locked.is_(False))
-            .order_by(MangaSeries.id.asc())
-        ).scalars().all()
-        targets: list[tuple[int, str, list[str]]] = []
-        for row in rows:
-            if not force and row.metadata_id and row.metadata_source not in {None, "comicinfo"}:
+        # 同一作品跨源 ID 各异，只在单源内部做歧义判断；已绑定的系列仅刷新原条目。
+        with SessionFactory() as db:
+            series = db.get(MangaSeries, sid)
+            bound = series and series.metadata_id and {
+                "source": series.metadata_source or "bangumi", "id": series.metadata_id,
+            }
+        failures = {}
+        ambiguous = False
+        preferred = load_manga_settings().preferred_sources
+        order = dict.fromkeys(key for key in [*preferred, *SOURCES] if key in SOURCES)
+        for source in ([bound["source"]] if bound else order):
+            best = bound
+            if not best:
+                for query in queries:
+                    candidates, errors = search_metadata_candidates(query, sources=[source], limit_per_source=5)
+                    if errors:
+                        failures.update(errors)
+                        break
+                    if not candidates:
+                        continue
+                    ranked = sorted(((max(title_match_score(q, c) for q in queries), c) for c in candidates),
+                                    key=lambda pair: pair[0], reverse=True)
+                    score, first = ranked[0]
+                    result.update(score=score, matched_title=first.get("title"))
+                    if score < AUTO_MATCH_THRESHOLD:
+                        result.update(status="low_confidence", message="标题匹配度不足")
+                        continue
+                    if any(score - other < .05 and c["id"] != first["id"] for other, c in ranked[1:]):
+                        ambiguous = True
+                        break
+                    best = first
+                    break
+            if not best:
                 continue
-            queries = list(dict.fromkeys(
-                str(title).strip()
-                for title in (row.title, row.title_zh, row.title_ja)
-                if title and str(title).strip()
+            try:
+                applied = apply_candidate_to_series(sid, best, lock=False, sync_comicinfo=sync)
+            except BangumiError as error:
+                failures[source] = str(error)
+                continue
+            if applied.get("skipped"):
+                result.update(status="skipped", message=applied["reason"])
+                if not bound and applied["reason"] == "刷新后候选与原系列不符":
+                    continue
+            else:
+                result.update(status="matched", message="已匹配", metadata_source=source, metadata_id=best["id"])
+            break
+        else:
+            if ambiguous:
+                result.update(status="ambiguous", message="多个相近候选，请手动匹配")
+            elif failures:
+                result.update(status="error", message="；".join(f"{key}: {msg}" for key, msg in failures.items()))
+    except Exception as error:
+        result.update(status="error", message=str(error))
+    with SessionFactory() as db:
+        row = db.get(MangaSeries, sid)
+        if row and not row.metadata_locked:
+            now = time.time()
+            success = result["status"] == "matched"
+            db.execute(update(MangaSeries).where(MangaSeries.id == sid, MangaSeries.metadata_locked.is_(False)).values(
+                scrape_attempts=MangaSeries.scrape_attempts + 1, last_scrape_at=now, scrape_status=result["status"],
+                scrape_error=None if success else result["message"],
+                next_retry_at=None if success else now + min(86400, 600 * 2 ** min(8, row.scrape_attempts)),
             ))
-            if not queries:
-                continue
-            targets.append((row.id, row.title, queries))
-            if len(targets) >= max(1, min(limit, 200)):
-                break
-        return targets
-    finally:
-        session.close()
+            db.commit()
+    return result
 
 
-def scrape_unmatched_series(*, limit: int = 20, force: bool = False) -> dict[str, Any]:
+def scrape_unmatched_series(*, limit: int = 20, force: bool = False, series_id: int | None = None,
+                            sync: bool | None = None, retry_only: bool = False) -> dict[str, Any]:
     """
-    批量自动刮削未锁定系列。
-
-    - 默认仅处理未匹配（无 metadata_id 或来源为 comicinfo）的系列
-    - force=True 时刷新全部未锁定系列（包括已绑定 Bangumi 的系列）
-    - 按标题相似度选择最佳候选，低于阈值记为未命中，避免误匹配
+    按队列顺序处理一批系列，单系列错误不影响后续任务。
     """
-    settings = load_manga_settings()
-    targets = _select_scrape_targets(limit, force)
+    if sync is None:
+        sync = load_manga_settings().auto_sync_comicinfo
+    targets = _select_scrape_targets(limit, force, series_id, retry_only)
+    details = []
     matched = 0
-    missed = 0
-    details: list[dict[str, Any]] = []
-    _update_scrape_state(
-        total=len(targets),
-        processed=0,
-        matched=0,
-        missed=0,
-        details=[],
-        current_title="",
-    )
-
-    for index, (sid, display_title, queries) in enumerate(targets, start=1):
-        _update_scrape_state(current_title=display_title)
-        candidates: list[dict[str, Any]] = []
-        errors: dict[str, str] = {}
-        for query in queries:
-            candidates, errors = search_metadata_candidates(query, limit_per_source=5)
-            if candidates:
-                break
-        if not candidates:
-            missed += 1
-            details.append({
-                "series_id": sid,
-                "title": display_title,
-                "status": "missed",
-                "errors": errors,
-            })
-            _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
-            continue
-
-        scored = sorted(
-            candidates,
-            key=lambda c: title_match_score(display_title, c),
-            reverse=True,
-        )
-        best = scored[0]
-        score = max(title_match_score(query, best) for query in queries)
-        if score < AUTO_MATCH_THRESHOLD:
-            missed += 1
-            details.append({
-                "series_id": sid,
-                "title": display_title,
-                "status": "low_confidence",
-                "score": score,
-                "matched_title": best.get("title"),
-                "source": best.get("source"),
-            })
-            _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
-            continue
-
-        try:
-            apply_candidate_to_series(
-                sid,
-                best,
-                lock=False,
-                sync_comicinfo=settings.auto_sync_comicinfo,
-            )
-            matched += 1
-            details.append({
-                "series_id": sid,
-                "title": display_title,
-                "status": "matched",
-                "source": best.get("source"),
-                "metadata_id": best.get("id"),
-                "matched_title": best.get("title"),
-                "score": score,
-            })
-        except Exception as error:
-            missed += 1
-            details.append({
-                "series_id": sid,
-                "title": display_title,
-                "status": "error",
-                "message": str(error),
-            })
-        _update_scrape_state(processed=index, matched=matched, missed=missed, details=details[-100:])
-
-    finish_details = details
-    return {
-        "processed": len(targets),
-        "matched": matched,
-        "missed": missed,
-        "details": finish_details,
-    }
-
-
-def start_scrape_background(*, limit: int = 20, force: bool = False) -> dict[str, Any]:
-    """在后台线程启动批量刮削，立即返回当前进度快照。"""
-    with _scrape_lock:
-        if _scrape_state.get("running"):
-            snapshot = dict(_scrape_state)
-            snapshot["details"] = list(_scrape_state.get("details") or [])
-            return snapshot
-        _scrape_state.update({
-            "running": True,
-            "started_at": time.time(),
-            "finished_at": None,
-            "total": 0,
-            "processed": 0,
-            "matched": 0,
-            "missed": 0,
-            "current_title": "",
-            "error": None,
-            "details": [],
-        })
-
-    def _worker() -> None:
-        try:
-            result = scrape_unmatched_series(limit=limit, force=force)
-            _update_scrape_state(
-                total=result["processed"],
-                processed=result["processed"],
-                matched=result["matched"],
-                missed=result["missed"],
-                details=result["details"][-100:],
-            )
-        except Exception as error:
-            logger.error(f"后台批量刮削失败：{error}")
-            _update_scrape_state(error=str(error))
-        finally:
-            _update_scrape_state(
-                running=False,
-                current_title="",
-                finished_at=time.time(),
-            )
-
-    threading.Thread(target=_worker, name="manga-meta-scrape", daemon=True).start()
-    return get_scrape_status()
+    _update_scrape_state(running=True, started_at=time.time(), finished_at=None, total=len(targets), processed=0,
+                         matched=0, missed=0, details=[], error=None)
+    try:
+        for index, (sid, title, queries) in enumerate(targets, start=1):
+            checkpoint(processed=index - 1, total=len(targets), current_title=title)
+            _update_scrape_state(current_title=title)
+            result = _auto_match(sid, title, queries, sync)
+            matched += int(result["status"] == "matched")
+            details.append(result)
+            _update_scrape_state(processed=index, matched=matched, missed=index - matched, details=details[-100:])
+        return {"processed": len(details), "matched": matched, "missed": len(details) - matched, "details": details}
+    finally:
+        _update_scrape_state(running=False, current_title="", finished_at=time.time())
 
 
 def read_item_comicinfo(item_id: int) -> dict[str, Any]:
@@ -470,18 +461,13 @@ def write_item_comicinfo(item_id: int, info: dict[str, Any]) -> dict[str, Any]:
         if item is None:
             raise ValueError(f"未找到条目 ID={item_id}")
         path = Path(item.file_path)
-        ok, msg = write_comicinfo(path, info)
+        info = {**(read_comicinfo(path) or {}), **info}
+        ok, msg = write_comicinfo(path, info, policy=load_manga_settings().storage_policy)
         if not ok:
             raise RuntimeError(msg)
-        item.has_comicinfo = True
-        item.comicinfo_json = info
-        try:
-            st = path.stat()
-            item.mtime_ns = int(st.st_mtime_ns)
-            item.file_size = 0 if path.is_dir() else int(st.st_size)
-        except OSError:
-            pass
-        item.updated_at = time.time()
+        changed = set()
+        _refresh_written(session, item, info, changed)
+        recompute_duplicates(session, changed)
         session.commit()
         return {"ok": True, "message": msg}
     finally:

@@ -20,8 +20,9 @@ from pydantic import BaseModel, Field
 
 from app.db.oper.systemconfig import SystemConfigOper
 from app.runtime.log import logger
+from app.schemas.types import SystemConfigKey
 
-KZZ_SETTINGS_KEY = "KzzExploreSettings"
+KZZ_SETTINGS_KEY = SystemConfigKey.KzzExploreSettings
 KZZ_BASE_URL = "https://kzz.moe"
 
 DEFAULT_UA = (

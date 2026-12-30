@@ -13,8 +13,11 @@ import subprocess
 import tempfile
 import zipfile
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
 from typing import Optional
+
+from PIL import Image
 
 from app.application.manga.comicinfo import COMICINFO_FILENAME, build_comicinfo_xml
 from app.application.manga.parser import (
@@ -43,6 +46,7 @@ class ArchiveInspection:
     corrupt_reason: Optional[str] = None
     content_hash: Optional[str] = None
     cover_filename: Optional[str] = None
+    resolution: Optional[str] = None
 
 
 def detect_format(path: Path) -> Optional[str]:
@@ -73,11 +77,8 @@ def _is_image_name(name: str) -> bool:
 
 def list_folder_images(folder: Path, *, recursive: bool = False) -> list[Path]:
     """列出文件夹内自然排序后的有效图片路径。"""
-    try:
-        entries = folder.rglob("*") if recursive else folder.iterdir()
-        images = [p for p in entries if p.is_file() and _is_image_name(p.name)]
-    except OSError:
-        return []
+    entries = folder.rglob("*") if recursive else folder.iterdir()
+    images = [p for p in entries if not p.is_symlink() and p.is_file() and _is_image_name(p.name)]
     images.sort(key=lambda p: natural_sort_key(p.relative_to(folder) if recursive else p.name))
     return images
 
@@ -179,10 +180,9 @@ def _save_cover_bytes(raw_bytes: bytes, source_key: str, *, ext: str = ".jpg") -
 def can_render_pdf() -> bool:
     """判断当前环境是否具备渲染 PDF 封面的能力（PyMuPDF 或 pdftoppm）。"""
     try:
-        import fitz  # type: ignore[import-not-found]  # noqa: F401
-
+        import_module("fitz")
         return True
-    except Exception:
+    except ImportError:
         return _which_any("pdftoppm") is not None
 
 
@@ -287,7 +287,7 @@ def _extract_archive_with_cli(archive: Path, dest_dir: Path) -> tuple[bool, str]
 def _extract_pdf_cover(pdf_path: Path, source_key: str) -> Optional[str]:
     """尝试用 PyMuPDF(fitz) 或 pdftoppm 渲染 PDF 第一页作为封面。"""
     try:
-        import fitz  # type: ignore[import-not-found]
+        fitz = import_module("fitz")
 
         with fitz.open(str(pdf_path)) as doc:
             if len(doc) == 0:
@@ -338,13 +338,20 @@ def _count_pdf_pages(pdf_path: Path) -> tuple[int, Optional[str]]:
         return 0, f"无法读取 PDF：{error}"
 
     try:
-        import fitz  # type: ignore[import-not-found]
+        fitz = import_module("fitz")
 
         with fitz.open(str(pdf_path)) as doc:
             return len(doc), None
     except Exception:
         pass
 
+    pdfinfo = _which_any("pdfinfo")
+    if pdfinfo:
+        result = subprocess.run([pdfinfo, str(pdf_path)], capture_output=True, timeout=30)
+        match = re.search(rb"^Pages:\s+(\d+)", result.stdout, flags=re.MULTILINE)
+        if result.returncode or not match:
+            return 0, "PDF 结构或页数校验失败"
+        return int(match.group(1)), None
     # 轻量正则计数（限制读取上限，避免超大 PDF 拖慢扫描）
     try:
         if size <= 64 * 1024 * 1024:
@@ -367,7 +374,9 @@ def inspect_manga(
         return ArchiveInspection(file_format="unknown", is_corrupt=True, corrupt_reason="不支持的格式")
 
     content_hash = compute_fast_hash(path)
-    source_key = f"{path.resolve()}:{content_hash or ''}"
+    if not content_hash:
+        raise OSError(f"无法读取文件指纹：{path}")
+    source_key = f"{path.resolve()}:{content_hash}"
 
     if fmt in {"cbz", "zip"}:
         try:
@@ -409,7 +418,7 @@ def inspect_manga(
                             cover_filename = _save_cover_bytes(
                                 first_bytes, source_key, ext=Path(cover_entry).suffix.lower()
                             )
-                    except (zipfile.BadZipFile, RuntimeError, OSError) as error:
+                    except (zipfile.BadZipFile, RuntimeError) as error:
                         return ArchiveInspection(
                             file_format=fmt,
                             page_count=len(images),
@@ -421,9 +430,10 @@ def inspect_manga(
                     file_format=fmt,
                     page_count=len(images),
                     content_hash=content_hash,
+                    resolution=image_resolution(io.BytesIO(first_bytes)),
                     cover_filename=cover_filename,
                 )
-        except (zipfile.BadZipFile, OSError, EOFError) as error:
+        except (zipfile.BadZipFile, EOFError) as error:
             return ArchiveInspection(
                 file_format=fmt,
                 is_corrupt=True,
@@ -523,10 +533,91 @@ def inspect_manga(
             pass
     return ArchiveInspection(
         file_format="folder",
+        resolution=image_resolution(images[0]),
         page_count=len(images),
         content_hash=content_hash,
         cover_filename=cover_filename,
     )
+
+
+def image_resolution(source: Path | io.BytesIO) -> Optional[str]:
+    """
+    读取首张图片尺寸用于版本对比，不解码整本漫画。
+    """
+    try:
+        with Image.open(source) as image:
+            return f"{image.width}×{image.height}"
+    except (OSError, ValueError):
+        return None
+
+
+def compute_full_hash(path: Path) -> str:
+    """
+    完整读取文件或目录内所有文件，目录摘要同时包含相对路径；读取失败不能视作相同。
+    """
+    if not path.is_dir():
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    digest = hashlib.sha256()
+    for directory, dirs, files in path.walk(on_error=_raise_read_error):
+        dirs.sort()
+        for name in sorted(files):
+            child = directory / name
+            if child.is_symlink():
+                raise OSError(f"跳过包含符号链接的目录：{child}")
+            digest.update(child.relative_to(path).as_posix().encode() + b"\0")
+            digest.update(bytes.fromhex(compute_full_hash(child)))
+    return digest.hexdigest()
+
+
+def _raise_read_error(error: OSError) -> None:
+    """
+    目录不完整时阻止生成伪指纹。
+    """
+    raise error
+
+
+def _page_signature(path: Path) -> list[bytes]:
+    """
+    逐页比较解压后的完整内容和阅读顺序，不因修改压缩方式、文件名或 XML 产生副本。
+    """
+    with zipfile.ZipFile(path) as book:
+        pages = sorted((entry for entry in book.infolist() if _is_image_name(entry.filename)),
+                       key=lambda entry: natural_sort_key(entry.filename))
+        result = []
+        for entry in pages:
+            with book.open(entry) as stream:
+                result.append(hashlib.file_digest(stream, "sha256").digest())
+        return result
+
+
+def publish_cbz(tmp_path: Path, dest: Path, pages: int, *, create_copy: bool = False) -> tuple[Path, bool]:
+    """
+    校验临时包并原子排他发布；不支持安全发布的文件系统宁可报错也不覆盖。
+    """
+    with zipfile.ZipFile(tmp_path) as book:
+        if book.testzip() is not None or sum(_is_image_name(n) for n in book.namelist()) != pages:
+            raise ValueError("CBZ 校验失败：CRC 或页数不一致")
+    signature = None
+    for index in range(1, 10001):
+        target = dest if index == 1 else dest.with_stem(f"{dest.stem} ({index})")
+        try:
+            if os.name == "nt":
+                # Windows rename 在目标存在时必定失败，POSIX rename 则会覆盖。
+                os.rename(tmp_path, target)
+            else:
+                os.link(tmp_path, target)
+            return target, False
+        except FileExistsError:
+            if create_copy or not target.is_file() or target.is_symlink():
+                continue
+            signature = signature or _page_signature(tmp_path)
+            try:
+                if signature == _page_signature(target):
+                    return target, True
+            except (zipfile.BadZipFile, RuntimeError, EOFError):
+                continue
+    raise FileExistsError("同名文件过多，请更换目标文件名")
 
 
 def convert_to_cbz(
@@ -534,6 +625,8 @@ def convert_to_cbz(
     dest_cbz: Path,
     *,
     comicinfo: Optional[dict] = None,
+    published: Optional[list[Path]] = None,
+    create_copy: bool = False,
 ) -> tuple[bool, str, int]:
     """
     将 zip / rar / cbr / pdf / 图片文件夹转换为标准扁平 CBZ（原子写入）。
@@ -543,6 +636,8 @@ def convert_to_cbz(
     if fmt is None:
         return False, f"不支持转换的格式：{source.name}", 0
 
+    if source.is_dir() and dest_cbz.resolve().is_relative_to(source.resolve()):
+        return False, "转换目标不能位于源图片目录内", 0
     dest_cbz.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".tocbz_", suffix=".cbz", dir=str(dest_cbz.parent))
     os.close(fd)
@@ -572,7 +667,7 @@ def convert_to_cbz(
             elif fmt == "pdf":
                 rendered = False
                 try:
-                    import fitz  # type: ignore[import-not-found]
+                    fitz = import_module("fitz")
 
                     with fitz.open(str(source)) as doc:
                         for idx, page in enumerate(doc, start=1):
@@ -587,6 +682,9 @@ def convert_to_cbz(
                     if not pdftoppm:
                         tmp_path.unlink(missing_ok=True)
                         return False, "系统未安装 PyMuPDF 或 poppler-utils(pdftoppm)，无法将 PDF 转为 CBZ", 0
+                    # 前一渲染器可能已部分写出，回退输出单独隔离，避免混入重复页面。
+                    work_dir = work_dir / "poppler"
+                    work_dir.mkdir()
                     proc = subprocess.run(
                         [pdftoppm, "-jpeg", "-r", "150", str(source), str(work_dir / "page")],
                         capture_output=True,
@@ -597,11 +695,21 @@ def convert_to_cbz(
                         tmp_path.unlink(missing_ok=True)
                         return False, f"pdftoppm 转换 PDF 失败：{(proc.stderr or '')[:200]}", 0
                 images = list_folder_images(work_dir, recursive=False)
+                expected, error = _count_pdf_pages(source)
+                if error or (expected and expected != len(images)):
+                    raise ValueError(error or "PDF 转换前后页数不一致")
 
             if not images:
                 tmp_path.unlink(missing_ok=True)
                 return False, "源内未发现可打包的漫画图片", 0
 
+            if fmt in {"zip", "cbz"}:
+                with zipfile.ZipFile(source) as original:
+                    if sum(_is_image_name(n) for n in original.namelist()) != len(images):
+                        raise ValueError("解压前后图片数量不一致")
+            for image in images:
+                with Image.open(image) as page:
+                    page.verify()
             with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED) as zf:
                 for idx, img in enumerate(images, start=1):
                     ext = img.suffix.lower() or ".jpg"
@@ -609,15 +717,20 @@ def convert_to_cbz(
                 if comicinfo is not None:
                     zi = zipfile.ZipInfo(COMICINFO_FILENAME)
                     zi.compress_type = zipfile.ZIP_DEFLATED
-                    zf.writestr(zi, build_comicinfo_xml(comicinfo))
+                    zf.writestr(zi, build_comicinfo_xml(comicinfo, original=existing_comicinfo))
                 elif existing_comicinfo is not None:
                     zi = zipfile.ZipInfo(COMICINFO_FILENAME)
                     zi.compress_type = zipfile.ZIP_DEFLATED
                     zf.writestr(zi, existing_comicinfo)
 
-        os.replace(tmp_path, dest_cbz)
-        return True, f"已转换为 CBZ（{len(images)} 页）", len(images)
+        target, skipped = publish_cbz(tmp_path, dest_cbz, len(images), create_copy=create_copy)
+        if published is not None:
+            published.append(target)
+        action = "内容相同，已跳过" if skipped else "已转换为 CBZ"
+        return True, f"{action}：{target.name}（{len(images)} 页）", len(images)
     except Exception as error:
         logger.error(f"转换 CBZ 失败 {source}: {error}")
         tmp_path.unlink(missing_ok=True)
         return False, f"转换 CBZ 失败：{error}", 0
+    finally:
+        tmp_path.unlink(missing_ok=True)

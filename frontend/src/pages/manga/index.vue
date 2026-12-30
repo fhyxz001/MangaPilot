@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import BatchRename from '@/components/manga/BatchRename.vue'
+import MangaFollow from '@/components/manga/MangaFollow.vue'
+import SmartShelves from '@/components/manga/SmartShelves.vue'
+import ShelfTasks from '@/components/manga/ShelfTasks.vue'
+import ShelfReview from '@/components/manga/ShelfReview.vue'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import { useRouter } from 'vue-router'
 import {
   MANGA_STATUS_LABELS,
@@ -13,7 +19,7 @@ import {
 
 const router = useRouter()
 
-const activeTab = ref<'shelf' | 'corrupt' | 'duplicates'>('shelf')
+const activeTab = ref<'shelf' | 'corrupt' | 'duplicates' | 'review' | 'tasks'>('shelf')
 const loading = ref(false)
 const stats = ref<MangaStats | null>(null)
 const seriesList = ref<MangaSeries[]>([])
@@ -24,6 +30,45 @@ const pageSize = 24
 const searchQuery = ref('')
 const statusFilter = ref('all')
 const sortBy = ref('updated_at')
+type Filters = Record<string, string | number | boolean>
+const advanced = ref<Filters>({})
+const filters = computed(() => ({
+  ...advanced.value,
+  q: searchQuery.value || '',
+  status: statusFilter.value,
+  sort: sortBy.value,
+}))
+const picking = ref(false)
+const selectedIds = ref<number[]>([])
+const allOnPage = computed(
+  () => seriesList.value.length > 0 && seriesList.value.every(row => selectedIds.value.includes(row.id)),
+)
+function togglePage() {
+  const ids = new Set(seriesList.value.map(row => row.id))
+  selectedIds.value = allOnPage.value
+    ? selectedIds.value.filter(id => !ids.has(id))
+    : [...new Set([...selectedIds.value, ...ids])]
+}
+function clearSelection() {
+  picking.value = false
+  selectedIds.value = []
+}
+function setFilters({ q, status, sort, ...rest }: Filters) {
+  clearSelection()
+  advanced.value = rest
+  searchQuery.value = String(q || '')
+  const newStatus = String(status || 'all')
+  const newSort = String(sort || 'updated_at')
+  // 状态与排序已有联合监听，避免一次应用触发多次查询。
+  if (statusFilter.value === newStatus && sortBy.value === newSort) search()
+  else {
+    statusFilter.value = newStatus
+    sortBy.value = newSort
+  }
+}
+async function afterRename() {
+  await Promise.all([loadStats(), loadSeries()])
+}
 
 const corruptItems = ref<MangaItem[]>([])
 const duplicateGroups = ref<DuplicateGroup[]>([])
@@ -34,7 +79,9 @@ const libraryDirsText = ref('')
 const targetTagsText = ref('')
 const scrapingAll = ref(false)
 
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let listRequest = 0
+const review = ref<InstanceType<typeof ShelfReview>>()
+const tasksRevision = ref(0)
 
 const isScanning = computed(() => Boolean(stats.value?.scan?.running))
 const isScraping = computed(() => Boolean(stats.value?.scrape?.running))
@@ -50,34 +97,38 @@ const scrapeProgressPercent = computed(() => {
   return Math.min(100, Math.round((s.processed / s.total) * 100))
 })
 
+// 任务期间只取对应进度。全部结束后才刷新统计和当前列表。
+const poll = useVisiblePolling(async () => {
+  const current = stats.value
+  if (!current) return false
+  if (current.scan.running) current.scan = await mangaApi.getScanStatus()
+  if (current.scrape.running) current.scrape = await mangaApi.getScrapeStatus()
+  if (!isBusy.value) await Promise.all([loadStats(), loadActiveTab()])
+  return isBusy.value
+})
+
 async function loadStats() {
-  try {
-    stats.value = await mangaApi.getStats()
-    if (isBusy.value && !pollTimer) {
-      startPolling()
-    } else if (!isBusy.value && pollTimer) {
-      stopPolling()
-      await loadActiveTab()
-    }
-  } catch {
-    // 忽略静默轮询异常
-  }
+  stats.value = await mangaApi.getStats()
+  poll(isBusy.value)
 }
 
 async function loadSeries() {
+  const request = ++listRequest
   loading.value = true
   try {
     const res = await mangaApi.listSeries({
+      ...advanced.value,
       q: searchQuery.value || undefined,
       status: statusFilter.value,
       sort: sortBy.value,
       page: page.value,
       count: pageSize,
     })
+    if (request !== listRequest) return
     seriesList.value = res.items
     totalSeries.value = res.total
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -103,25 +154,16 @@ async function loadDuplicates() {
 async function loadActiveTab() {
   if (activeTab.value === 'shelf') await loadSeries()
   else if (activeTab.value === 'corrupt') await loadCorrupt()
-  else await loadDuplicates()
-}
-
-function startPolling() {
-  if (pollTimer) return
-  pollTimer = setInterval(loadStats, 2000)
-}
-
-function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  else if (activeTab.value === 'duplicates') await loadDuplicates()
+  else if (activeTab.value === 'review') await review.value?.load()
 }
 
 async function triggerScan(force = false) {
-  await mangaApi.triggerScan({ force })
-  await loadStats()
-  startPolling()
+  const status = await mangaApi.triggerScan({ force })
+  if (stats.value) stats.value.scan = { ...stats.value.scan, ...status }
+  else await loadStats()
+  tasksRevision.value++
+  poll()
 }
 
 async function purgeMissing() {
@@ -134,9 +176,11 @@ async function scrapeAllUnmatched() {
   if (scrapingAll.value || isScraping.value) return
   scrapingAll.value = true
   try {
-    await mangaApi.scrapeAll(20)
-    await loadStats()
-    if (isScraping.value) startPolling()
+    const status = await mangaApi.scrapeAll()
+    if (stats.value) stats.value.scrape = { ...stats.value.scrape, ...status }
+    else await loadStats()
+    tasksRevision.value++
+    poll()
   } finally {
     scrapingAll.value = false
   }
@@ -166,6 +210,12 @@ async function saveSettings() {
 }
 
 function openSeries(id: number) {
+  if (picking.value) {
+    selectedIds.value = selectedIds.value.includes(id)
+      ? selectedIds.value.filter(value => value !== id)
+      : [...selectedIds.value, id]
+    return
+  }
   router.push({ path: '/manga/detail', query: { id: String(id) } })
 }
 
@@ -179,22 +229,39 @@ watch(activeTab, () => {
   loadActiveTab()
 })
 
-watch([statusFilter, sortBy], () => {
-  page.value = 1
-  loadSeries()
-})
+function clearSearch() {
+  searchQuery.value = ''
+  search()
+}
 
-watch(page, () => {
-  loadSeries()
-})
-
-onMounted(async () => {
-  await loadStats()
-  await loadSeries()
-})
-
-onBeforeUnmount(() => {
-  stopPolling()
+function search() {
+  clearSelection()
+  if (activeTab.value !== 'shelf') {
+    activeTab.value = 'shelf'
+    page.value = 1
+  } else if (page.value !== 1) page.value = 1
+  else void loadSeries()
+}
+watch([statusFilter, sortBy], search)
+watch(page, loadSeries)
+let activated = false
+// 从管理看板进入时直达对应的处理列表。
+function loadShelf() {
+  const tab = router.currentRoute?.value.query.tab
+  const target = tab === 'corrupt' || tab === 'duplicates' || tab === 'review' ? tab : 'shelf'
+  void loadStats()
+  if (activeTab.value === target) void loadActiveTab()
+  else activeTab.value = target
+}
+onMounted(loadShelf)
+onActivated(() => {
+  // 从详情或入库页返回时同步人工调整，首次挂载不重复请求。
+  if (activated) {
+    tasksRevision.value++
+    if (router.currentRoute?.value.query.tab) loadShelf()
+    else void Promise.all([loadStats(), loadActiveTab()])
+  }
+  activated = true
 })
 </script>
 
@@ -251,8 +318,9 @@ onBeforeUnmount(() => {
         <div class="d-flex justify-space-between mb-1 text-body-2">
           <span>正在扫描：{{ stats?.scan?.current_path || '准备中...' }}</span>
           <span>
-            {{ (stats?.scan?.scanned ?? 0) + (stats?.scan?.skipped ?? 0) }} / {{ stats?.scan?.total_discovered ?? 0 }}
-            （新增 {{ stats?.scan?.added ?? 0 }} / 跳过 {{ stats?.scan?.skipped ?? 0 }} / 坏包 {{ stats?.scan?.corrupt ?? 0 }}）
+            {{ (stats?.scan?.scanned ?? 0) + (stats?.scan?.skipped ?? 0) }} /
+            {{ stats?.scan?.total_discovered ?? 0 }} （新增 {{ stats?.scan?.added ?? 0 }} / 跳过
+            {{ stats?.scan?.skipped ?? 0 }} / 坏包 {{ stats?.scan?.corrupt ?? 0 }}）
           </span>
         </div>
         <VProgressLinear :model-value="scanProgressPercent" color="primary" rounded height="6" />
@@ -269,10 +337,10 @@ onBeforeUnmount(() => {
     >
       <div v-if="isScraping">
         <div class="d-flex justify-space-between mb-1 text-body-2">
-          <span>正在从 Bangumi 刮削：{{ stats?.scrape?.current_title || '准备中...' }}</span>
+          <span>正在检索元数据：{{ stats?.scrape?.current_title || '准备中...' }}</span>
           <span>
-            {{ stats?.scrape?.processed ?? 0 }} / {{ stats?.scrape?.total ?? 0 }}
-            （匹配 {{ stats?.scrape?.matched ?? 0 }} / 未命中 {{ stats?.scrape?.missed ?? 0 }}）
+            {{ stats?.scrape?.processed ?? 0 }} / {{ stats?.scrape?.total ?? 0 }} （匹配
+            {{ stats?.scrape?.matched ?? 0 }} / 未命中 {{ stats?.scrape?.missed ?? 0 }}）
           </span>
         </div>
         <VProgressLinear :model-value="scrapeProgressPercent" color="secondary" rounded height="6" />
@@ -291,8 +359,8 @@ onBeforeUnmount(() => {
           hide-details
           clearable
           style="min-width: 240px; max-width: 340px"
-          @keyup.enter="page = 1; loadSeries()"
-          @click:clear="searchQuery = ''; page = 1; loadSeries()"
+          @keyup.enter="search"
+          @click:clear="clearSearch"
         />
         <VSelect
           v-model="statusFilter"
@@ -312,6 +380,8 @@ onBeforeUnmount(() => {
           v-model="sortBy"
           :items="[
             { title: '最近更新', value: 'updated_at' },
+            { title: '最新收录', value: 'created_at' },
+            { title: '空间从大到小', value: 'size' },
             { title: '标题 A-Z', value: 'title' },
             { title: '年份', value: 'year' },
             { title: '评分', value: 'rating' },
@@ -324,7 +394,13 @@ onBeforeUnmount(() => {
         <VBtn color="primary" prepend-icon="mdi-refresh" :loading="isScanning" @click="triggerScan(false)">
           增量扫描
         </VBtn>
-        <VBtn variant="tonal" color="primary" prepend-icon="mdi-radar" :disabled="isScanning" @click="triggerScan(true)">
+        <VBtn
+          variant="tonal"
+          color="primary"
+          prepend-icon="mdi-radar"
+          :disabled="isScanning"
+          @click="triggerScan(true)"
+        >
           全量扫描
         </VBtn>
         <VBtn
@@ -335,19 +411,23 @@ onBeforeUnmount(() => {
           :disabled="isScraping"
           @click="scrapeAllUnmatched"
         >
-          刮削未匹配（Bangumi）
+          多源刮削未匹配
         </VBtn>
-        <VBtn variant="tonal" color="info" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest">
-          下载入库
-        </VBtn>
+        <MangaFollow />
+        <VBtn color="primary" variant="tonal" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage"
+          >漫画管理</VBtn
+        >
+        <VBtn variant="tonal" color="info" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest"> 下载入库 </VBtn>
         <VBtn variant="outlined" icon="mdi-cog-outline" title="漫画设置" @click="openSettings" />
       </div>
 
-      <div class="d-flex align-center justify-space-between mt-3">
+      <div class="d-flex flex-wrap align-center justify-space-between mt-3">
         <VTabs v-model="activeTab" density="compact" color="primary">
           <VTab value="shelf">书架（{{ totalSeries }}）</VTab>
           <VTab value="corrupt">坏包（{{ stats?.corrupt_count ?? 0 }}）</VTab>
           <VTab value="duplicates">重复（{{ stats?.duplicate_count ?? 0 }}）</VTab>
+          <VTab value="review">待整理中心</VTab>
+          <VTab value="tasks">任务中心</VTab>
         </VTabs>
         <VBtn
           v-if="(stats?.missing_count ?? 0) > 0"
@@ -357,18 +437,60 @@ onBeforeUnmount(() => {
           prepend-icon="mdi-broom"
           @click="purgeMissing"
         >
-          清理缺失记录（{{ stats?.missing_count }}）
+          移至回收站（{{ stats?.missing_count }}）
         </VBtn>
       </div>
     </VCard>
 
     <!-- 书架网格 -->
     <div v-if="activeTab === 'shelf'">
+      <SmartShelves :filters="filters" @apply="setFilters" />
+      <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        <span class="text-body-2 text-medium-emphasis">共 {{ totalSeries }} 部</span>
+        <VSpacer />
+        <template v-if="picking">
+          <span class="font-weight-bold">已选 {{ selectedIds.length }} 部</span>
+          <VBtn
+            v-if="selectedIds.length"
+            size="small"
+            color="primary"
+            :to="{ path: '/manga/manage', query: { tab: 'collection', ids: selectedIds.join(',') } }"
+            >管理所选</VBtn
+          >
+          <VBtn size="small" variant="text" :disabled="loading" @click="togglePage">{{
+            allOnPage ? '取消本页' : '全选本页'
+          }}</VBtn>
+          <VBtn size="small" variant="text" @click="clearSelection">退出多选</VBtn>
+        </template>
+        <VBtn
+          v-else
+          size="small"
+          variant="tonal"
+          prepend-icon="mdi-checkbox-multiple-marked-outline"
+          @click="picking = true"
+          >多选系列</VBtn
+        >
+        <BatchRename
+          v-if="!picking || selectedIds.length"
+          :key="picking ? 'selection' : 'all'"
+          :series-ids="selectedIds"
+          @changed="afterRename"
+        />
+      </div>
       <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
       <VRow v-if="seriesList.length > 0" dense>
         <VCol v-for="series in seriesList" :key="series.id" cols="6" sm="4" md="3" lg="2">
           <VCard class="h-100 cursor-pointer manga-card" hover @click="openSeries(series.id)">
             <div class="manga-cover-wrap">
+              <VCheckboxBtn
+                v-if="picking"
+                v-model="selectedIds"
+                :value="series.id"
+                :aria-label="`选择 ${series.title}`"
+                class="pick-series bg-surface rounded-circle"
+                color="primary"
+                @click.stop
+              />
               <VImg v-if="series.cover_url" :src="series.cover_url" cover aspect-ratio="0.7">
                 <template #placeholder>
                   <div class="d-flex align-center justify-center fill-height bg-surface-variant">
@@ -403,7 +525,7 @@ onBeforeUnmount(() => {
                 {{ series.authors.length ? series.authors.join(' / ') : '未知作者' }}
               </div>
               <div class="d-flex align-center justify-space-between text-caption mt-1">
-                <span>{{ series.item_count }} 卷/话</span>
+                <span>{{ series.item_count }} 卷/话 · {{ formatBytes(series.total_size) }}</span>
                 <span v-if="series.rating" class="text-amber-darken-2">★ {{ series.rating }}</span>
               </div>
             </VCardText>
@@ -411,7 +533,10 @@ onBeforeUnmount(() => {
         </VCol>
       </VRow>
       <VAlert v-else-if="!loading" type="info" variant="tonal">
-        书架暂无漫画。点击右上角齿轮配置 NAS 的 Manga 目录后，点「增量扫描」开始索引。
+        <template v-if="stats?.series_count"
+          >没有符合条件的漫画。<VBtn variant="text" @click="setFilters({})">清空筛选</VBtn></template
+        >
+        <template v-else>书架暂无漫画。点击右上角齿轮配置漫画目录后，点「增量扫描」开始索引。</template>
       </VAlert>
 
       <div v-if="totalSeries > pageSize" class="d-flex justify-center mt-4">
@@ -434,7 +559,9 @@ onBeforeUnmount(() => {
         <tbody>
           <tr v-for="item in corruptItems" :key="item.id">
             <td>{{ item.file_name }}</td>
-            <td><VChip size="x-small">{{ item.file_format }}</VChip></td>
+            <td>
+              <VChip size="x-small">{{ item.file_format }}</VChip>
+            </td>
             <td>{{ formatBytes(item.file_size) }}</td>
             <td class="text-error">{{ item.corrupt_reason || '未知错误' }}</td>
             <td class="text-caption text-medium-emphasis">{{ item.file_path }}</td>
@@ -446,6 +573,8 @@ onBeforeUnmount(() => {
       </VTable>
     </VCard>
 
+    <ShelfReview v-else-if="activeTab === 'review'" ref="review" @changed="loadStats" />
+    <ShelfTasks v-else-if="activeTab === 'tasks'" :key="tasksRevision" @changed="loadStats" />
     <!-- 重复分组 -->
     <div v-else>
       <VCard v-for="group in duplicateGroups" :key="group.group" class="mb-3">
@@ -458,8 +587,12 @@ onBeforeUnmount(() => {
           <tbody>
             <tr v-for="item in group.items" :key="item.id">
               <td>{{ item.file_name }}</td>
-              <td><VChip size="x-small">{{ item.file_format }}</VChip></td>
+              <td>
+                <VChip size="x-small">{{ item.file_format }}</VChip>
+              </td>
               <td>{{ item.page_count }} 页</td>
+              <td>{{ item.resolution || '尺寸未知' }}</td>
+              <td>{{ item.translator || '汉化组未知' }}</td>
               <td>{{ formatBytes(item.file_size) }}</td>
               <td class="text-caption text-medium-emphasis">{{ item.file_path }}</td>
               <td class="text-right">
@@ -494,7 +627,7 @@ onBeforeUnmount(() => {
           <VTextarea
             v-model="libraryDirsText"
             label="NAS 漫画书架目录（每行一个）"
-            placeholder="/manga"
+            placeholder="/data/library"
             rows="3"
             variant="outlined"
             class="mb-3"
@@ -519,27 +652,83 @@ onBeforeUnmount(() => {
               />
             </VCol>
             <VCol cols="6" sm="4">
+              <VSelect
+                v-model="settingsForm.preferred_sources"
+                multiple
+                chips
+                :items="['bangumi', 'anilist', 'mangadex']"
+                label="优先来源（依选择顺序，其余备用）"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="6" sm="4">
               <VSwitch v-model="settingsForm.extract_covers" label="自动抽封面" color="primary" density="compact" />
             </VCol>
             <VCol cols="6" sm="4">
               <VSwitch v-model="settingsForm.verify_zip_crc" label="完整 CRC 校验" color="warning" density="compact" />
             </VCol>
             <VCol cols="6" sm="4">
-              <VSwitch v-model="settingsForm.auto_sync_comicinfo" label="自动回写 ComicInfo" color="success" density="compact" />
+              <VSwitch
+                v-model="settingsForm.auto_sync_comicinfo"
+                label="自动回写 ComicInfo"
+                color="success"
+                density="compact"
+              />
             </VCol>
           </VRow>
 
           <VDivider class="my-3" />
+          <VSelect
+            v-model="settingsForm.storage_policy"
+            label="收藏策略"
+            variant="outlined"
+            density="compact"
+            :items="[
+              { title: '标准化优先 · 允许转 CBZ、嵌入 XML，可能断开硬链接', value: 'standard' },
+              { title: '保种优先 · 硬链接与独立 XML，跨盘回退复制', value: 'seed' },
+              { title: '原始收藏 · 仅索引源文件，不移动、不写入', value: 'original' },
+            ]"
+          />
+          <VAlert
+            v-if="settingsForm.auto_ingest_enabled && !targetTagsText.trim()"
+            type="warning"
+            class="mb-3"
+            variant="tonal"
+            >为避免误处理其他下载，请填写漫画标签。未设置时定时自动入库不会执行。</VAlert
+          >
+          <VSwitch
+            v-model="settingsForm.ingest_auto_scrape"
+            label="入库后自动刮削（低匹配度转待整理）"
+            density="compact"
+            color="primary"
+          />
           <div class="text-subtitle-2 mb-2">qBittorrent 下载整理入库</div>
           <VRow dense>
             <VCol cols="6" sm="4">
-              <VSwitch v-model="settingsForm.auto_ingest_enabled" label="启用自动入库" color="primary" density="compact" />
+              <VSwitch
+                v-model="settingsForm.auto_ingest_enabled"
+                label="启用自动入库"
+                color="primary"
+                density="compact"
+              />
             </VCol>
             <VCol cols="6" sm="4">
-              <VSwitch v-model="settingsForm.ingest_convert_cbz" label="自动转 CBZ" color="primary" density="compact" />
+              <VSwitch
+                v-model="settingsForm.ingest_convert_cbz"
+                :disabled="settingsForm.storage_policy !== 'standard'"
+                label="自动转 CBZ"
+                color="primary"
+                density="compact"
+              />
             </VCol>
             <VCol cols="6" sm="4">
-              <VSwitch v-model="settingsForm.ingest_write_comicinfo" label="入库写 ComicInfo" color="success" density="compact" />
+              <VSwitch
+                v-model="settingsForm.ingest_write_comicinfo"
+                :disabled="settingsForm.storage_policy === 'original'"
+                label="入库写 ComicInfo"
+                color="success"
+                density="compact"
+              />
             </VCol>
             <VCol cols="12" sm="6">
               <VTextField
@@ -552,6 +741,7 @@ onBeforeUnmount(() => {
             <VCol cols="12" sm="6">
               <VSelect
                 v-model="settingsForm.ingest_mode"
+                :disabled="settingsForm.storage_policy !== 'standard' || settingsForm.ingest_convert_cbz"
                 :items="[
                   { title: '硬链接（推荐，保种）', value: 'hardlink' },
                   { title: '复制', value: 'copy' },
@@ -566,7 +756,7 @@ onBeforeUnmount(() => {
               <VTextField
                 v-model="settingsForm.downloader_path_prefix"
                 label="下载器路径前缀（Docker 映射用）"
-                placeholder="/downloads"
+                placeholder="/data/downloads"
                 variant="outlined"
                 density="compact"
               />
@@ -575,7 +765,7 @@ onBeforeUnmount(() => {
               <VTextField
                 v-model="settingsForm.local_path_prefix"
                 label="本机/容器实际路径前缀"
-                placeholder="/downloads"
+                placeholder="/data/downloads"
                 variant="outlined"
                 density="compact"
               />
@@ -633,6 +823,12 @@ onBeforeUnmount(() => {
 <style scoped>
 .manga-cover-wrap {
   position: relative;
+}
+.pick-series {
+  position: absolute;
+  z-index: 1;
+  inset: auto 8px 8px auto;
+  width: fit-content;
 }
 .manga-badges {
   position: absolute;

@@ -94,7 +94,7 @@ def parse_comicinfo_xml(xml_bytes: bytes | str) -> dict[str, Any]:
     return data
 
 
-def build_comicinfo_xml(info: dict[str, Any]) -> bytes:
+def build_comicinfo_xml(info: dict[str, Any], *, original: bytes | None = None) -> bytes:
     """将字典序列化为 UTF-8 格式化 ComicInfo.xml 字节流。"""
     root = ET.Element(
         "ComicInfo",
@@ -123,6 +123,13 @@ def build_comicinfo_xml(info: dict[str, Any]) -> bytes:
         elem = ET.SubElement(root, field)
         elem.text = str(val)
 
+    if original:
+        # 保留 Pages、自定义扩展及未编辑的字段；不能解析的旧 XML 不允许静默丢弃。
+        old = ET.fromstring(original)
+        root.attrib.update(old.attrib)
+        for child in old:
+            if child.tag not in payload:
+                root.append(child)
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
@@ -227,32 +234,42 @@ def write_comicinfo_to_zip(zip_path: Path, info: dict[str, Any]) -> bool:
     原子化写入/替换 zip/cbz 内的 ComicInfo.xml。
     保留原有全部图片与条目顺序、压缩方式。
     """
-    xml_bytes = build_comicinfo_xml(info)
+    original = None
     fd, tmp_name = tempfile.mkstemp(prefix=".comicinfo_", suffix=zip_path.suffix, dir=str(zip_path.parent))
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
         with zipfile.ZipFile(zip_path, "r") as src, zipfile.ZipFile(tmp_path, "w") as dst:
+            dst.comment = src.comment
             for entry in src.infolist():
                 if Path(entry.filename).name.lower() == COMICINFO_FILENAME.lower():
+                    if original is not None:
+                        return False
+                    original = src.read(entry)
                     continue
-                data = src.read(entry.filename)
+                data = src.read(entry)
                 dst.writestr(entry, data)
             zi = zipfile.ZipInfo(COMICINFO_FILENAME)
             zi.compress_type = zipfile.ZIP_DEFLATED
-            dst.writestr(zi, xml_bytes)
+            dst.writestr(zi, build_comicinfo_xml(info, original=original))
+        with zipfile.ZipFile(tmp_path) as verified:
+            if verified.testzip():
+                return False
         os.replace(tmp_path, zip_path)
         return True
     except Exception:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
         return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def read_comicinfo(path: Path) -> Optional[dict[str, Any]]:
     """统一读取任意格式（cbz/zip/rar/pdf/folder）的 ComicInfo.xml。"""
     if not path.exists():
         return None
+    independent = path.with_name(f"{path.name}.{COMICINFO_FILENAME}")
+    if independent.is_file():
+        return parse_comicinfo_xml(independent.read_bytes())
     if path.is_file() and path.suffix.lower() in {".cbz", ".zip"}:
         inside = read_comicinfo_from_zip(path)
         if inside is not None:
@@ -267,27 +284,49 @@ def read_comicinfo(path: Path) -> Optional[dict[str, Any]]:
         dir_sidecar = path.parent / COMICINFO_FILENAME
         if dir_sidecar.is_file():
             try:
-                return parse_comicinfo_xml(dir_sidecar.read_bytes())
+                shared = parse_comicinfo_xml(dir_sidecar.read_bytes())
+                # 公用根目录中的 XML 不能替所有漫画指定同一个系列。
+                if str(shared.get("Series") or "").strip().casefold() == path.parent.name.casefold():
+                    return shared
             except Exception:
                 return None
     return None
 
 
-def write_comicinfo(path: Path, info: dict[str, Any]) -> tuple[bool, str]:
+def write_comicinfo(path: Path, info: dict[str, Any], *, policy: str = "standard") -> tuple[bool, str]:
     """
     统一写入 ComicInfo.xml：
     - cbz/zip：直接内嵌写入归档根部（Komga/Kavita 原生支持）
     - 图片文件夹：写入文件夹内 `ComicInfo.xml`
     - rar/cbr/pdf：写入同名 sidecar `{stem}.ComicInfo.xml`
     """
+    if policy == "original":
+        return False, "原始收藏模式仅维护索引，不写入磁盘"
     if not path.exists():
         return False, "目标文件不存在"
+    independent = path.with_name(f"{path.name}.{COMICINFO_FILENAME}")
+    if policy == "seed" or independent.is_file():
+        return _write_sidecar(independent, info)
     if path.is_file() and path.suffix.lower() in {".cbz", ".zip"}:
         ok = write_comicinfo_to_zip(path, info)
         return ok, "已写入归档内 ComicInfo.xml" if ok else "写入 ComicInfo.xml 失败"
-    target = sidecar_path_for(path)
+    return _write_sidecar(sidecar_path_for(path), info)
+
+
+def _write_sidecar(target: Path, info: dict[str, Any]) -> tuple[bool, str]:
+    """
+    先在目标目录完整落盘再替换独立元数据，避免中断留下半个 XML。
+    """
+    temp = None
     try:
-        target.write_bytes(build_comicinfo_xml(info))
+        original = target.read_bytes() if target.is_file() else None
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(build_comicinfo_xml(info, original=original))
+        os.replace(temp, target)
         return True, f"已写入 sidecar：{target.name}"
     except Exception as error:
         return False, f"写入 sidecar 失败：{error}"
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)

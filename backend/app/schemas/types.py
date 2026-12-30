@@ -353,6 +353,8 @@ class SystemConfigKey(Enum):
     系统配置持久化键。
     """
 
+    MangaSettings = "MangaSettings"
+    KzzExploreSettings = "KzzExploreSettings"
     # 下载器配置
     Downloaders = "Downloaders"
     # 媒体服务器配置

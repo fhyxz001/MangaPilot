@@ -1,0 +1,755 @@
+<script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
+import { readerApi, type ReaderBook, type ReaderPosition } from '@/api/mangaReader'
+
+const route = useRoute()
+const router = useRouter()
+const root = ref<HTMLElement>()
+const viewport = ref<HTMLElement>()
+const book = ref<ReaderBook>()
+const page = ref(1)
+const loading = ref(false)
+const error = ref('')
+const tip = ref('')
+const tools = ref(true)
+const settings = ref(false)
+const active = ref(false)
+const saving = ref(false)
+const dirty = ref(false)
+const conflict = ref<ReaderPosition>()
+const saveFailed = ref(false)
+const marking = ref(false)
+const failed = ref(new Set<number>())
+const attempts = ref<Record<number, number>>({})
+const landscape = ref(new Set<number>())
+const loaded = ref(new Set<number>())
+const mode = ref<'single' | 'double' | 'scroll'>('single')
+const fit = ref<'screen' | 'width' | 'original'>('screen')
+const rtl = ref(false)
+const zoom = ref(100)
+const tone = ref('night')
+const prefKey = 'mp-reader-settings-v1'
+try {
+  const pref = JSON.parse(localStorage.getItem(prefKey) || '{}')
+  if (['single', 'double', 'scroll'].includes(pref.mode)) mode.value = pref.mode
+  if (['screen', 'width', 'original'].includes(pref.fit)) fit.value = pref.fit
+  if (['night', 'paper', 'gray'].includes(pref.tone)) tone.value = pref.tone
+  rtl.value = pref.rtl === true
+} catch {
+  /* 浏览器隐私模式使用默认值 */
+}
+watch([mode, fit, rtl, tone], () => {
+  try {
+    localStorage.setItem(
+      prefKey,
+      JSON.stringify({ mode: mode.value, fit: fit.value, rtl: rtl.value, tone: tone.value }),
+    )
+  } catch {
+    /* 仅保存设备偏好 */
+  }
+})
+const itemId = computed(() => Number(route.query.id))
+const currentIndex = computed(() => book.value?.parts.findIndex(p => p.id === book.value?.id) ?? -1)
+const previous = computed(() => book.value?.parts[currentIndex.value - 1])
+const next = computed(() => book.value?.parts[currentIndex.value + 1])
+const total = computed(() => book.value?.total ?? 1)
+const marked = computed(() => book.value?.bookmarks.includes(page.value))
+const spread = computed(
+  () =>
+    mode.value === 'double' &&
+    page.value < total.value &&
+    !landscape.value.has(page.value) &&
+    !landscape.value.has(page.value + 1),
+)
+const pages = computed(() =>
+  mode.value === 'scroll'
+    ? Array.from({ length: total.value }, (_, i) => i + 1)
+    : spread.value
+      ? [page.value, page.value + 1]
+      : [page.value],
+)
+const atEnd = computed(() => page.value + Number(spread.value) >= total.value)
+let generation = 0
+let pending: Promise<void> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let frame = 0
+function notify(message: string) {
+  tip.value = message
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    tip.value = ''
+  }, 2800)
+}
+
+// 同卷写入串行化；快速翻页只保留最近位置，版本冲突由读者决定。
+function persist(): Promise<void> {
+  if (pending) return pending
+  const target = book.value
+  if (!target || !dirty.value || conflict.value) return Promise.resolve()
+  saving.value = true
+  saveFailed.value = false
+  pending = (async () => {
+    try {
+      while (dirty.value && target === book.value) {
+        dirty.value = false
+        const res = await readerApi.save(target.id, {
+          revision: target.revision,
+          page: page.value,
+          finished: target.finished,
+        })
+        if (target !== book.value) return
+        if (!res.saved) {
+          conflict.value = res
+          dirty.value = true
+          return
+        }
+        target.revision = res.revision
+      }
+    } catch {
+      dirty.value = saveFailed.value = true
+    } finally {
+      pending = undefined
+      saving.value = false
+    }
+  })()
+  return pending
+}
+function scheduleSave() {
+  dirty.value = true
+  clearTimeout(timer)
+  timer = setTimeout(() => void persist(), 150)
+}
+function resolveConflict(useRemote: boolean) {
+  const remote = conflict.value
+  if (!remote || !book.value) return
+  book.value.revision = remote.revision
+  conflict.value = undefined
+  if (useRemote) {
+    dirty.value = false
+    page.value = Math.min(remote.page, total.value)
+    book.value.finished = remote.finished
+    void align()
+  } else void persist()
+}
+async function open() {
+  const id = itemId.value
+  const seq = ++generation
+  loading.value = true
+  error.value = ''
+  settings.value = false
+  tools.value = true
+  clearTimeout(timer)
+  await persist()
+  if (seq !== generation) return
+  book.value = undefined
+  dirty.value = saveFailed.value = false
+  conflict.value = undefined
+  failed.value.clear()
+  landscape.value.clear()
+  loaded.value.clear()
+  attempts.value = {}
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请从漫画详情页选择有效的卷或话')
+    const data = await readerApi.book(id)
+    if (seq !== generation) return
+    book.value = data
+    page.value = data.page
+    zoom.value = 100
+    if (!data.revision) scheduleSave()
+  } catch (e) {
+    if (seq === generation) error.value = e instanceof Error ? e.message : '读取漫画失败'
+  } finally {
+    if (seq === generation) {
+      loading.value = false
+      await align()
+    }
+  }
+}
+async function sync() {
+  const target = book.value
+  if (!active.value || document.hidden || !target || saving.value || conflict.value) return
+  if (dirty.value) return persist()
+  try {
+    const remote = await readerApi.book(target.id)
+    if (target !== book.value || dirty.value || saving.value || remote.revision < target.revision) return
+    target.bookmarks = remote.bookmarks
+    if (remote.revision > target.revision) {
+      book.value = remote
+      page.value = remote.page
+      await align()
+      notify('已同步其他设备的进度')
+    }
+  } catch {
+    notify('同步失败，保留本机位置')
+  }
+}
+async function toggleMark() {
+  const target = book.value
+  if (!target || marking.value) return
+  marking.value = true
+  try {
+    const res = await readerApi.mark(target.id, page.value, !marked.value)
+    target.bookmarks = res.bookmarks
+  } catch {
+    notify('书签保存失败，请重试')
+  } finally {
+    marking.value = false
+  }
+}
+async function changePart(id?: number, finish = false) {
+  if (!book.value || loading.value) return
+  if (finish) {
+    book.value.finished = true
+    dirty.value = true
+  }
+  await persist()
+  if (dirty.value || conflict.value) return
+  if (id) await router.replace({ path: '/manga/reader', query: { id } })
+  else {
+    tools.value = true
+    notify('已读完本卷')
+  }
+}
+async function leave() {
+  await persist()
+  if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
+  if (router.options.history.state.back) router.back()
+  else if (book.value?.series_id) await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
+  else await router.replace('/manga')
+}
+function jump(n: number) {
+  if (!book.value || !Number.isFinite(n)) return
+  page.value = Math.max(1, Math.min(total.value, Math.round(n)))
+  book.value.finished = false
+  settings.value = false
+  scheduleSave()
+  void align()
+}
+function turn(direction: number) {
+  if (!book.value) return
+  if (direction > 0 && atEnd.value) {
+    void changePart(next.value?.id, true)
+    return
+  }
+  if (direction < 0 && page.value === 1) {
+    if (previous.value) void changePart(previous.value.id)
+    return
+  }
+  const backPair =
+    mode.value === 'double' && !landscape.value.has(page.value - 1) && !landscape.value.has(page.value - 2)
+  jump(page.value + (direction > 0 ? (spread.value ? 2 : 1) : backPair ? -2 : -1))
+}
+async function align() {
+  await nextTick()
+  const view = viewport.value
+  if (!view) return
+  const node = view.querySelector<HTMLElement>(`[data-page="${page.value}"]`)
+  view.scrollTop = mode.value === 'scroll' && node ? node.offsetTop : 0
+  view.scrollLeft = Math.max(0, (view.scrollWidth - view.clientWidth) / 2)
+  preload()
+}
+watch([mode, fit, zoom], align)
+function preload() {
+  const target = book.value
+  if (!target || mode.value === 'scroll') return
+  for (const n of [page.value - 1, page.value + 1, page.value + 2]) {
+    if (n < 1 || n > target.total || loaded.value.has(n)) continue
+    const img = new Image()
+    img.onload = () => {
+      if (target === book.value && img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+    }
+    img.src = readerApi.page(target, n) + '&r=' + (attempts.value[n] || 0)
+  }
+}
+function retryPage(n: number) {
+  failed.value.delete(n)
+  attempts.value[n] = (attempts.value[n] || 0) + 1
+}
+function onImage(event: Event, n: number) {
+  const img = event.target as HTMLImageElement
+  if (img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+  if (mode.value === 'scroll' && n < page.value && viewport.value) {
+    const before = img.offsetHeight
+    img.classList.remove('pending')
+    viewport.value.scrollTop += img.offsetHeight - before
+  }
+  loaded.value.add(n)
+}
+function onScroll() {
+  if (mode.value !== 'scroll' || frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    const view = viewport.value
+    if (!view || !book.value || mode.value !== 'scroll') return
+    const rect = view.getBoundingClientRect()
+    const element = document
+      .elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height * 0.42)
+      .find(el => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined
+    const n = view.scrollTop + view.clientHeight >= view.scrollHeight - 2 ? total.value : Number(element?.dataset.page)
+    if (n && page.value !== n) {
+      page.value = n
+      book.value.finished = false
+      scheduleSave()
+    }
+  })
+}
+let startX = 0
+let startY = 0
+let ignoreClick = false
+function touchStart(e: TouchEvent) {
+  startX = e.touches[0].clientX
+  startY = e.touches[0].clientY
+  ignoreClick = e.touches.length !== 1
+}
+function touchEnd(e: TouchEvent) {
+  if (
+    mode.value === 'scroll' ||
+    ignoreClick ||
+    zoom.value > 100 ||
+    fit.value === 'original' ||
+    window.visualViewport?.scale !== 1
+  )
+    return
+  const dx = e.changedTouches[0].clientX - startX
+  const dy = e.changedTouches[0].clientY - startY
+  if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.4)) {
+    ignoreClick = true
+    turn((dx < 0 ? 1 : -1) * (rtl.value ? -1 : 1))
+  }
+}
+function clickPage(e: MouseEvent) {
+  if (ignoreClick) {
+    ignoreClick = false
+    return
+  }
+  const ratio = e.clientX / window.innerWidth
+  if (mode.value === 'scroll' || (ratio > 0.3 && ratio < 0.7)) tools.value = !tools.value
+  else turn((ratio < 0.3 ? -1 : 1) * (rtl.value ? -1 : 1))
+}
+let lastWheel = 0
+function wheel(e: WheelEvent) {
+  if (
+    e.ctrlKey ||
+    mode.value === 'scroll' ||
+    !viewport.value ||
+    viewport.value.scrollHeight > viewport.value.clientHeight + 2
+  )
+    return
+  if (Math.abs(e.deltaY) < 15 || performance.now() - lastWheel < 360) return
+  lastWheel = performance.now()
+  turn(Math.sign(e.deltaY))
+}
+async function fullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await root.value?.requestFullscreen()
+  } catch {
+    notify('当前浏览器暂不支持全屏')
+  }
+}
+function keydown(e: KeyboardEvent) {
+  if (
+    !active.value ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLSelectElement
+  )
+    return
+  if (e.key === 'Escape') {
+    settings.value = false
+    tools.value = true
+    return
+  }
+  if (settings.value || !book.value || (e.target instanceof HTMLButtonElement && e.key === ' ')) return
+  switch (e.key) {
+    case 'ArrowLeft':
+      turn(rtl.value ? 1 : -1)
+      break
+    case 'ArrowRight':
+      turn(rtl.value ? -1 : 1)
+      break
+    case 'PageUp':
+      turn(-1)
+      break
+    case 'PageDown':
+    case ' ':
+      turn(1)
+      break
+    case 'Home':
+      jump(1)
+      break
+    case 'End':
+      jump(total.value)
+      break
+    case 'f':
+      void fullscreen()
+      break
+    case 'b':
+      void toggleMark()
+      break
+    default:
+      return
+  }
+  e.preventDefault()
+}
+function visibility() {
+  if (document.hidden) void persist()
+  else void sync()
+}
+function start() {
+  if (active.value) return
+  active.value = true
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('keydown', keydown)
+  window.addEventListener('online', sync)
+  void open()
+}
+function stop() {
+  active.value = false
+  generation++
+  clearTimeout(timer)
+  clearTimeout(noticeTimer)
+  cancelAnimationFrame(frame)
+  frame = 0
+  document.removeEventListener('visibilitychange', visibility)
+  window.removeEventListener('keydown', keydown)
+  window.removeEventListener('online', sync)
+  void persist()
+}
+watch(itemId, () => {
+  if (active.value && route.path === '/manga/reader') void open()
+})
+onMounted(start)
+onActivated(start)
+onDeactivated(stop)
+onBeforeUnmount(stop)
+</script>
+
+<template>
+  <Teleport to="body">
+    <section v-if="active" ref="root" class="mp-reader" :class="tone" aria-label="漫画阅读器">
+      <header v-show="tools || settings || !book" class="chrome top">
+        <button title="返回" @click="leave"><VIcon icon="mdi-arrow-left" /></button>
+        <div class="heading">
+          <strong>{{ book?.series || '漫画阅读' }}</strong
+          ><small>{{ book?.title }}</small>
+        </div>
+        <button v-if="book" :disabled="marking" :title="marked ? '移除书签' : '添加书签'" @click="toggleMark">
+          <VIcon :icon="marked ? 'mdi-bookmark' : 'mdi-bookmark-outline'" />
+        </button>
+        <button title="全屏 (F)" @click="fullscreen"><VIcon icon="mdi-fullscreen" /></button>
+        <button v-if="book" title="目录与设置" @click="settings = !settings"><VIcon icon="mdi-tune-variant" /></button>
+      </header>
+      <div v-if="loading" class="center" role="status">正在读取漫画…</div>
+      <div v-else-if="error" class="center" role="alert">{{ error }}<button @click="open">重新读取</button></div>
+      <template v-else-if="book">
+        <div
+          ref="viewport"
+          class="viewport"
+          :class="[mode, fit, { rtl }]"
+          :style="{ '--scale': zoom / 100 }"
+          @touchstart.passive="touchStart"
+          @touchend.passive="touchEnd"
+          @wheel.passive="wheel"
+          @click="clickPage"
+          @scroll.passive="onScroll"
+        >
+          <div class="sheets" :class="{ spread }">
+            <div v-for="n in pages" :key="`${book.id}:${n}`" class="sheet" :data-page="n">
+              <div v-if="failed.has(n)" class="bad">
+                第 {{ n }} 页加载失败<button
+                  @click.stop="retryPage(n)"
+                >
+                  重试
+                </button>
+              </div>
+              <img
+                v-else
+                :key="attempts[n]"
+                :src="readerApi.page(book, n) + '&r=' + (attempts[n] || 0)"
+                :loading="mode === 'scroll' && Math.abs(n - page) > 2 ? 'lazy' : 'eager'"
+                :alt="`第 ${n} 页`"
+                :class="{ pending: !loaded.has(n) }"
+                draggable="false"
+                @load="onImage($event, n)"
+                @error="failed.add(n)"
+              />
+            </div>
+          </div>
+        </div>
+        <footer v-show="tools" class="chrome bottom">
+          <button title="上一页" @click="turn(-1)"><VIcon icon="mdi-chevron-left" /></button>
+          <input
+            type="range"
+            min="1"
+            :max="total"
+            :value="page"
+            aria-label="阅读进度"
+            @input="jump(Number(($event.target as HTMLInputElement).value))"
+          />
+          <span>{{ page }}{{ spread ? `–${page + 1}` : '' }} / {{ total }}</span>
+          <button :title="atEnd ? '读完本卷' : '下一页'" @click="turn(1)">
+            {{ atEnd ? (next ? '下一卷' : '读完') : '' }}<VIcon icon="mdi-chevron-right" />
+          </button>
+        </footer>
+        <aside v-if="settings">
+          <div class="line">
+            <strong>阅读设置</strong
+            ><button title="关闭设置" @click="settings = false"><VIcon icon="mdi-close" /></button>
+          </div>
+          <label
+            >卷 / 话<select :value="book.id" @change="changePart(Number(($event.target as HTMLSelectElement).value))">
+              <option v-for="part in book.parts" :key="part.id" :value="part.id">{{ part.title }}</option>
+            </select></label
+          >
+          <div class="line">
+            <button :disabled="!previous" @click="changePart(previous?.id)">上一卷</button
+            ><button :disabled="!next" @click="changePart(next?.id)">下一卷</button>
+          </div>
+          <label
+            >布局<select v-model="mode">
+              <option value="single">单页</option>
+              <option value="double">双页 · 横图独显</option>
+              <option value="scroll">连续滚动 / 条漫</option>
+            </select></label
+          >
+          <label v-if="mode !== 'scroll'"
+            >图片<select v-model="fit">
+              <option value="screen">适应屏幕</option>
+              <option value="width">适应宽度</option>
+              <option value="original">原始尺寸</option>
+            </select></label
+          >
+          <label
+            >背景<select v-model="tone">
+              <option value="night">墨黑</option>
+              <option value="gray">灰色</option>
+              <option value="paper">纸白</option>
+            </select></label
+          >
+          <label>缩放 {{ zoom }}%<input v-model.number="zoom" type="range" min="50" max="250" step="10" /></label>
+          <label v-if="mode !== 'scroll'">从右向左阅读<input v-model="rtl" type="checkbox" /></label>
+          <label
+            >跳至页码<input
+              type="number"
+              :value="page"
+              min="1"
+              :max="total"
+              @change="jump(Number(($event.target as HTMLInputElement).value))"
+          /></label>
+          <strong>本卷书签 · {{ book.bookmarks.length }}</strong>
+          <div>
+            <button v-for="n in book.bookmarks" :key="n" @click="jump(n)">第 {{ n }} 页</button>
+          </div>
+          <small>点击中央隐藏工具栏 · 左右滑动翻页 · B 书签 · F 全屏</small>
+          <small>{{ saving || dirty ? '正在同步进度…' : book.finished ? '已读完' : '阅读进度已同步' }}</small>
+        </aside>
+      </template>
+      <div v-if="conflict" class="notice" role="alert">
+        另一设备已读至第 {{ conflict.page }} 页<button @click="resolveConflict(true)">使用该进度</button
+        ><button @click="resolveConflict(false)">保留本页</button>
+      </div>
+      <div v-else-if="saveFailed" class="notice" role="alert">进度尚未同步<button @click="persist">重试</button></div>
+      <div v-else-if="tip" class="notice" role="status">{{ tip }}</div>
+    </section>
+  </Teleport>
+</template>
+
+<style scoped>
+.mp-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: #0b0c0f;
+  color: #f7f7fa;
+  font-size: 14px;
+  --accent: #65dfc4;
+  font-variant-numeric: tabular-nums;
+}
+.gray {
+  background: #48494c;
+}
+.paper {
+  background: #f3eddc;
+}
+.viewport {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.sheets {
+  display: flex;
+  margin: auto;
+  width: calc(100% * var(--scale));
+  min-height: 100%;
+  align-items: center;
+}
+.rtl .sheets {
+  flex-direction: row-reverse;
+}
+.sheet {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+.sheet img {
+  display: block;
+  width: 100%;
+  user-select: none;
+}
+.screen:not(.scroll) img {
+  height: calc(100dvh * var(--scale));
+  object-fit: contain;
+}
+.screen .spread .sheet:first-child img,
+.rtl.screen .spread .sheet:last-child img {
+  object-position: right;
+}
+.screen .spread .sheet:last-child img,
+.rtl.screen .spread .sheet:first-child img {
+  object-position: left;
+}
+.original:not(.scroll) .sheets {
+  width: max-content;
+}
+.original:not(.scroll) img {
+  width: auto;
+  max-width: none;
+  zoom: var(--scale);
+}
+.scroll {
+  overflow-anchor: none;
+}
+.scroll .sheets {
+  display: block;
+  width: calc(min(100%, 1000px) * var(--scale));
+}
+.scroll .pending {
+  aspect-ratio: 2/3;
+}
+.chrome,
+aside,
+.notice,
+.bad,
+.center {
+  background: rgba(17, 20, 26, 0.95);
+  color: white;
+}
+.chrome {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  padding: 6px max(12px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.top {
+  top: 0;
+  padding-top: calc(6px + env(safe-area-inset-top));
+}
+.bottom {
+  bottom: 0;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+.bottom input,
+.heading {
+  flex: 1;
+  min-width: 0;
+}
+.heading > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+small {
+  color: #c4c9d2;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: inherit;
+  border-radius: 10px;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 6px;
+}
+button:hover,
+button:focus-visible {
+  background: #ffffff1c;
+  color: var(--accent);
+}
+button:disabled {
+  opacity: 0.4;
+}
+input {
+  accent-color: var(--accent);
+}
+aside {
+  display: grid;
+  gap: 16px;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(360px, 100%);
+  z-index: 3;
+  align-content: start;
+  overflow: auto;
+  padding: calc(20px + env(safe-area-inset-top)) 20px 32px;
+  box-shadow: 0 0 36px #0006;
+}
+.line,
+label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+select,
+input[type='number'] {
+  max-width: 70%;
+  color: white;
+  background: #30363e;
+  padding: 9px;
+  border-radius: 8px;
+}
+.notice,
+.center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 15%;
+  z-index: 5;
+  padding: 10px 16px;
+  border-radius: 14px;
+  text-align: center;
+  width: max-content;
+  max-width: 94%;
+}
+.center {
+  bottom: 48%;
+}
+.bad {
+  padding: 24px;
+  margin: 40px auto;
+}
+.notice button,
+.bad button,
+.center button {
+  color: var(--accent);
+}
+@media (max-width: 480px) {
+  .chrome {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+}
+</style>

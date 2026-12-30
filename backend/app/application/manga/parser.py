@@ -78,17 +78,17 @@ class ParsedMangaInfo:
     tags_hint: list[str] = field(default_factory=list)
 
 
-def natural_sort_key(value: str | Path) -> list[int | str]:
+def natural_sort_key(value: str | Path) -> list[tuple[int, int | str]]:
     """自然排序键，确保 page_2.jpg 排在 page_10.jpg 前面。"""
     text = str(value).lower()
-    parts: list[int | str] = []
+    parts: list[tuple[int, int | str]] = []
     for chunk in _NATURAL_SPLIT_RE.split(text):
         if not chunk:
             continue
         if chunk.isdigit():
-            parts.append(int(chunk))
+            parts.append((0, int(chunk)))
         else:
-            parts.append(chunk)
+            parts.append((1, chunk))
     return parts
 
 
@@ -295,14 +295,10 @@ def parse_manga_path(path: Path, root: Optional[Path] = None) -> ParsedMangaInfo
         parent_series = _clean_series_name(path.parent.name)
 
     # 决策系列名：父目录存在且文件名只是编号/副标题/纯年份时，优先用父目录
-    if parent_series and (not title_after_num or len(title_after_num) <= 2 or _YEAR_RE.fullmatch(title_after_num)):
-        series_title = parent_series
-    elif parent_series and parent_series.lower() in (title_after_num or "").lower():
-        series_title = parent_series
-    elif parent_series and (volume_no is not None or chapter_no is not None) and parent_series.lower() != (title_after_num or "").lower():
-        # 如果文件在系列子目录下且自身名称很短或带编号，仍归入父目录系列
+    if parent_series and (not title_after_num or _YEAR_RE.fullmatch(title_after_num)):
         series_title = parent_series
     else:
+        # 明确的短标题或带卷号的不同作品不能被同一合集目录吞并。
         series_title = title_after_num or parent_series or _clean_series_name(raw_name)
 
     series_title = sanitize_filename(series_title, fallback=raw_name or "Unknown Series")

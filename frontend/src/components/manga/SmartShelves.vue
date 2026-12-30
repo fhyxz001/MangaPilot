@@ -1,0 +1,236 @@
+<script setup lang="ts">
+/** 仅持久化筛选条件，不缓存系列 ID；每次打开书架都按全库当前状态重新查询。 */
+type Filters = Record<string, string | number | boolean>
+type Shelf = { name: string; filters: Filters }
+const props = defineProps<{ filters: Filters }>()
+const emit = defineEmits<{ apply: [filters: Filters] }>()
+const storageKey = 'mangapilot.smart-shelves.v1'
+const presets: Shelf[] = [
+  { name: '近 7 天入库', filters: { added_days: 7 } },
+  { name: '高分完结', filters: { status: 'completed', min_rating: 8, sort: 'rating' } },
+  { name: '未匹配', filters: { metadata: 'unmatched' } },
+  { name: '缺封面', filters: { no_cover: true } },
+  { name: '重复或坏包', filters: { only_issues: true } },
+  { name: '超过 1 GB', filters: { min_mb: 1024, sort: 'size' } },
+]
+const textFields = [
+  ['author', '作者或社团'],
+  ['tag', '标签'],
+  ['publisher', '出版社'],
+  ['translator', '汉化组'],
+  ['language', '语言代码，如 ja、zh'],
+]
+const numberFields = [
+  ['year_from', '出版年份从'],
+  ['year_to', '出版年份至'],
+  ['min_rating', '最低评分'],
+  ['min_mb', '最小容量 (MB)'],
+  ['max_mb', '最大容量 (MB)'],
+  ['added_days', '最近入库天数'],
+]
+const metadata = [
+  ['matched', '已匹配'],
+  ['unmatched', '未匹配'],
+  ['locked', '已锁定'],
+  ['error', '刮削失败'],
+  ['bangumi', 'Bangumi'],
+  ['anilist', 'AniList'],
+  ['mangadex', 'MangaDex'],
+  ['comicinfo', 'ComicInfo'],
+  ['manual', '人工编辑'],
+].map(([value, title]) => ({ title, value }))
+const saved = ref<Shelf[]>([])
+const warning = ref('')
+const expanded = ref(false)
+const name = ref('')
+const draft = ref<Filters>({})
+const allowed = new Set([
+  'q',
+  'status',
+  'sort',
+  'no_cover',
+  'collapse_versions',
+  'only_issues',
+  'metadata',
+  'file_format',
+  ...[...textFields, ...numberFields].map(([key]) => key),
+])
+function normalize(filters: Filters): Filters {
+  return Object.fromEntries(
+    Object.entries(filters)
+      .filter(
+        ([key, value]) =>
+          allowed.has(key) &&
+          ((typeof value === 'string' &&
+            value.trim() &&
+            !(key === 'status' && value === 'all') &&
+            !(key === 'sort' && value === 'updated_at')) ||
+            (typeof value === 'number' && Number.isFinite(value)) ||
+            value === true),
+      )
+      .sort(([a], [b]) => a.localeCompare(b)),
+  )
+}
+try {
+  const data = JSON.parse(localStorage.getItem(storageKey) || '[]')
+  if (Array.isArray(data))
+    saved.value = data
+      .filter(s => typeof s?.name === 'string' && s.filters)
+      .map(s => ({ name: s.name, filters: normalize(s.filters) }))
+} catch {
+  warning.value = '无法读取此浏览器的智能书架，仍可使用筛选。'
+}
+function persist(next: Shelf[]) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(next))
+    saved.value = next
+    warning.value = ''
+    return true
+  } catch {
+    warning.value = '浏览器存储不可用，未保存变更。'
+    return false
+  }
+}
+const current = computed(() => normalize(props.filters))
+const match = computed(() =>
+  [...saved.value, ...presets].find(s => JSON.stringify(normalize(s.filters)) === JSON.stringify(current.value)),
+)
+const count = computed(() => Object.keys(current.value).filter(key => !['q', 'status', 'sort'].includes(key)).length)
+function toggle() {
+  draft.value = { ...current.value }
+  name.value = ''
+  expanded.value = !expanded.value
+}
+function apply(filters: Filters) {
+  emit('apply', normalize(filters))
+  expanded.value = false
+}
+const error = computed(() => {
+  const f = normalize(draft.value)
+  for (const [key, label] of numberFields) {
+    if (f[key] == null) continue
+    const n = Number(f[key])
+    if (
+      !Number.isFinite(n) ||
+      n < 0 ||
+      (key === 'min_rating' && n > 10) ||
+      ((key.startsWith('year') || key === 'added_days') && (!Number.isInteger(n) || n < 1))
+    )
+      return `请检查${label}`
+  }
+  if (Number(f.year_from) > Number(f.year_to)) return '起始年份大于截止年份'
+  if (Number(f.min_mb) > Number(f.max_mb)) return '最小容量大于最大容量'
+  return ''
+})
+function submit(save: boolean) {
+  if (error.value) return
+  const filters = normalize({
+    ...draft.value,
+    q: props.filters.q,
+    status: props.filters.status,
+    sort: props.filters.sort,
+  })
+  if (save) {
+    const label = name.value.trim()
+    if (!label || !persist([...saved.value.filter(s => s.name !== label), { name: label, filters }])) return
+  }
+  apply(filters)
+}
+</script>
+
+<template>
+  <div class="mb-4">
+    <div class="d-flex flex-wrap align-center gap-2">
+      <VBtn
+        color="primary"
+        :variant="expanded || count ? 'flat' : 'tonal'"
+        prepend-icon="mdi-tune-variant"
+        :aria-expanded="expanded"
+        @click="toggle"
+        >高级筛选{{ count ? ` · ${count}` : '' }}</VBtn
+      >
+      <VChip :color="!Object.keys(current).length ? 'primary' : undefined" @click="apply({})">全部漫画</VChip>
+      <VChip
+        v-for="s in saved"
+        :key="`custom-${s.name}`"
+        prepend-icon="mdi-bookshelf"
+        :color="match?.name === s.name ? 'primary' : undefined"
+        closable
+        @click="apply(s.filters)"
+        @click:close.stop="persist(saved.filter(item => item !== s))"
+        >{{ s.name }}</VChip
+      >
+      <VChip
+        v-for="s in presets"
+        :key="s.name"
+        :color="match?.name === s.name ? 'primary' : undefined"
+        @click="apply(s.filters)"
+        >{{ s.name }}</VChip
+      >
+    </div>
+    <VAlert v-if="warning" class="mt-2" type="warning" variant="tonal">{{ warning }}</VAlert>
+    <VCard v-if="expanded" class="pa-4 mt-3" variant="outlined">
+      <div class="fields">
+        <VTextField
+          v-for="[key, label] in textFields"
+          :key="key"
+          v-model="draft[key]"
+          :label="label"
+          clearable
+          density="compact"
+          hide-details
+        />
+        <VSelect v-model="draft.metadata" label="元数据" :items="metadata" density="compact" clearable hide-details />
+        <VSelect
+          v-model="draft.file_format"
+          label="文件格式"
+          :items="['cbz', 'zip', 'cbr', 'rar', 'pdf', 'folder', '7z']"
+          density="compact"
+          clearable
+          hide-details
+        />
+        <VTextField
+          v-for="[key, label] in numberFields"
+          :key="key"
+          v-model="draft[key]"
+          type="number"
+          min="0"
+          :step="key === 'min_rating' ? 0.1 : 1"
+          :label="label"
+          density="compact"
+          hide-details
+          clearable
+        />
+        <VCheckbox v-model="draft.only_issues" label="有重复或坏包" density="compact" hide-details />
+        <VCheckbox v-model="draft.no_cover" label="没有封面" density="compact" hide-details />
+        <VCheckbox v-model="draft.collapse_versions" label="只显示默认版本" density="compact" hide-details />
+      </div>
+      <VDivider class="my-4" />
+      <div class="d-flex flex-wrap align-center gap-2">
+        <VTextField
+          v-model="name"
+          maxlength="30"
+          density="compact"
+          style="min-width: 170px"
+          label="智能书架名称（保存在本浏览器）"
+          hide-details
+        />
+        <VBtn variant="tonal" :disabled="!name.trim() || !!error" @click="submit(true)">{{
+          saved.some(s => s.name === name.trim()) ? '更新同名书架' : '保存为书架'
+        }}</VBtn>
+        <VSpacer />
+        <VBtn variant="text" @click="apply({})">重置全部</VBtn>
+        <VBtn color="primary" :disabled="!!error" @click="submit(false)">应用筛选</VBtn>
+      </div>
+      <div v-if="error" role="alert" class="text-error mt-2">{{ error }}</div>
+    </VCard>
+  </div>
+</template>
+
+<style scoped>
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr));
+  gap: 14px;
+}
+</style>

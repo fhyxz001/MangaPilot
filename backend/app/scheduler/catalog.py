@@ -279,22 +279,29 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
         # 漫画定时增量扫描与下载自动入库
         def _manga_maintenance() -> None:
             import time as _time
-            from app.application.manga.ingest import run_qbittorrent_ingest
-            from app.application.manga.scanner import get_scan_status, run_shelf_scan
+            from app.startup.composition.manga import submit
+            from app.application.manga.metadata import has_due_retries
+            from app.application.manga.scanner import get_scan_status
             from app.application.manga.settings import load_manga_settings
 
             cfg = load_manga_settings()
-            if cfg.auto_ingest_enabled:
-                run_qbittorrent_ingest()
+            if cfg.auto_ingest_enabled and any(tag.strip() for tag in cfg.ingest_target_tags):
+                submit("ingest", {"download_hash": None, "force": False})
+            if has_due_retries():
+                submit("scrape", {"retry_only": True})
             if cfg.auto_scan_interval_minutes > 0 and cfg.library_dirs:
                 st = get_scan_status()
                 last_done = float(st.get("finished_at") or 0.0)
                 if not st.get("running") and (_time.time() - last_done) >= cfg.auto_scan_interval_minutes * 60:
-                    run_shelf_scan(force=False)
+                    submit("scan", {"roots": None, "force": False})
+
+            from app.startup.composition.manga_follow import enqueue
+
+            enqueue()
 
         manga_job = JobSpec(
             "manga_maintenance",
-            "漫画书架扫描与下载入库",
+            "漫画扫描、追更与下载入库",
             _manga_maintenance,
             "manga",
         ).to_runtime_state()
@@ -304,7 +311,7 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
             self.start,
             "interval",
             id="manga_maintenance",
-            name="漫画书架扫描与下载入库",
+            name="漫画扫描、追更与下载入库",
             minutes=5,
             kwargs={"job_id": "manga_maintenance"},
         )

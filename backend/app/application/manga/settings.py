@@ -6,14 +6,15 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from app.db.oper.systemconfig import SystemConfigOper
 from app.runtime.settings import get_runtime_setting
+from app.schemas.types import SystemConfigKey
 
-MANGA_SETTINGS_KEY = "MangaSettings"
+MANGA_SETTINGS_KEY = SystemConfigKey.MangaSettings
 
 
 class MangaSettings(BaseModel):
@@ -39,7 +40,7 @@ class MangaSettings(BaseModel):
     )
     preferred_sources: list[str] = Field(
         default_factory=lambda: ["bangumi"],
-        description="元数据刮削数据源（当前仅支持 Bangumi）",
+        description="优先刮削来源，其余来源作为备选（bangumi、anilist、mangadex）",
     )
     bangumi_token: str = Field(
         default="",
@@ -60,7 +61,7 @@ class MangaSettings(BaseModel):
     )
     ingest_target_tags: list[str] = Field(
         default_factory=list,
-        description="仅入库包含这些标签的种子（留空表示自动检测漫画文件）",
+        description="定时入库必须匹配至少一个漫画标签；留空仅允许手动执行",
     )
     ingest_done_tag: str = Field(
         default="已入库",
@@ -77,6 +78,9 @@ class MangaSettings(BaseModel):
     ingest_library_dir: str = Field(
         default="",
         description="下载整理入库的目标书架目录（留空取 library_dirs[0]）",
+    )
+    storage_policy: Literal["standard", "seed", "original"] = Field(
+        default="standard", description="标准化、保种优先（硬链接和独立元数据）或原始收藏（仅索引）",
     )
     ingest_mode: str = Field(
         default="hardlink",
@@ -143,7 +147,9 @@ def load_manga_settings() -> MangaSettings:
         pass
     # Docker 场景常见挂载点自动兜底（不落库，仅作为展示建议）
     default_dirs = []
-    if Path("/manga").is_dir():
+    if Path("/data/library").is_dir():
+        default_dirs.append("/data/library")
+    elif Path("/manga").is_dir():
         default_dirs.append("/manga")
     return MangaSettings(library_dirs=default_dirs, ingest_library_dir=default_dirs[0] if default_dirs else "")
 

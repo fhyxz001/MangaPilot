@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Float,
     ForeignKey,
@@ -47,11 +48,17 @@ class MangaSeries(Base):
     metadata_source: Mapped[Optional[str]] = mapped_column(String(64))
     metadata_id: Mapped[Optional[str]] = mapped_column(String(128))
     metadata_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_scrape_at: Mapped[Optional[float]] = mapped_column(Float)
+    scrape_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    scrape_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    next_retry_at: Mapped[Optional[float]] = mapped_column(Float)
+    scrape_error: Mapped[Optional[str]] = mapped_column(Text)
     metadata_updated_at: Mapped[Optional[float]] = mapped_column(Float)
     created_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
     updated_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
 
     __table_args__ = (
+        Index("ix_mangaseries_updated", "updated_at", "id"),
         Index("ix_mangaseries_metadata", "metadata_source", "metadata_id"),
     )
 
@@ -75,8 +82,8 @@ class MangaItem(Base):
     file_name: Mapped[str] = mapped_column(String(512), nullable=False)
     # cbz / zip / rar / cbr / pdf / folder
     file_format: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    mtime_ns: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    file_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    mtime_ns: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     content_hash: Mapped[Optional[str]] = mapped_column(String(128), index=True)
     page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cover_path: Mapped[Optional[str]] = mapped_column(String(512))
@@ -87,11 +94,20 @@ class MangaItem(Base):
     has_comicinfo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     comicinfo_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
     missing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    availability: Mapped[str] = mapped_column(String(24), nullable=False, default="available")
+    missing_scans: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    removed_at: Mapped[Optional[float]] = mapped_column(Float)
+    manual_binding: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(512))
+    full_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    resolution: Mapped[Optional[str]] = mapped_column(String(32))
+    translator: Mapped[Optional[str]] = mapped_column(String(256))
     last_scanned_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
     created_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
     updated_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
 
     __table_args__ = (
+        Index("ix_mangaitem_updated", "missing", "updated_at", "id"),
         Index("ix_mangaitem_series_slot", "series_id", "kind", "volume_no", "chapter_no"),
     )
 
@@ -106,8 +122,37 @@ class MangaIngestRecord(Base):
     source_path: Mapped[str] = mapped_column(String(2048), nullable=False)
     series_id: Mapped[Optional[int]] = mapped_column(Integer, index=True)
     target_paths: Mapped[Optional[list[str]]] = mapped_column(JSON, default=list)
-    # pending / processing / completed / skipped / failed
+    # 每个源单元分别保存整理前后的完整指纹与最终路径，部分失败也可复用已发布目标。
+    fingerprints: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, default=dict)
+    stage: Mapped[Optional[str]] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
     message: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
     updated_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time)
+
+
+class MangaHistory(Base):
+    """
+    系列操作历史。保留修改前快照，即使系列后来被合并也不级联删除。
+    """
+
+    id = get_id_column()
+    series_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+
+class MangaTask(Base):
+    """
+    本地持久化任务队列；仅保存可重放的业务参数，不保存认证信息。
+    """
+
+    id = get_id_column()
+    kind: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32), index=True, default="queued")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    progress: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON)
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time, onupdate=time.time)

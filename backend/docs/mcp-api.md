@@ -1391,3 +1391,13 @@ REST 调用示例：
 可选的 [本地媒体库](local-media-library.md) 复用现有 REST 媒体库浏览、详情、选版、播放、字幕、预览及进度接口。仅在当前账号获授权时，`/api/v1/mediaserver/clients` 列出 `type=local`、`name=MangaPilot Local`。沿用返回的条目和版本标识，清单内所有资源和分片均须独立携带同源授权。媒体源标识对客户端不透明，不从文件名拼接。SMB 分库可通过 `convert` 启用按需转换。可用时原画的 `compatible_source_id` 指向同一文件在 `media_sources` 中的自适应版本。无需第三方服务器账号。此入口不提供媒体文件写入或删除，也不增加 MCP 工具。
 
 发现页可使用 `POST /api/v1/media/status` 返回的 `server` 和 `item_id` 打开已授权条目。查询季集或播放地址时一并传递服务器名称。播放响应保留 `server_type`，本地库为 `local`。已登录用户通过 `GET /api/v1/mediaserver/wallpapers` 读取可见壁纸，匿名壁纸接口不返回本地库资源。
+
+## 漫画书架 REST 管理接口
+
+以下均以 `/api/v1/manga` 为前缀，沿用管理员依赖和标准响应外壳，不自动暴露为 MCP 工具。存储策略与升级步骤见仓库根目录 `MANGA_UPGRADE.md`。
+
+- `POST /scan`：可提交 `roots` 进行局部目录扫描，`force` 只强制检查，不允许覆盖。进度用 `GET /scan/status`、`GET /ingest/status`、`GET /metadata/scrape/status` 分别获取。异常路径在 `failures` 中。
+- `POST /ingest/run`：手动 `source_path` 默认去重，`force` 重新检查，`create_copy` 明确要求新副本。非漫画返回 `skipped_unsupported`。`GET /ingest/records` 含阶段与结果。`POST /items/{id}/convert-cbz` 返回实际发布的 `dest`、`page_count`。
+- `GET /review?view=review|recycle&page=1&count=30` 查看问题与索引回收站。`DELETE /missing` 重新核实后只软删除；`POST /items/{id}/restore` 恢复为待核验。`GET /series/{id}` 返回 `gaps.volumes` 和 `gaps.chapters` 区间。`GET /duplicates` 的 `hash`、`slot`、`mixed` 前缀分别表示完全重复、同卷版本、混合分组。
+- `POST /organize`：来源二选一 `item_ids`（最多 500 项）、`source_id`（整体合并）；目标二选一 `target_id`、`title`（新建系列）。`GET /series/{id}/history` 返回最近 100 次操作；`POST /series/{id}/history/{history_id}/restore` 只还原元数据并锁定，不触碰磁盘。
+- `GET /tasks?page=1&count=20` 查询任务与执行结果；`POST /tasks/duplicate` 或 `/tasks/cover` 启动维护；`POST /tasks/{id}/{pause|resume|cancel|retry}` 执行控制。无效状态转换返回 409。重试保留原记录，不重复强制创建副本。

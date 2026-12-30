@@ -727,3 +727,7 @@ with `server`, `item_id`, and boolean `played`. This requires the current user's
 Emby/Jellyfin/Plex binding and never falls back to an administrator. A successful
 unmark returns `success=true,data=false`; refresh authoritative item and parent
 counts afterward. This REST route does not add a gateway or provider action.
+
+## 漫画书库管理
+
+参阅 `docs/mcp-api.md` 的「漫画书架 REST 管理接口」。查询使用各任务的独立状态接口，不能把任务入队当作处理完成。默认入库去重，`force` 仅复核。不得擅自请求 `create_copy`、合并系列、回写文件、清理索引或还原历史。需要执行时先核对系列和条目编号以及实际挂载路径。

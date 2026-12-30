@@ -32,6 +32,9 @@ _SUBJECT_TYPE_BOOK = 1
 _DEFAULT_MIN_INTERVAL = 0.35
 _PROXY_IMAGE_PATH = "/api/v1/manga/proxy-image"
 _ALLOWED_COVER_HOSTS = frozenset({
+    "uploads.mangadex.org",
+    "s4.anilist.co",
+    "s.anilist.co",
     "lain.bgm.tv",
     "cover.bangumi.tv",
     "api.bgm.tv",
@@ -66,16 +69,36 @@ class BangumiError(RuntimeError):
     """Bangumi 接口调用或数据解析失败。"""
 
 
+class BangumiRateLimited(BangumiError):
+    """服务限流时暂停请求，避免旧版搜索再次触发限流。"""
+
+
 class BangumiNotFound(BangumiError):
     """Bangumi 条目不存在。"""
+
+
+_cooldown_until = 0.0
+
+
+def bangumi_cooling_down() -> bool:
+    """供批量任务在限流期间停止领取后续系列。"""
+    return time.monotonic() < _cooldown_until
+
+
+def _pause_requests(seconds: int) -> None:
+    """手动检索和批量刮削共用服务端限流冷却时间。"""
+    global _cooldown_until
+    with _rate_lock:
+        _cooldown_until = max(_cooldown_until, time.monotonic() + seconds)
 
 
 def _throttle(min_interval: float) -> None:
     """全局限速，避免触发 Bangumi API 频率限制。"""
     global _last_request_at
-    if min_interval <= 0:
-        return
     with _rate_lock:
+        remaining = _cooldown_until - time.monotonic()
+        if remaining > 0:
+            raise BangumiRateLimited(f"Bangumi 限流中，请在 {int(remaining) + 1} 秒后重试")
         wait = min_interval - (time.monotonic() - _last_request_at)
         if wait > 0:
             time.sleep(wait)
@@ -438,7 +461,7 @@ class BangumiClient:
         token: str = "",
         *,
         base_url: str = "",
-        timeout: float = 15.0,
+        timeout: float = 8.0,
         min_interval: float = _DEFAULT_MIN_INTERVAL,
     ) -> None:
         self.token = str(token or "").strip() or get_bangumi_api_key()
@@ -471,14 +494,18 @@ class BangumiClient:
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         url = f"{self.base_url}{path}"
+        # 可选的人员信息和旧版兜底接口不重复等待，主请求仅重试一次。
+        optional = path.endswith('/persons') or path.startswith('/search/subject/')
+        attempts = 1 if optional else 2
+        kwargs.setdefault('timeout', min(self.timeout, 4.0) if optional else self.timeout)
         last_error: Optional[Exception] = None
-        for attempt in range(3):
+        for attempt in range(attempts):
             _throttle(self.min_interval)
             try:
                 response = self._http.request(method, url, **kwargs)
             except httpx.HTTPError as error:
                 last_error = error
-                if attempt < 2:
+                if attempt + 1 < attempts:
                     time.sleep(0.6 * (attempt + 1))
                     continue
                 raise BangumiError(f"无法连接 Bangumi：{error}") from error
@@ -486,9 +513,17 @@ class BangumiClient:
             status = response.status_code
             if status == 404:
                 raise BangumiNotFound("Bangumi 条目不存在")
-            if status == 429 or status >= 500:
+            if status == 429:
+                retry = response.headers.get("Retry-After", "").strip()
+                delay = int(retry) if retry.isdecimal() and len(retry) <= 6 else 3
+                _pause_requests(max(1, delay))
+                if attempt + 1 < attempts and delay <= 5:
+                    time.sleep(max(1, delay))
+                    continue
+                raise BangumiRateLimited(f"Bangumi 请求过于频繁，请在 {delay} 秒后重试")
+            if status == 408 or status >= 500:
                 last_error = BangumiError(f"Bangumi 接口返回 HTTP {status}")
-                if attempt < 2:
+                if attempt + 1 < attempts:
                     retry_after = response.headers.get("Retry-After") or ""
                     delay = 0.8 * (attempt + 1)
                     try:
@@ -514,6 +549,9 @@ class BangumiClient:
             try:
                 return response.json()
             except ValueError as error:
+                if attempt + 1 < attempts:
+                    time.sleep(0.6)
+                    continue
                 raise BangumiError("Bangumi 返回了无法解析的数据") from error
         raise BangumiError(str(last_error or "Bangumi 请求失败"))
 
@@ -535,16 +573,21 @@ class BangumiClient:
                 json=payload,
                 params={"limit": page_size},
             )
-            items = (data or {}).get("data") if isinstance(data, dict) else None
-            return [item for item in (items or []) if isinstance(item, dict)]
-        except BangumiNotFound:
+            items = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                raise BangumiError("Bangumi 搜索响应缺少结果列表")
+            hits = [item for item in items if isinstance(item, dict) and item.get("id")]
+            if hits:
+                return hits
+        except BangumiRateLimited:
             raise
-        except BangumiError as v0_error:
-            logger.warning(f"Bangumi v0 检索 '{query}' 失败，尝试旧版接口：{v0_error}")
-            try:
-                return self._legacy_search(query, limit=page_size)
-            except BangumiError:
-                raise v0_error
+        except BangumiError as error:
+            logger.warning(f"Bangumi v0 检索失败，尝试旧版接口：{error}")
+            return self._legacy_search(query, limit=page_size)
+        try:
+            return self._legacy_search(query, limit=page_size)
+        except BangumiNotFound:
+            return []
 
     def _legacy_search(self, keyword: str, *, limit: int) -> list[dict[str, Any]]:
         data = self._request(
@@ -552,7 +595,13 @@ class BangumiClient:
             f"/search/subject/{quote(keyword, safe='')}",
             params={"type": _SUBJECT_TYPE_BOOK, "responseGroup": "small", "max_results": limit},
         )
-        raw_items = (data or {}).get("list") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or data.get("error") or data.get("code", 200) not in (0, 200):
+            raise BangumiError("Bangumi 旧版搜索响应异常，请稍后重试")
+        raw_items = data.get("list")
+        if not isinstance(raw_items, list):
+            if data.get("results") == 0:
+                return []
+            raise BangumiError("Bangumi 旧版搜索缺少结果列表")
         results: list[dict[str, Any]] = []
         for item in raw_items or []:
             if not isinstance(item, dict):
@@ -573,8 +622,10 @@ class BangumiClient:
         if not sid.isdigit():
             raise BangumiError("Bangumi 条目 ID 必须为数字")
         data = self._request("GET", f"/v0/subjects/{sid}")
-        if not isinstance(data, dict):
-            raise BangumiError("Bangumi 条目详情格式异常")
+        if not isinstance(data, dict) or str(data.get("id")) != str(int(sid)) or not (data.get("name") or data.get("name_cn")):
+            raise BangumiError("Bangumi 条目详情不完整或 ID 不匹配，请稍后重试")
+        if str(data.get("type", _SUBJECT_TYPE_BOOK)) != str(_SUBJECT_TYPE_BOOK):
+            raise BangumiError("该 Bangumi 条目不是书籍，请选择漫画条目")
         return data
 
     def get_persons(self, subject_id: Any) -> list[dict[str, Any]]:
@@ -600,17 +651,19 @@ def search_bangumi_candidates(
     with BangumiClient(token=token) as client:
         hits = client.search_subjects(query, limit=page_size)
         candidates: list[dict[str, Any]] = []
-        for index, hit in enumerate(hits):
-            subject = hit
-            # 旧版接口或精简响应缺少 infobox/评分时补充详情
-            if index < page_size and ("infobox" not in hit or "rating" not in hit):
-                try:
-                    subject = client.get_subject(hit.get("id"))
-                except BangumiError as error:
-                    logger.debug(f"补充 Bangumi 条目 {hit.get('id')} 详情失败：{error}")
-                    subject = hit
-            candidate = subject_to_candidate(subject)
-            if candidate.get("id"):
+        # 搜索只消费列表，绑定时再补全单个条目，避免候选数量放大网络延迟。
+        seen: set[str] = set()
+        for hit in hits:
+            sid = str(hit.get("id") or "")
+            if not sid.isdigit() or sid in seen or str(hit.get("type", 1)) != "1":
+                continue
+            try:
+                candidate = subject_to_candidate(hit)
+            except (TypeError, ValueError, OverflowError) as error:
+                logger.debug(f"忽略异常 Bangumi 候选 {sid}：{error}")
+                continue
+            if candidate["title"]:
+                seen.add(sid)
                 candidates.append(candidate)
     candidates.sort(
         key=lambda c: (
@@ -639,9 +692,9 @@ def download_cover_to_cache(
     timeout: float = 20.0,
 ) -> Optional[str]:
     """
-    下载 Bangumi 封面到本地封面缓存目录，返回缓存文件名。
+    下载允许列表中的多源封面，保留旧缓存文件名前缀以兼容清理逻辑。
 
-    仅允许 Bangumi 图片域名，写入采用临时文件 + 原子替换，避免半截文件。
+    token 参数仅供旧调用兼容，图片请求不携带授权信息。
     """
     url = _normalize_cover(cover_url)
     if not url:
@@ -649,16 +702,14 @@ def download_cover_to_cache(
     parsed = httpx.URL(url)
     if parsed.scheme != "https" or (parsed.host or "").lower() not in _ALLOWED_COVER_HOSTS:
         raise BangumiError(f"不支持的封面地址：{url}")
-    token = str(token or "").strip() or get_bangumi_api_key()
+    # 图片 CDN 不应收到 Bangumi 访问令牌。
     headers = {
         "User-Agent": USER_AGENT,
-        "Referer": "https://bgm.tv/",
+        "Referer": f"https://{parsed.host}/",
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    response = httpx.get(url, headers=headers, follow_redirects=True, timeout=timeout)
-    if response.status_code >= 400:
+    response = httpx.get(url, headers=headers, follow_redirects=False, timeout=timeout)
+    if response.status_code != 200:
         raise BangumiError(f"下载封面失败：HTTP {response.status_code}")
     final_host = (response.url.host or "").lower()
     if final_host not in _ALLOWED_COVER_HOSTS:

@@ -8,15 +8,19 @@ services:
     environment:
       TZ: Asia/Shanghai
       CONFIG_DIR: /config
+      # 可选：32～256 位独立随机令牌；未设置时关闭 OPDS。
+      MANGAPILOT_OPDS_TOKEN: "${MANGAPILOT_OPDS_TOKEN:-}"
+      # 仅在部署方设置环境变量时传入，保留应用内已有配置。
+      LLM_BASE_URL:
+      LLM_MODEL:
+      LLM_API_KEY:
       PORT: "3001"
       UMASK: "000"
     volumes:
       # 配置文件、数据库与提取的封面缩略图缓存
       - ./config:/config
-      # NAS 漫画书架目录
-      - /vol1/1000/Manga:/manga
-      # qBittorrent 下载目录（与漫画目录同盘挂载，支持硬链接保种）
-      - /vol1/1000/Manga:/downloads
+      # 同一挂载点下分开下载、书库、暂存与隔离区；旧部署升级前请核对路径映射。
+      - ${MANGA_DATA_DIR:-/vol1/1000/MangaData}:/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS --connect-timeout 2 --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null || exit 1"]
       interval: 30s

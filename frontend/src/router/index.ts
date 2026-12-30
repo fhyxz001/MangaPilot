@@ -18,6 +18,11 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/dashboard' },
     {
+      path: '/manga/reader',
+      component: () => import('../pages/manga/reader.vue'),
+      meta: { keepAlive: false, permission: 'manage' },
+    },
+    {
       path: '/',
       component: () => import('../layouts/default.vue'),
       children: [
@@ -30,6 +35,11 @@ const router = createRouter({
           path: '/manga',
           component: () => import('../pages/manga/index.vue'),
           meta: { keepAlive: true, permission: 'manage' },
+        },
+        {
+          path: '/manga/manage',
+          component: () => import('../pages/manga/manage.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
         },
         {
           path: '/manga/detail',

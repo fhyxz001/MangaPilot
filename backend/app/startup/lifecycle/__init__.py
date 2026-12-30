@@ -635,6 +635,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             active_start_component = None
         if get_runtime_setting('MANGAPILOT_SAFE_MODE'):
             print("MangaPilot safe mode enabled: skip scheduler and commands.")
+        else:
+            from app.startup.composition.manga import recover
+            await asyncio.to_thread(recover)
         health.mark_ready()
     except BaseException:
         # Uvicorn 在 lifespan 抛错时不会开始接流量；状态仍需供嵌入式入口和测试诊断。
@@ -662,6 +665,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         health.mark_stopping()
+        if not get_runtime_setting('MANGAPILOT_SAFE_MODE'):
+            from app.startup.composition.manga import stop as stop_manga
+            await asyncio.to_thread(stop_manga)
         print("Shutting down...")
         try:
             # 启动 settlement 已登记到最前置 TaskRegistry。由该 FAIL_FAST owner

@@ -15,6 +15,8 @@ export interface MangaSettings {
   downloader_path_prefix: string
   local_path_prefix: string
   ingest_library_dir: string
+  /** 保种优先、标准化、仅索引 */
+  storage_policy: 'seed' | 'standard' | 'original'
   ingest_mode: 'hardlink' | 'copy' | 'move'
   ingest_convert_cbz: boolean
   ingest_write_comicinfo: boolean
@@ -29,6 +31,7 @@ export interface ScanStatus {
   started_at: number | null
   finished_at: number | null
   current_path: string
+  failures?: Array<{ path: string; error: string }>
   total_discovered: number
   scanned: number
   skipped: number
@@ -63,6 +66,13 @@ export interface ScrapeStatus {
   current_title: string
   error: string | null
   details: Array<Record<string, unknown>>
+}
+
+/** 看板按在库条目统计，日期为北京时间自然日。 */
+export interface MangaDashboard extends MangaStats {
+  formats: { format: string; count: number; size: number }[]
+  daily: { date: string; count: number }[]
+  ranking: { id: number; title: string; cover_url: string | null; count: number; size: number }[]
 }
 
 export interface MangaStats {
@@ -101,6 +111,8 @@ export interface MangaSeries {
   metadata_id?: string | null
   metadata_locked: boolean
   metadata_updated_at?: number | null
+  scrape_error?: string | null
+  next_retry_at?: number | null
   item_count: number
   corrupt_count: number
   duplicate_count: number
@@ -130,12 +142,19 @@ export interface MangaItem {
   has_comicinfo: boolean
   comicinfo?: Record<string, unknown> | null
   missing: boolean
+  availability: 'available' | 'missing' | 'pending_verify' | 'unreachable' | 'corrupt'
+  resolution?: string | null
+  translator?: string | null
+  review_reason?: string | null
+  manual_binding: boolean
   last_scanned_at: number
   updated_at: number
 }
 
+/** 多源搜索候选，来源与 ID 共同标识作品。 */
 export interface MetadataCandidate {
   source: string
+  cache_status?: 'hit' | 'stale'
   id: string
   title: string
   title_zh?: string | null
@@ -186,6 +205,7 @@ export interface IngestRecord {
   download_hash: string
   downloader?: string | null
   torrent_name: string
+  stage?: string
   source_path: string
   series_id?: number | null
   target_paths: string[]
@@ -215,10 +235,48 @@ export function formatBytes(bytes: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`
 }
 
+/** 统一任务与历史快照。进度字段因任务种类而异。 */
+export interface MangaTask {
+  id: number
+  status: string
+  kind: string
+  created_at: number
+  error?: string | null
+  progress?: Record<string, unknown> | null
+}
+
+export interface SeriesChange {
+  id: number
+  action: string
+  created_at: number
+  snapshot: Partial<MangaSeries>
+}
+
+export const availabilityLabels = {
+  available: '可用',
+  pending_verify: '待核验',
+  unreachable: '暂不可达',
+  missing: '已缺失',
+  corrupt: '坏包',
+}
+
 export const mangaApi = {
+  listTasks: (page = 1) =>
+    api.get<{ items: MangaTask[]; total: number }>('manga/tasks', { params: { page }, feedback: 'silent' }),
+  controlTask: (id: number, action: string) => api.post(`manga/tasks/${id}/${action}`, {}, { feedback: 'all' }),
+  maintain: (kind: 'duplicate' | 'cover') => api.post(`manga/tasks/${kind}`, {}, { feedback: 'all' }),
+  review: (page: number, view: string) =>
+    api.get<{ items: MangaItem[]; total: number }>('manga/review', { params: { page, view } }),
+  restore: (id: number) => api.post(`manga/items/${id}/restore`, {}, { feedback: 'all' }),
+  organize: (params: { item_ids?: number[]; source_id?: number; target_id?: number; title?: string }) =>
+    api.post<{ series_id: number; count: number }>('manga/organize', params, { feedback: 'all' }),
+  history: (id: number) => api.get<SeriesChange[]>(`manga/series/${id}/history`),
+  restoreHistory: (id: number, version: number) =>
+    api.post(`manga/series/${id}/history/${version}/restore`, {}, { feedback: 'all' }),
   getSettings: () => api.get<MangaSettings>('manga/settings'),
   saveSettings: (payload: MangaSettings) => api.put<MangaSettings>('manga/settings', payload, { feedback: 'all' }),
   getStats: () => api.get<MangaStats>('manga/stats', { feedback: 'silent' }),
+  getDashboard: () => api.get<MangaDashboard>('manga/stats', { params: { dashboard: true }, feedback: 'silent' }),
 
   triggerScan: (opts: { roots?: string[]; force?: boolean } = {}) =>
     api.post<ScanStatus>('manga/scan', opts, { feedback: 'all' }),
@@ -228,7 +286,9 @@ export const mangaApi = {
   listSeries: (params: Record<string, string | number | boolean | undefined>) =>
     api.get<{ items: MangaSeries[]; total: number; page: number; count: number }>('manga/series', { params }),
   getSeriesDetail: (id: number) =>
-    api.get<{ series: MangaSeries; items: MangaItem[] }>(`manga/series/${id}`),
+    api.get<{ series: MangaSeries; items: MangaItem[]; gaps: { volumes: string[]; chapters: string[] } }>(
+      `manga/series/${id}`,
+    ),
   updateSeries: (id: number, payload: Partial<MangaSeries> & { sync_comicinfo?: boolean }) =>
     api.put<{ series: MangaSeries; synced?: { ok: number; failed: number } }>(`manga/series/${id}`, payload, {
       feedback: 'all',
@@ -252,17 +312,29 @@ export const mangaApi = {
   convertItemToCbz: (itemId: number) =>
     api.post<{ dest: string; page_count: number }>(`manga/items/${itemId}/convert-cbz`, {}, { feedback: 'all' }),
 
-  searchMetadata: (q: string, limit = 8) =>
+  searchMetadata: (q: string, limit = 8, signal?: AbortSignal, sources?: string) =>
     api.get<{ candidates: MetadataCandidate[]; errors: Record<string, string> }>('manga/metadata/search', {
-      params: { q, limit },
+      params: { q, limit, sources },
+      signal,
+      timeout: 45000,
+      feedback: 'silent',
     }),
-  getBangumiSubject: (subjectId: string) =>
-    api.get<{ candidate: MetadataCandidate }>(`manga/metadata/subject/${encodeURIComponent(subjectId)}`),
-  matchSeriesMetadata: (seriesId: number, candidate: MetadataCandidate, lock = true, syncComicInfo = true) =>
+  getBangumiSubject: (subjectId: string, signal?: AbortSignal) =>
+    api.get<{ candidate: MetadataCandidate }>(`manga/metadata/subject/${encodeURIComponent(subjectId)}`, {
+      signal,
+      timeout: 45000,
+      feedback: 'silent',
+    }),
+  matchSeriesMetadata: (
+    seriesId: number,
+    candidate: Pick<MetadataCandidate, 'source' | 'id'>,
+    lock = true,
+    syncComicInfo = true,
+  ) =>
     api.post(
       `manga/series/${seriesId}/metadata/match`,
       { candidate, lock, sync_comicinfo: syncComicInfo },
-      { feedback: 'all' },
+      { feedback: 'all', timeout: 120000 },
     ),
   syncSeriesComicInfo: (seriesId: number) =>
     api.post<{ ok: number; failed: number; messages: string[] }>(
@@ -271,17 +343,18 @@ export const mangaApi = {
       { feedback: 'all' },
     ),
   scrapeAll: (limit = 20, force = false) =>
-    api.post<ScrapeStatus>(
-      'manga/metadata/scrape-all',
-      { limit, force },
-      { feedback: 'all' },
-    ),
+    api.post<ScrapeStatus>('manga/metadata/scrape-all', { limit, force }, { feedback: 'all' }),
   getScrapeStatus: () => api.get<ScrapeStatus>('manga/metadata/scrape/status', { feedback: 'silent' }),
 
   getIngestCandidates: () =>
     api.get<{ items: IngestCandidate[]; warning: string | null; status: IngestStatus }>('manga/ingest/candidates'),
-  runIngest: (payload: { download_hash?: string; source_path?: string; torrent_name?: string; force?: boolean }) =>
-    api.post('manga/ingest/run', payload, { feedback: 'all' }),
+  runIngest: (payload: {
+    download_hash?: string
+    source_path?: string
+    torrent_name?: string
+    force?: boolean
+    create_copy?: boolean
+  }) => api.post('manga/ingest/run', payload, { feedback: 'all' }),
   getIngestStatus: () => api.get<IngestStatus>('manga/ingest/status', { feedback: 'silent' }),
   getIngestRecords: (page = 1, count = 30) =>
     api.get<{ items: IngestRecord[]; total: number }>('manga/ingest/records', { params: { page, count } }),
@@ -348,10 +421,8 @@ export interface ExploreListParams {
 
 export const exploreApi = {
   getSettings: () => api.get<ExploreSettings>('manga/explore/settings', { feedback: 'silent' }),
-  saveSettings: (cookie: string) =>
-    api.put<ExploreSettings>('manga/explore/settings', { cookie }, { feedback: 'all' }),
-  list: (params: ExploreListParams = {}) =>
-    api.get<ExploreList>('manga/explore/list', { params, feedback: 'silent' }),
+  saveSettings: (cookie: string) => api.put<ExploreSettings>('manga/explore/settings', { cookie }, { feedback: 'all' }),
+  list: (params: ExploreListParams = {}) => api.get<ExploreList>('manga/explore/list', { params, feedback: 'silent' }),
   detail: (comicId: string) =>
     api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, { feedback: 'silent' }),
   imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,

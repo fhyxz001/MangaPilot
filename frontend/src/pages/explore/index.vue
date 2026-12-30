@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { useExploreSettings } from '@/composables/useExploreSettings'
 import { exploreApi, type ExploreComic } from '@/api/manga'
 import { getApiErrorMessage } from '@/api'
 
@@ -12,9 +13,8 @@ const page = ref(1)
 const totalPages = ref(1)
 const loaded = ref(false)
 
-const cookieConfigured = ref(false)
+const { cookieConfigured, cookieValue, refreshCookie } = useExploreSettings(true)
 const cookieDialog = ref(false)
-const cookieValue = ref('')
 const showCookie = ref(false)
 const savingCookie = ref(false)
 const cookieError = ref('')
@@ -157,9 +157,7 @@ const rowSizeStatus: FilterGroup[] = [
 const sortGroup: FilterGroup = { key: 'sort', label: '排序', options: sortOptions }
 
 const hasActiveFilters = computed(() =>
-  (Object.keys(defaultFilters) as (keyof ExploreFilters)[]).some(
-    (key) => filters[key] !== defaultFilters[key],
-  ),
+  (Object.keys(defaultFilters) as (keyof ExploreFilters)[]).some(key => filters[key] !== defaultFilters[key]),
 )
 
 let loadSeq = 0
@@ -171,10 +169,8 @@ function coverSrc(url?: string | null): string {
 
 async function loadSettings() {
   try {
-    const settings = await exploreApi.getSettings()
-    cookieConfigured.value = !!settings.cookie_configured
-    cookieValue.value = settings.cookie || ''
-  } catch (cause) {
+    await refreshCookie()
+  } catch {
     cookieConfigured.value = false
   }
 }
@@ -251,9 +247,7 @@ async function saveCookie() {
   savingCookie.value = true
   cookieError.value = ''
   try {
-    const result = await exploreApi.saveSettings(cookieValue.value)
-    cookieConfigured.value = !!result.cookie_configured
-    cookieValue.value = result.cookie || cookieValue.value
+    await refreshCookie(true)
     cookieDialog.value = false
     page.value = 1
     await loadList()
@@ -293,9 +287,7 @@ onMounted(async () => {
       <p class="text-body-2 text-medium-emphasis mb-5">
         登录 kzz.moe 后，从浏览器开发者工具中复制 Cookie 请求头并保存，即可浏览站点漫画与详情。
       </p>
-      <VBtn color="primary" variant="flat" prepend-icon="mdi-cookie-cog" @click="openCookieDialog">
-        配置 Cookie
-      </VBtn>
+      <VBtn color="primary" variant="flat" prepend-icon="mdi-cookie-cog" @click="openCookieDialog"> 配置 Cookie </VBtn>
     </VCard>
 
     <template v-else>
@@ -397,9 +389,7 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="resetFilters">
-            重置篩選
-          </button>
+          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="resetFilters">重置篩選</button>
         </div>
       </VCard>
 
@@ -478,7 +468,8 @@ onMounted(async () => {
         <VCardTitle class="text-h6">kzz.moe Cookie 设置</VCardTitle>
         <VCardText>
           <p class="text-body-2 text-medium-emphasis mb-3">
-            登录 kzz.moe 后，打开浏览器开发者工具（F12）→ Network，选择任意页面请求，复制请求头中的完整 Cookie 值粘贴到下方。
+            登录 kzz.moe 后，打开浏览器开发者工具（F12）→ Network，选择任意页面请求，复制请求头中的完整 Cookie
+            值粘贴到下方。
           </p>
           <VTextarea
             v-model="cookieValue"
@@ -490,7 +481,9 @@ onMounted(async () => {
             :type="showCookie ? 'text' : 'password'"
           />
           <VCheckbox v-model="showCookie" label="显示 Cookie 内容" density="compact" hide-details class="mt-2" />
-          <div class="text-caption text-medium-emphasis mt-2">Cookie 仅保存在本机配置中，用于访问 kzz.moe 获取探索列表与漫画详情。</div>
+          <div class="text-caption text-medium-emphasis mt-2">
+            Cookie 仅保存在本机配置中，用于访问 kzz.moe 获取探索列表与漫画详情。
+          </div>
           <VAlert v-if="cookieError" type="error" variant="tonal" density="compact" class="mt-3">
             {{ cookieError }}
           </VAlert>

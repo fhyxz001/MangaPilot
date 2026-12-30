@@ -36,6 +36,15 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       permission: 'search',
     },
     {
+      title: '漫画管理',
+      icon: 'mdi-bookshelf',
+      iconColor: 'primary',
+      to: '/manga/manage',
+      header: t('menu.organize'),
+      admin: false,
+      permission: 'manage',
+    },
+    {
       title: t('navItems.mangaIngest'),
       icon: 'mdi-inbox-arrow-down',
       iconColor: 'info',

@@ -17,6 +17,8 @@ _MODEL_EXPORTS = {
     "DownloadHistory": ("app.db.models.downloadhistory", "DownloadHistory"),
     "DownloadPending": ("app.db.models.downloadpending", "DownloadPending"),
     "MangaIngestRecord": ("app.db.models.manga", "MangaIngestRecord"),
+    "MangaTask": ("app.db.models.manga", "MangaTask"),
+    "MangaHistory": ("app.db.models.manga", "MangaHistory"),
     "MangaItem": ("app.db.models.manga", "MangaItem"),
     "MangaSeries": ("app.db.models.manga", "MangaSeries"),
     "McpApiKey": ("app.db.models.mcpkey", "McpApiKey"),

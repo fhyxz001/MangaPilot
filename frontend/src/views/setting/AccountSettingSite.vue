@@ -5,7 +5,7 @@ import api from '@/api'
 import { requestCookieCloudSync, resetSiteData } from '@/api/site'
 import { useI18n } from 'vue-i18n'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
-import { exploreApi } from '@/api/manga'
+import { useExploreSettings } from '@/composables/useExploreSettings'
 
 // 国际化
 const { t } = useI18n()
@@ -30,15 +30,17 @@ const resetSitesText = ref(t('setting.site.resetSites'))
 const resetSitesDisabled = ref(false)
 
 // kzz.moe 探索 Cookie 设置
-const exploreCookieConfigured = ref(false)
-const exploreCookieValue = ref('')
+const {
+  cookieConfigured: exploreCookieConfigured,
+  cookieValue: exploreCookieValue,
+  refreshCookie,
+} = useExploreSettings()
 const showExploreCookie = ref(false)
 const savingExploreCookie = ref(false)
 
 async function loadExploreCookieConfig() {
   try {
-    const cfg = await exploreApi.getConfig()
-    exploreCookieConfigured.value = Boolean(cfg?.configured)
+    await refreshCookie()
   } catch {
     // 忽略加载失败
   }
@@ -52,9 +54,7 @@ async function saveExploreCookieConfig() {
   }
   savingExploreCookie.value = true
   try {
-    const res = await exploreApi.saveConfig({ cookie })
-    exploreCookieConfigured.value = Boolean(res?.configured)
-    exploreCookieValue.value = ''
+    await refreshCookie(true)
     $toast.success('kzz.moe Cookie 已保存')
   } catch {
     $toast.error('kzz.moe Cookie 保存失败')

@@ -1,11 +1,6 @@
 <script setup lang="ts">
-import {
-  formatBytes,
-  mangaApi,
-  type IngestCandidate,
-  type IngestRecord,
-  type IngestStatus,
-} from '@/api/manga'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
+import { formatBytes, mangaApi, type IngestCandidate, type IngestRecord, type IngestStatus } from '@/api/manga'
 
 const loading = ref(false)
 const warning = ref<string | null>(null)
@@ -16,40 +11,30 @@ const status = ref<IngestStatus | null>(null)
 const manualPath = ref('')
 const manualName = ref('')
 const manualRunning = ref(false)
-let pollTimer: ReturnType<typeof setInterval> | null = null
+const manualMode = ref('normal')
+const recordPage = ref(1)
+const recordCount = ref(0)
+const startPolling = useVisiblePolling(async () => {
+  status.value = await mangaApi.getIngestStatus()
+  if (!status.value.running) await loadAll()
+  return Boolean(status.value?.running)
+})
 
 async function loadAll() {
   loading.value = true
   try {
     const [candRes, recRes] = await Promise.all([
       mangaApi.getIngestCandidates(),
-      mangaApi.getIngestRecords(1, 50),
+      mangaApi.getIngestRecords(recordPage.value, 50),
     ])
     candidates.value = candRes.items
     warning.value = candRes.warning
     status.value = candRes.status
     records.value = recRes.items
+    recordCount.value = recRes.total
     if (status.value?.running) startPolling()
   } finally {
     loading.value = false
-  }
-}
-
-function startPolling() {
-  if (pollTimer) return
-  pollTimer = setInterval(async () => {
-    status.value = await mangaApi.getIngestStatus()
-    if (!status.value.running) {
-      stopPolling()
-      await loadAll()
-    }
-  }, 2000)
-}
-
-function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
   }
 }
 
@@ -70,13 +55,15 @@ async function runManualIngest() {
     await mangaApi.runIngest({
       source_path: manualPath.value.trim(),
       torrent_name: manualName.value.trim() || undefined,
-      force: true,
+      force: manualMode.value === 'recheck',
+      create_copy: manualMode.value === 'copy',
     })
+    manualMode.value = 'normal'
     manualPath.value = ''
     manualName.value = ''
-    await loadAll()
   } finally {
     manualRunning.value = false
+    await loadAll()
   }
 }
 
@@ -84,7 +71,7 @@ const statusColor = (st: string) =>
   ({ completed: 'success', processing: 'info', failed: 'error', skipped: 'warning', pending: 'grey' })[st] || 'grey'
 
 onMounted(loadAll)
-onBeforeUnmount(stopPolling)
+watch(recordPage, loadAll)
 </script>
 
 <template>
@@ -105,19 +92,21 @@ onBeforeUnmount(stopPolling)
     <VAlert v-if="warning" type="warning" variant="tonal" class="mb-3">{{ warning }}</VAlert>
 
     <VAlert v-if="status?.running" type="info" variant="tonal" class="mb-3">
-      正在入库：{{ status.current_name || '扫描已完成任务...' }}
-      （已处理 {{ status.processed }}，成功 {{ status.completed }}，跳过 {{ status.skipped }}，失败 {{ status.failed }}）
+      正在入库：{{ status.current_name || '扫描已完成任务...' }} （已处理 {{ status.processed }}，成功
+      {{ status.completed }}，跳过 {{ status.skipped }}，失败 {{ status.failed }}）
       <VProgressLinear indeterminate color="primary" class="mt-2" />
     </VAlert>
 
     <!-- 手动路径入库 -->
     <VCard class="mb-4 pa-3">
-      <div class="text-subtitle-2 mb-2">手动路径整理入库（自动改名、解压嵌套包、转 CBZ、写 ComicInfo.xml、按系列/卷归位）</div>
+      <div class="text-subtitle-2 mb-2">
+        手动路径整理入库（自动改名、解压嵌套包、转 CBZ、写 ComicInfo.xml、按系列/卷归位）
+      </div>
       <div class="d-flex flex-wrap gap-2 align-center">
         <VTextField
           v-model="manualPath"
           label="本地/NAS 源路径（文件或目录）"
-          placeholder="/downloads/OnePiece"
+          placeholder="/data/downloads/OnePiece"
           variant="outlined"
           density="compact"
           hide-details
@@ -131,6 +120,18 @@ onBeforeUnmount(stopPolling)
           density="compact"
           hide-details
           style="min-width: 180px; max-width: 260px"
+        />
+        <VSelect
+          v-model="manualMode"
+          label="处理方式"
+          density="compact"
+          hide-details
+          style="min-width: 175px"
+          :items="[
+            { title: '正常入库（去重）', value: 'normal' },
+            { title: '重新处理，不建副本', value: 'recheck' },
+            { title: '强制创建新副本', value: 'copy' },
+          ]"
         />
         <VBtn color="primary" :loading="manualRunning" @click="runManualIngest">立即入库</VBtn>
       </div>
@@ -175,7 +176,7 @@ onBeforeUnmount(stopPolling)
                 :disabled="!c.path_exists"
                 @click="ingestSingle(c, c.ingest_status === 'completed')"
               >
-                {{ c.ingest_status === 'completed' ? '重新入库' : '入库' }}
+                {{ c.ingest_status === 'completed' ? '重新处理' : '入库' }}
               </VBtn>
             </td>
           </tr>
@@ -188,7 +189,7 @@ onBeforeUnmount(stopPolling)
 
     <!-- 入库历史 -->
     <VCard>
-      <VCardTitle class="text-subtitle-1">入库历史记录（{{ records.length }}）</VCardTitle>
+      <VCardTitle class="text-subtitle-1">入库历史记录（{{ recordCount }}）</VCardTitle>
       <VTable density="compact">
         <thead>
           <tr>
@@ -201,15 +202,18 @@ onBeforeUnmount(stopPolling)
         <tbody>
           <tr v-for="r in records" :key="r.id">
             <td>{{ r.torrent_name }}</td>
-            <td><VChip size="x-small" :color="statusColor(r.status)">{{ r.status }}</VChip></td>
+            <td>
+              <VChip size="x-small" :color="statusColor(r.status)">{{ r.status }}</VChip>
+            </td>
             <td class="text-caption">{{ (r.target_paths || []).join('；') || '-' }}</td>
-            <td class="text-caption text-medium-emphasis">{{ r.message || '-' }}</td>
+            <td class="text-caption text-medium-emphasis">{{ r.message || r.stage || '-' }}</td>
           </tr>
           <tr v-if="!records.length">
             <td colspan="4" class="text-center text-medium-emphasis py-6">暂无入库记录</td>
           </tr>
         </tbody>
       </VTable>
+      <VPagination v-if="recordCount > 50" v-model="recordPage" :length="Math.ceil(recordCount / 50)" />
     </VCard>
   </div>
 </template>

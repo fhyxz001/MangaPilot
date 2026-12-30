@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { mangaApi, type MangaSeries } from '@/api/manga'
-import MangaShelf3D from '@/components/manga3d/MangaShelf3D.vue'
 import ShowcaseBookModal from '@/components/manga3d/ShowcaseBookModal.vue'
 import { SHOWCASE_MANGA_BOOKS } from '@/components/manga3d/coverArt'
 import {
@@ -13,6 +12,9 @@ import {
 } from '@/components/manga3d/types'
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 
+import MangaDashboardView from '@/views/dashboard/MangaDashboardView.vue'
+
+const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
 const ClassicDashboardView = defineAsyncComponent(() => import('@/views/dashboard/ClassicDashboardView.vue'))
 
 const router = useRouter()
@@ -31,7 +33,7 @@ function readStored<T extends string>(key: string, allowed: readonly T[], fallba
   return fallback
 }
 
-const viewMode = ref<'3d' | 'classic'>('3d')
+const viewMode = ref<'library' | '3d' | 'classic'>('library')
 const isTheater = ref(false)
 const isStagePaused = ref(false)
 
@@ -81,6 +83,11 @@ watch(stageMood, val => {
   }
 })
 
+function showShelf() {
+  viewMode.value = '3d'
+  void loadMangaLibrary()
+}
+
 async function loadMangaLibrary() {
   try {
     const seriesRes = await mangaApi.listSeries({ page: 1, count: 24, sort: 'updated_at' })
@@ -116,9 +123,9 @@ function toggleSource() {
   hoveredBook.value = null
 }
 
-function openClassicDashboard() {
+function openDashboard() {
   isTheater.value = false
-  viewMode.value = 'classic'
+  viewMode.value = 'library'
 }
 
 function openLibrary() {
@@ -145,9 +152,7 @@ function handleGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  // 立即释放首屏启动门控，确保 3D 展厅首帧顺畅呈现
   globalLoadingStateManager.setLoadingState('dashboard-initial-content', false)
-  void loadMangaLibrary()
   window.addEventListener('keydown', handleGlobalKeydown)
 })
 
@@ -260,7 +265,7 @@ onBeforeUnmount(() => {
               <span>书架</span>
             </button>
 
-            <button type="button" class="hud-pill" aria-label="看板" @click="openClassicDashboard">
+            <button type="button" class="hud-pill" aria-label="看板" @click="openDashboard">
               <VIcon icon="mdi-view-dashboard-outline" size="14" />
               <span>看板</span>
             </button>
@@ -269,12 +274,12 @@ onBeforeUnmount(() => {
       </section>
     </Teleport>
 
-    <!-- 经典系统仪表盘视图 -->
+    <MangaDashboardView v-else-if="viewMode === 'library'" @shelf="showShelf" @system="viewMode = 'classic'" />
     <div v-else class="classic-dashboard-wrap">
       <div class="classic-dashboard-banner">
-        <button type="button" class="classic-back-btn" @click="viewMode = '3d'">
-          <VIcon icon="mdi-cube-scan" size="18" />
-          <span>返回 3D 书架</span>
+        <button type="button" class="classic-back-btn" @click="openDashboard">
+          <VIcon icon="mdi-arrow-left" size="18" />
+          <span>返回漫画看板</span>
         </button>
       </div>
       <ClassicDashboardView />

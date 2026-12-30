@@ -34,7 +34,17 @@ interface SearchContextPayload {
   torrent_info?: TorrentPayload
 }
 
+/** 确认时原样回传服务端提示，供取种后复核。 */
+interface Preflight {
+  label: string
+  warning: boolean
+  blocked: boolean
+}
+
 interface MangaResource {
+  check?: Preflight
+  checking?: boolean
+  submitted?: boolean
   key: string
   title: string
   description: string
@@ -72,6 +82,63 @@ const resourcesSearched = ref(false)
 const resourcesError = ref('')
 const resourceKeyword = ref('')
 const resourceHint = ref('')
+const selectedDownload = ref<MangaResource | null>(null)
+const submitting = ref(false)
+const downloadError = ref('')
+
+function resourceIdentity({ title, enclosure }: MangaResource) {
+  return { title, magnet: /^magnet:/i.test(enclosure) ? enclosure : '' }
+}
+
+// 将结果写回所属批次的对象，避免过期响应覆盖新搜索。
+async function checkResources(rows: MangaResource[]) {
+  rows.forEach(row => { row.checking = true })
+  for (let i = 0; i < rows.length; i += 500) {
+    const batch = rows.slice(i, i + 500)
+    try {
+      const checks = await api.post<Preflight[]>('manga/updates/check', {
+        resources: batch.map(resourceIdentity),
+      }, { feedback: 'silent' })
+      batch.forEach((row, index) => { row.check = checks[index] })
+    } catch {
+      batch.forEach(row => { row.check = undefined })
+    } finally {
+      batch.forEach(row => { row.checking = false })
+    }
+  }
+}
+
+function openDownload(row: MangaResource) {
+  if (!row.check) return checkResources([row])
+  downloadError.value = ''
+  selectedDownload.value = row
+}
+
+async function confirmDownload() {
+  const row = selectedDownload.value
+  if (!row?.check || row.check.blocked || row.checking || row.submitted || submitting.value) return
+  submitting.value = true
+  downloadError.value = ''
+  try {
+    await api.post('manga/updates/download', {
+      resource: resourceIdentity(row), keyword: resourceKeyword.value, site: row.site,
+      size: row.size, enclosure: row.enclosure, confirmed: row.check.label,
+    }, { feedback: 'all' })
+    row.submitted = true
+    selectedDownload.value = null
+  } catch (err) {
+    downloadError.value = err instanceof Error ? err.message : '提交未确认，请先核对下载器任务。'
+  } finally {
+    submitting.value = false
+    if (resources.value.includes(row)) void checkResources(resources.value.filter(item => !item.checking))
+  }
+}
+
+watch(selectedCandidate, () => {
+  resourceToken++
+  resourcesLoading.value = false
+  selectedDownload.value = null
+}, { flush: 'sync' })
 
 let detailToken = 0
 let resourceToken = 0
@@ -177,7 +244,7 @@ async function runSearch(keyword?: string) {
   resourcesError.value = ''
   resourceHint.value = ''
   try {
-    const res = await mangaApi.searchMetadata(kw, 12)
+    const res = await mangaApi.searchMetadata(kw, 12, undefined, 'bangumi')
     candidates.value = res.candidates || []
     searchErrors.value = res.errors || {}
   } catch (err) {
@@ -188,7 +255,7 @@ async function runSearch(keyword?: string) {
 }
 
 function submitSearch() {
-  const kw = searchQuery.value.trim()
+  const kw = (searchQuery.value || '').trim()
   if (!kw) return
   router.replace({ path: '/resource', query: { keyword: kw } })
   void runSearch(kw)
@@ -201,7 +268,7 @@ function backToResults() {
   resources.value = []
   resourcesSearched.value = false
   resourcesError.value = ''
-  const kw = searchQuery.value.trim()
+  const kw = (searchQuery.value || '').trim()
   router.replace({ path: '/resource', query: kw ? { keyword: kw } : {} })
 }
 
@@ -215,7 +282,7 @@ async function openCandidate(candidate: MetadataCandidate) {
   resourcesSearched.value = false
   resourcesError.value = ''
   resourceHint.value = ''
-  router.replace({ path: '/resource', query: { keyword: searchQuery.value.trim() || undefined, subject: candidate.id } })
+  router.replace({ path: '/resource', query: { keyword: (searchQuery.value || '').trim() || undefined, subject: candidate.id } })
   try {
     const res = await mangaApi.getBangumiSubject(candidate.id)
     if (token !== detailToken) return
@@ -253,6 +320,7 @@ async function searchSiteResources() {
         if (token !== resourceToken) return
         if (normalized.length) {
           resources.value = normalized
+          void checkResources(resources.value)
           resourceHint.value = `按关键词「${kw}」匹配到 ${normalized.length} 个站点资源`
           break
         }
@@ -302,6 +370,27 @@ watch(() => route.query.subject, (val, old) => {
 
 <template>
   <div class="pa-2 pa-md-4 manga-search-page">
+    <VDialog :model-value="!!selectedDownload" max-width="510" :persistent="submitting"
+      @update:model-value="!$event && (selectedDownload = null)">
+      <VCard v-if="selectedDownload" title="确认提交至 qBittorrent">
+        <VCardText>
+          <strong style="overflow-wrap: anywhere">{{ selectedDownload.title }}</strong>
+          <div class="mb-3 text-medium-emphasis">{{ selectedDownload.site }} · {{ formatBytes(selectedDownload.size) }}</div>
+          <VAlert v-if="downloadError" type="error" class="mb-2">{{ downloadError }}</VAlert>
+          <VProgressLinear v-if="selectedDownload.checking" indeterminate />
+          <VAlert v-else :type="selectedDownload.check?.warning === false ? 'success' : 'warning'">
+            {{ selectedDownload.check?.label || '查重失败，请返回重试' }}
+          </VAlert>
+        </VCardText>
+        <VCardActions>
+          <VSpacer />
+          <VBtn :disabled="submitting" @click="selectedDownload = null">取消</VBtn>
+          <VBtn color="primary" variant="flat" :loading="submitting"
+            :disabled="selectedDownload.checking || !selectedDownload.check || selectedDownload.check.blocked"
+            @click="confirmDownload">确认下载</VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
     <!-- 顶部搜索区 -->
     <VCard class="search-hero mb-4" elevation="0">
       <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-3">
@@ -565,6 +654,10 @@ watch(() => route.query.subject, (val, old) => {
                 <div class="text-caption text-medium-emphasis mt-1">
                   {{ res.pubdate || res.elapsed || '时间未知' }}
                 </div>
+                <div class="text-caption mt-1" style="max-width: 18rem; white-space: normal"
+                  :class="res.check?.warning === false ? 'text-success' : 'text-warning'">
+                  {{ res.checking ? '查重中…' : res.check?.label || '查重失败' }}
+                </div>
                 <div class="d-flex gap-1 mt-2 justify-end">
                   <VBtn
                     v-if="res.enclosure"
@@ -572,11 +665,10 @@ watch(() => route.query.subject, (val, old) => {
                     color="primary"
                     variant="tonal"
                     prepend-icon="mdi-download"
-                    :href="res.enclosure"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    :disabled="submitting || res.checking || res.submitted || res.check?.blocked"
+                    @click="openDownload(res)"
                   >
-                    种子
+                    {{ res.submitted ? '已提交' : res.check?.blocked ? '已存在' : res.check || res.checking ? '下载' : '重试查重' }}
                   </VBtn>
                   <VBtn
                     v-if="res.pageUrl"
