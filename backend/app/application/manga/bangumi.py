@@ -73,6 +73,10 @@ class BangumiRateLimited(BangumiError):
     """服务限流时暂停请求，避免旧版搜索再次触发限流。"""
 
 
+class BangumiNetworkError(BangumiError):
+    """网络不可达或连接失败时抛出，避免继续回退同主机旧版接口。"""
+
+
 class BangumiNotFound(BangumiError):
     """Bangumi 条目不存在。"""
 
@@ -111,6 +115,15 @@ def get_bangumi_api_key() -> str:
         return str(get_runtime_setting("BANGUMI_API_KEY", "") or "").strip()
     except Exception:
         return ""
+
+def _resolve_proxy() -> Optional[str]:
+    """读取系统级代理配置，未配置时返回 None（交由 httpx 读取环境变量）。"""
+    try:
+        proxy = str(get_runtime_setting("PROXY_HOST", "") or "").strip()
+        return proxy or None
+    except Exception:
+        return None
+
 
 def _resolve_api_base() -> str:
     """读取系统级 Bangumi 代理配置，未启用或未配置时使用官方地址。"""
@@ -474,11 +487,15 @@ class BangumiClient:
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        self._http = httpx.Client(
-            timeout=timeout,
-            headers=headers,
-            follow_redirects=True,
-        )
+        client_kwargs: dict[str, Any] = {
+            "timeout": timeout,
+            "headers": headers,
+            "follow_redirects": True,
+        }
+        proxy = _resolve_proxy()
+        if proxy:
+            client_kwargs["proxy"] = proxy
+        self._http = httpx.Client(**client_kwargs)
 
     def __enter__(self) -> "BangumiClient":
         return self
@@ -505,9 +522,12 @@ class BangumiClient:
                 response = self._http.request(method, url, **kwargs)
             except httpx.HTTPError as error:
                 last_error = error
+                is_connect_err = isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout))
                 if attempt + 1 < attempts:
                     time.sleep(0.6 * (attempt + 1))
                     continue
+                if is_connect_err:
+                    raise BangumiNetworkError(f"无法连接 Bangumi：{error}") from error
                 raise BangumiError(f"无法连接 Bangumi：{error}") from error
 
             status = response.status_code
@@ -579,7 +599,7 @@ class BangumiClient:
             hits = [item for item in items if isinstance(item, dict) and item.get("id")]
             if hits:
                 return hits
-        except BangumiRateLimited:
+        except (BangumiRateLimited, BangumiNetworkError):
             raise
         except BangumiError as error:
             logger.warning(f"Bangumi v0 检索失败，尝试旧版接口：{error}")
@@ -708,7 +728,15 @@ def download_cover_to_cache(
         "Referer": f"https://{parsed.host}/",
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
-    response = httpx.get(url, headers=headers, follow_redirects=False, timeout=timeout)
+    proxy = _resolve_proxy()
+    get_kwargs: dict[str, Any] = {
+        "headers": headers,
+        "follow_redirects": False,
+        "timeout": timeout,
+    }
+    if proxy:
+        get_kwargs["proxy"] = proxy
+    response = httpx.get(url, **get_kwargs)
     if response.status_code != 200:
         raise BangumiError(f"下载封面失败：HTTP {response.status_code}")
     final_host = (response.url.host or "").lower()
