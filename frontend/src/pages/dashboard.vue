@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { mangaApi, type MangaSeries } from '@/api/manga'
+import { mangaU115Api, type U115IndexSeries } from '@/api/mangaU115'
 import {
   mapSeriesToShelfBook,
+  mapU115IndexToShelfBook,
   type ShelfBookData,
   type ShelfLayoutMode,
+  type ShelfSource,
   type StageMood,
   type WavePreset,
 } from '@/components/manga3d/types'
@@ -19,6 +22,7 @@ const router = useRouter()
 const STAGE_MOOD_KEY = 'mp-3d-stage-mood-v2'
 const LAYOUT_MODE_KEY = 'mp-3d-layout-mode'
 const WAVE_PRESET_KEY = 'mp-3d-wave-preset'
+const SOURCE_KEY = 'mp-3d-source'
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -35,16 +39,27 @@ const isTheater = ref(false)
 const isStagePaused = ref(false)
 
 const layoutMode = ref<ShelfLayoutMode>(readStored(LAYOUT_MODE_KEY, ['gallery', 'spine', 'arc'], 'gallery'))
+const shelfSource = ref<ShelfSource>(readStored(SOURCE_KEY, ['local', '115'], 'local'))
 const stageMood = ref<StageMood>(readStored(STAGE_MOOD_KEY, ['obsidian', 'alabaster'], 'alabaster'))
 const wavePreset = ref<WavePreset>(readStored(WAVE_PRESET_KEY, ['gentle', 'dramatic', 'surge'], 'dramatic'))
 
 const hoveredBook = ref<ShelfBookData | null>(null)
 
 const librarySeries = ref<MangaSeries[]>([])
-const displayBooks = computed(() => librarySeries.value.map(mapSeriesToShelfBook))
+const cloudSeries = ref<U115IndexSeries[]>([])
+const displayBooks = computed(() =>
+  shelfSource.value === '115'
+    ? cloudSeries.value.map(mapU115IndexToShelfBook)
+    : librarySeries.value.map(mapSeriesToShelfBook),
+)
 const libraryLoading = ref(false)
 const libraryFailed = ref(false)
 let requestId = 0
+
+const sourceOptions: Array<{ value: ShelfSource; label: string; icon: string }> = [
+  { value: 'local', label: '本地', icon: 'mdi-bookshelf' },
+  { value: '115', label: '115 云', icon: 'mdi-cloud-outline' },
+]
 
 const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string }> = [
   { value: 'gallery', label: '展廊', icon: 'mdi-view-carousel-outline' },
@@ -68,6 +83,15 @@ watch(stageMood, val => {
   }
 })
 
+watch(shelfSource, val => {
+  try {
+    localStorage.setItem(SOURCE_KEY, val)
+  } catch {
+    // ignore
+  }
+  if (viewMode.value === '3d') void loadMangaLibrary()
+})
+
 function showShelf() {
   viewMode.value = '3d'
   void loadMangaLibrary()
@@ -80,9 +104,15 @@ async function loadMangaLibrary() {
   libraryFailed.value = false
   hoveredBook.value = null
   try {
-    const seriesRes = await mangaApi.listSeries({ page: 1, count: 24, sort: 'updated_at' })
-    if (!Array.isArray(seriesRes.items)) throw new Error('书架响应不完整')
-    if (request === requestId) librarySeries.value = seriesRes.items
+    if (shelfSource.value === '115') {
+      const res = await mangaU115Api.listIndexSeries({ page: 1, count: 48, sort: 'updated_at' })
+      if (!Array.isArray(res.items)) throw new Error('115 索引响应不完整')
+      if (request === requestId) cloudSeries.value = res.items
+    } else {
+      const seriesRes = await mangaApi.listSeries({ page: 1, count: 24, sort: 'updated_at' })
+      if (!Array.isArray(seriesRes.items)) throw new Error('书架响应不完整')
+      if (request === requestId) librarySeries.value = seriesRes.items
+    }
   } catch {
     if (request === requestId) libraryFailed.value = true
   } finally {
@@ -95,6 +125,17 @@ function handleHoverChange(book: ShelfBookData | null) {
 }
 
 async function handleSelectBook(book: ShelfBookData) {
+  if (book.source === '115') {
+    if (book.cloudBookId && book.cloudCid) {
+      await router.push({
+        path: '/manga/reader',
+        query: { id: String(book.cloudBookId), source: '115', cid: book.cloudCid },
+      })
+      return
+    }
+    await router.push('/manga/115')
+    return
+  }
   try {
     const detail = await mangaApi.getSeriesDetail(book.seriesId)
     const readable = detail.items.find(item => !item.missing && !item.is_corrupt && item.availability === 'available')
@@ -123,7 +164,7 @@ function openDashboard() {
 
 function openLibrary() {
   isTheater.value = false
-  router.push('/manga')
+  router.push(shelfSource.value === '115' ? '/manga/115' : '/manga')
 }
 
 function handleGlobalKeydown(e: KeyboardEvent) {
@@ -179,21 +220,48 @@ onBeforeUnmount(() => {
             <VProgressCircular v-if="libraryLoading" indeterminate color="primary" />
             <VIcon v-else :icon="libraryFailed ? 'mdi-alert-circle-outline' : 'mdi-bookshelf'" size="40" />
             <h2 class="text-h6 mt-3">
-              {{ libraryLoading ? '正在加载书架…' : libraryFailed ? '书架加载失败' : '书架暂无漫画' }}
+              {{
+                libraryLoading
+                  ? '正在加载书架…'
+                  : libraryFailed
+                    ? '书架加载失败'
+                    : shelfSource === '115'
+                      ? '115 云书架索引暂无漫画'
+                      : '书架暂无漫画'
+              }}
             </h2>
             <p v-if="!libraryLoading && !libraryFailed" class="text-body-2 text-medium-emphasis mt-1">
-              在本地书架扫描漫画目录后，即可在这里浏览。
+              {{
+                shelfSource === '115'
+                  ? '前往 115 云书架配置漫画目录并建立索引后，即可在这里零请求流畅浏览。'
+                  : '在本地书架扫描漫画目录后，即可在这里浏览。'
+              }}
             </p>
           </div>
           <div class="d-flex flex-wrap justify-center gap-2">
             <VBtn variant="text" @click="openDashboard">返回看板</VBtn>
+            <VBtn
+              v-if="shelfSource === '115'"
+              variant="outlined"
+              @click="shelfSource = 'local'"
+              >切换本地书架</VBtn
+            >
+            <VBtn
+              v-else
+              variant="outlined"
+              @click="shelfSource = '115'"
+              >切换 115 云书架</VBtn
+            >
             <VBtn v-if="libraryFailed" color="primary" @click="loadMangaLibrary">重试</VBtn>
-            <VBtn v-else-if="!libraryLoading" color="primary" @click="openLibrary">前往本地书架</VBtn>
+            <VBtn v-else-if="!libraryLoading" color="primary" @click="openLibrary">
+              {{ shelfSource === '115' ? '前往 115 云书架' : '前往本地书架' }}
+            </VBtn>
           </div>
         </VCard>
         <template v-else>
           <div class="manga-hero-stage__canvas-wrap">
             <MangaShelf3D
+              :key="shelfSource"
               :books="displayBooks"
               :layout-mode="layoutMode"
               :stage-mood="stageMood"
@@ -230,6 +298,20 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="shelf-floating-bar__controls">
+              <div class="dock-segment" role="group" aria-label="书架来源">
+                <button
+                  v-for="opt in sourceOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="dock-btn"
+                  :aria-pressed="shelfSource === opt.value"
+                  @click="shelfSource = opt.value"
+                >
+                  <VIcon :icon="opt.icon" size="14" />
+                  <span>{{ opt.label }}</span>
+                </button>
+              </div>
+
               <div class="dock-segment" role="group" aria-label="书架布局">
                 <button
                   v-for="opt in layoutOptions"

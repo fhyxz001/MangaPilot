@@ -19,13 +19,23 @@ from app.api.endpoints.manga_reader import Mark, Position
 from app.api.response import ResponseAPIRouter
 from app.application.manga.parser import IMAGE_EXTENSIONS, MANGA_ARCHIVE_EXTENSIONS, natural_sort_key
 from app.application.manga.reader import ReaderError
+from app.application.manga.settings import U115MangaDir, load_manga_settings, save_manga_settings
+from app.application.manga.u115_index import (
+    clear_index,
+    cloud_id,
+    get_index_status,
+    get_indexed_series_detail,
+    list_indexed_series,
+    prune_removed_roots,
+    u115_account,
+)
 from app.application.manga.u115_rename import rename_plan
 from app.application.storage import StorageHelper
 from app.chain.storage import StorageChain
 from app.db.adapters import manga_reader as progress
 from app.schemas.file import FileItem
 from app.schemas.response import Response
-from app.startup.composition.manga import submit
+from app.startup.composition.manga import submit, task_status
 
 router = ResponseAPIRouter(prefix='/115', dependencies=[Depends(get_current_active_superuser)])
 _auth_lock = threading.Lock()
@@ -52,14 +62,7 @@ class RestoreRequest(BaseModel):
 
 def _account() -> tuple[str, str]:
     """固定使用首个 115 存储，授权代次变化时隔离旧缓存。"""
-    storage = StorageHelper().get_storage('u115')
-    if not storage or storage.type != 'u115':
-        return 'u115', ''
-    conf = storage.config or {}
-    reference = storage.id or 'u115'
-    if not conf.get('refresh_token'):
-        return reference, ''
-    return reference, str(conf.get('reader_scope') or conf.get('user_id') or reference)
+    return u115_account()
 
 
 def _manage(reference: str, action: str) -> dict:
@@ -120,9 +123,11 @@ def disconnect() -> Response[dict]:
     global _ticket
     with _auth_lock:
         _ticket = ''
-        _manage(_account()[0], 'reset_config')
+        ref, scope = _account()
+        _manage(ref, 'reset_config')
         _listing.cache_clear()
         clear_cache()
+        clear_index(scope or None)
     return Response(success=True, data={})
 
 
@@ -166,7 +171,123 @@ def restore(payload: RestoreRequest) -> Response[dict]:
 
 def _id(value: str) -> int:
     """云端文件号可能超出 JS 安全整数，阅读器使用独立的 52 位标识。"""
-    return int(hashlib.sha256(value.encode()).hexdigest()[:13], 16) or 1
+    return cloud_id(value)
+
+
+class IndexConfigPayload(BaseModel):
+    """115 漫画目录与定时/防风控索引配置。"""
+
+    dirs: list[U115MangaDir] = Field(default_factory=list, max_length=32)
+    auto_enabled: bool = True
+    hour: int = Field(default=4, ge=0, le=23)
+    minute: int = Field(default=30, ge=0, le=59)
+    request_delay_ms: int = Field(default=1200, ge=300, le=10000)
+    max_depth: int = Field(default=5, ge=1, le=10)
+
+
+class IndexSyncPayload(BaseModel):
+    """手动触发 115 索引更新参数。"""
+
+    root_cids: list[str] | None = None
+
+
+@router.get('/index/config', summary='读取 115 漫画目录及索引配置')
+def index_config() -> Response[dict]:
+    """返回已配置的漫画目录、每日定时时间及防风控参数。"""
+    cfg = load_manga_settings()
+    return Response(success=True, data={
+        'dirs': [item.model_dump() for item in cfg.u115_manga_dirs],
+        'auto_enabled': cfg.u115_index_auto_enabled,
+        'hour': cfg.u115_index_hour,
+        'minute': cfg.u115_index_minute,
+        'request_delay_ms': cfg.u115_index_request_delay_ms,
+        'max_depth': cfg.u115_index_max_depth,
+    })
+
+
+@router.put('/index/config', summary='保存 115 漫画目录及索引配置')
+def save_index_config(payload: IndexConfigPayload) -> Response[dict]:
+    """去重后保存漫画目录及定时/限速配置，并清理已移除目录的旧索引。"""
+    cfg = load_manga_settings()
+    deduped: list[U115MangaDir] = []
+    seen_cids: set[str] = set()
+    for item in payload.dirs:
+        if item.cid in seen_cids:
+            continue
+        seen_cids.add(item.cid)
+        deduped.append(item)
+    cfg.u115_manga_dirs = deduped
+    cfg.u115_index_auto_enabled = payload.auto_enabled
+    cfg.u115_index_hour = payload.hour
+    cfg.u115_index_minute = payload.minute
+    cfg.u115_index_request_delay_ms = payload.request_delay_ms
+    cfg.u115_index_max_depth = payload.max_depth
+    saved = save_manga_settings(cfg)
+    _, scope = _account()
+    if scope:
+        prune_removed_roots(scope, {item.cid for item in saved.u115_manga_dirs})
+    return Response(success=True, message='115 漫画目录配置已保存', data={
+        'dirs': [item.model_dump() for item in saved.u115_manga_dirs],
+        'auto_enabled': saved.u115_index_auto_enabled,
+        'hour': saved.u115_index_hour,
+        'minute': saved.u115_index_minute,
+        'request_delay_ms': saved.u115_index_request_delay_ms,
+        'max_depth': saved.u115_index_max_depth,
+    })
+
+
+@router.get('/index/status', summary='获取 115 本地索引状态')
+def index_status() -> Response[dict]:
+    """合并队列运行态与本地 SQLite 索引统计，不访问 115 接口。"""
+    _, scope = _account()
+    fallback = {**get_index_status(scope), 'running': False}
+    data = task_status('index115', fallback)
+    return Response(success=True, data=data)
+
+
+@router.post('/index/sync', summary='手动触发 115 漫画目录索引更新')
+def index_sync(payload: IndexSyncPayload | None = None) -> Response[dict]:
+    """提交到漫画单工作线程排队执行，防止并发请求触发 115 风控。"""
+    if not _account()[1]:
+        raise HTTPException(403, '请先授权 115 网盘')
+    cfg = load_manga_settings()
+    if not cfg.u115_manga_dirs:
+        raise HTTPException(400, '请先配置至少一个 115 漫画目录')
+    root_cids = payload.root_cids if payload and payload.root_cids else None
+    if root_cids:
+        configured = {item.cid for item in cfg.u115_manga_dirs}
+        if not set(root_cids).issubset(configured):
+            raise HTTPException(400, '指定的目录不在已配置的漫画目录列表中')
+    data = submit('index115', {'manual': True, 'root_cids': root_cids})
+    return Response(success=True, message='已加入 115 索引更新队列', data=data)
+
+
+@router.get('/index/series', summary='查询本地 115 漫画索引（不请求网盘）')
+def index_series(
+    q: str = '',
+    root_cid: str = '',
+    sort: str = 'updated_at',
+    page: int = Query(default=1, ge=1),
+    count: int = Query(default=24, ge=1, le=100),
+) -> Response[dict]:
+    """供 115 云书架与 3D 书架读取本地索引，零网盘请求。"""
+    _, scope = _account()
+    if not scope:
+        return Response(success=True, data={'items': [], 'total': 0, 'page': page, 'count': count})
+    data = list_indexed_series(scope, q=q, root_cid=root_cid, sort=sort, page=page, count=count)
+    return Response(success=True, data=data)
+
+
+@router.get('/index/series/{series_id}', summary='查询单个 115 索引系列及卷话清单')
+def index_series_detail(series_id: int) -> Response[dict]:
+    """仅读取本地 SQLite 索引，不触发 115 目录列举。"""
+    _, scope = _account()
+    if not scope:
+        raise HTTPException(403, '请先授权 115 网盘')
+    detail = get_indexed_series_detail(scope, series_id)
+    if not detail:
+        raise HTTPException(404, '索引系列不存在或已更新，请刷新云书架')
+    return Response(success=True, data=detail)
 
 
 def _children(ref: str, cid: str) -> list[FileItem]:

@@ -299,6 +299,12 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
 
             enqueue()
 
+            # 115 云书架每日定时索引（每天最多自动触发一次，防风控）
+            from app.application.manga.u115_index import is_daily_sync_due
+
+            if is_daily_sync_due(cfg, tz_name=config.timezone):
+                submit("index115", {"manual": False, "tz_name": config.timezone})
+
         manga_job = JobSpec(
             "manga_maintenance",
             "漫画扫描、追更与下载入库",

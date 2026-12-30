@@ -85,6 +85,10 @@ def _dispatch(kind: str, payload: dict) -> dict:
         from app.application.manga.u115_transfer import run_transfer
 
         return run_transfer(payload)
+    if kind == "index115":
+        from app.application.manga.u115_index import run_index_sync
+
+        return run_index_sync(**payload)
     raise ValueError("不支持的任务类型")
 
 

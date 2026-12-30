@@ -1,5 +1,7 @@
 import type { MangaSeries } from '@/api/manga'
+import type { U115IndexSeries } from '@/api/mangaU115'
 
+export type ShelfSource = 'local' | '115'
 export type ShelfLayoutMode = 'gallery' | 'spine' | 'arc'
 export type StageMood = 'obsidian' | 'alabaster'
 export type WavePreset = 'gentle' | 'dramatic' | 'surge'
@@ -21,8 +23,13 @@ export type CoverArtKind =
 
 export interface ShelfBookData {
   id: string
-  /** 后端系列 ID，用于点击后直达漫画详情。 */
+  /** 后端系列 ID（本地书架或 115 索引系列 ID）。 */
   seriesId: number
+  /** 书架来源：本地书库或 115 本地索引。 */
+  source?: ShelfSource
+  /** 115 索引对应的直达阅读参数。 */
+  cloudBookId?: number | null
+  cloudCid?: string
   title: string
   subtitle?: string
   volumeLabel: string
@@ -73,6 +80,7 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
   return {
     id: `series-${series.id}`,
     seriesId: series.id,
+    source: 'local',
     title: displayTitle,
     subtitle,
     volumeLabel: !count && series.archived_count ? '已归档 115' : `${count} 卷/话`,
@@ -83,6 +91,32 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
     summary: series.summary || '点击进入详情页，查看卷话清单、在线刮削元数据或编辑 ComicInfo.xml。',
     ...PRINT_PALETTES[artKind],
     coverUrl: series.cover_url,
+    artKind,
+  }
+}
+
+export function mapU115IndexToShelfBook(entry: U115IndexSeries, index: number): ShelfBookData {
+  const artKind = ART_KINDS[index % ART_KINDS.length]
+  const count = entry.book_count || 0
+  const label =
+    entry.picture_count > 0 && count === 1 ? `${entry.picture_count} 页` : `${count} 卷/话`
+
+  return {
+    id: `u115-${entry.id}`,
+    seriesId: entry.id,
+    source: '115',
+    cloudBookId: entry.first_book_id,
+    cloudCid: entry.first_book_cid || entry.folder_cid,
+    title: entry.title || entry.raw_name,
+    subtitle: entry.root_name ? `115 · ${entry.root_name}` : '115 云书架',
+    volumeLabel: label,
+    volumeNumber: String(count).padStart(2, '0'),
+    author: entry.author || '115 云书架',
+    publisher: entry.root_name || '115 云盘索引',
+    rating: null,
+    summary: entry.path || '来自本地 115 索引，点击即可直接在线阅读。',
+    ...PRINT_PALETTES[artKind],
+    coverUrl: null,
     artKind,
   }
 }

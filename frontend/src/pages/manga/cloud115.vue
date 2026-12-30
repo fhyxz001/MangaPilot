@@ -1,19 +1,30 @@
 <script setup lang="ts">
 import ShelfHeader from '@/components/manga/ShelfHeader.vue'
 import MoreActions from '@/components/manga/MoreActions.vue'
+import U115RenameDialog from '@/components/dialog/U115RenameDialog.vue'
+import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 import QRCode from 'qrcode'
 import { useRoute, useRouter } from 'vue-router'
 import { mangaApi } from '@/api/manga'
-import { mangaU115Api, type U115Book, type U115Folder } from '@/api/mangaU115'
-import U115RenameDialog from '@/components/dialog/U115RenameDialog.vue'
+import {
+  mangaU115Api,
+  type U115Book,
+  type U115Folder,
+  type U115IndexConfig,
+  type U115IndexItem,
+  type U115IndexSeries,
+  type U115IndexStatus,
+  type U115MangaDir,
+} from '@/api/mangaU115'
 
 const route = useRoute()
 const router = useRouter()
 
 const checking = ref(true)
 const connected = ref(false)
-const loadingFiles = ref(false)
+const activeTab = ref<'index' | 'browse'>(route.query.cid ? 'browse' : 'index')
 const error = ref('')
+const show3D = ref(false)
 
 // 扫码授权状态
 const qrLoading = ref(false)
@@ -24,7 +35,47 @@ const qrExpired = ref(false)
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollingStopped = false
 
-// 目录状态
+// 索引状态与列表
+const indexStatus = ref<U115IndexStatus | null>(null)
+const indexConfig = ref<U115IndexConfig>({
+  dirs: [],
+  auto_enabled: true,
+  hour: 4,
+  minute: 30,
+  request_delay_ms: 1200,
+  max_depth: 5,
+})
+const indexSeries = ref<U115IndexSeries[]>([])
+const indexTotal = ref(0)
+const indexPage = ref(1)
+const indexPageSize = 24
+const indexQuery = ref('')
+const indexRootFilter = ref('')
+const indexSort = ref('updated_at')
+const loadingIndex = ref(false)
+const syncing = ref(false)
+let indexPollTimer: ReturnType<typeof setInterval> | undefined
+
+// 索引系列详情弹窗
+const detailDialog = ref(false)
+const detailLoading = ref(false)
+const detailSeries = ref<U115IndexSeries | null>(null)
+const detailItems = ref<U115IndexItem[]>([])
+
+// 索引设置弹窗
+const configDialog = ref(false)
+const savingConfig = ref(false)
+const configDraft = ref<U115IndexConfig>({
+  dirs: [],
+  auto_enabled: true,
+  hour: 4,
+  minute: 30,
+  request_delay_ms: 1200,
+  max_depth: 5,
+})
+
+// 目录浏览状态
+const loadingFiles = ref(false)
 const currentCid = ref(normalizeCid(route.query.cid))
 const breadcrumbs = ref<Array<{ id: string; name: string }>>([{ id: '0', name: '根目录' }])
 const folders = ref<U115Folder[]>([])
@@ -33,6 +84,22 @@ const restoreKey = ref('')
 const restoreMessage = ref('')
 const restoreError = ref('')
 let restoreTimer: ReturnType<typeof setInterval> | undefined
+
+const configuredCidSet = computed(() => new Set(indexConfig.value.dirs.map(item => item.cid)))
+const isCurrentDirConfigured = computed(() => configuredCidSet.value.has(currentCid.value))
+const isIndexRunning = computed(() => Boolean(indexStatus.value?.running || syncing.value))
+const currentBreadcrumbPath = computed(() => {
+  if (currentCid.value === '0') return '/'
+  if (breadcrumbs.value.length <= 1) return `/${currentCid.value}`
+  return '/' + breadcrumbs.value.slice(1).map(item => item.name).join('/')
+})
+const scheduleLabel = computed(() => {
+  const cfg = indexStatus.value || indexConfig.value
+  if (!cfg.auto_enabled) return '仅手动更新'
+  const hh = String(cfg.hour ?? 4).padStart(2, '0')
+  const mm = String(cfg.minute ?? 30).padStart(2, '0')
+  return `每日 ${hh}:${mm} 自动更新`
+})
 
 function normalizeCid(raw: unknown): string {
   if (typeof raw === 'string' && /^\d{1,24}$/.test(raw)) return raw
@@ -51,8 +118,15 @@ function formatSize(bytes?: number | null): string {
   return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  const value = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
+function formatTime(ts?: number | null): string {
+  if (!ts) return '尚未建立'
+  const d = new Date(ts * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function getErrorMessage(err: unknown, fallback: string) {
+  const value = err as { response?: { status?: number; data?: { message?: string } }; message?: string }
   return value?.response?.data?.message || value?.message || fallback
 }
 
@@ -67,6 +141,180 @@ function stopRestorePolling() {
     clearInterval(restoreTimer)
     restoreTimer = undefined
   }
+}
+
+function stopIndexPolling() {
+  if (indexPollTimer) {
+    clearInterval(indexPollTimer)
+    indexPollTimer = undefined
+  }
+}
+
+function startIndexPolling() {
+  if (indexPollTimer) return
+  indexPollTimer = setInterval(async () => {
+    try {
+      const st = await mangaU115Api.getIndexStatus()
+      indexStatus.value = st
+      if (!st.running) {
+        stopIndexPolling()
+        syncing.value = false
+        await loadIndexSeries()
+      }
+    } catch {
+      // 网络抖动时保留轮询
+    }
+  }, 2000)
+}
+
+async function loadIndexConfigAndStatus() {
+  try {
+    const [cfg, st] = await Promise.all([mangaU115Api.getIndexConfig(), mangaU115Api.getIndexStatus()])
+    indexConfig.value = cfg
+    indexStatus.value = st
+    if (st.running) startIndexPolling()
+  } catch (err) {
+    error.value = getErrorMessage(err, '读取 115 索引状态失败')
+  }
+}
+
+async function loadIndexSeries() {
+  loadingIndex.value = true
+  try {
+    const res = await mangaU115Api.listIndexSeries({
+      q: indexQuery.value.trim() || undefined,
+      root_cid: indexRootFilter.value || undefined,
+      sort: indexSort.value,
+      page: indexPage.value,
+      count: indexPageSize,
+    })
+    indexSeries.value = res.items || []
+    indexTotal.value = res.total || 0
+  } catch (err) {
+    error.value = getErrorMessage(err, '读取本地 115 索引失败')
+  } finally {
+    loadingIndex.value = false
+  }
+}
+
+async function triggerSync(rootCids?: string[]) {
+  if (!indexConfig.value.dirs.length) {
+    activeTab.value = 'browse'
+    error.value = '请先在“网盘目录”中将至少一个文件夹设为漫画目录'
+    return
+  }
+  syncing.value = true
+  error.value = ''
+  try {
+    await mangaU115Api.syncIndex(rootCids)
+    const st = await mangaU115Api.getIndexStatus()
+    indexStatus.value = st
+    startIndexPolling()
+  } catch (err) {
+    syncing.value = false
+    error.value = getErrorMessage(err, '启动 115 索引更新失败')
+  }
+}
+
+function searchIndex() {
+  if (indexPage.value !== 1) indexPage.value = 1
+  else void loadIndexSeries()
+}
+
+async function persistDirs(dirs: U115MangaDir[]) {
+  const payload: U115IndexConfig = {
+    ...indexConfig.value,
+    dirs,
+  }
+  const saved = await mangaU115Api.saveIndexConfig(payload)
+  indexConfig.value = saved
+  if (indexStatus.value) {
+    indexStatus.value = { ...indexStatus.value, configured_dirs: saved.dirs }
+  }
+}
+
+async function toggleMangaDir(dir: U115MangaDir) {
+  error.value = ''
+  try {
+    const exists = configuredCidSet.value.has(dir.cid)
+    const next = exists
+      ? indexConfig.value.dirs.filter(item => item.cid !== dir.cid)
+      : [...indexConfig.value.dirs, dir]
+    await persistDirs(next)
+  } catch (err) {
+    error.value = getErrorMessage(err, '保存漫画目录失败')
+  }
+}
+
+function toggleCurrentDir() {
+  const name =
+    currentCid.value === '0'
+      ? '根目录'
+      : breadcrumbs.value[breadcrumbs.value.length - 1]?.name || `目录 ${currentCid.value}`
+  void toggleMangaDir({ cid: currentCid.value, name, path: currentBreadcrumbPath.value })
+}
+
+function toggleFolderDir(folder: U115Folder) {
+  const base = currentBreadcrumbPath.value === '/' ? '' : currentBreadcrumbPath.value
+  void toggleMangaDir({ cid: folder.id, name: folder.name, path: `${base}/${folder.name}` })
+}
+
+function openConfigDialog() {
+  configDraft.value = {
+    ...indexConfig.value,
+    dirs: indexConfig.value.dirs.map(item => ({ ...item })),
+  }
+  configDialog.value = true
+}
+
+function removeDraftDir(cid: string) {
+  configDraft.value.dirs = configDraft.value.dirs.filter(item => item.cid !== cid)
+}
+
+async function saveConfig(syncAfter = false) {
+  savingConfig.value = true
+  error.value = ''
+  try {
+    const saved = await mangaU115Api.saveIndexConfig(configDraft.value)
+    indexConfig.value = saved
+    configDialog.value = false
+    await loadIndexConfigAndStatus()
+    if (syncAfter && saved.dirs.length) {
+      await triggerSync()
+    }
+  } catch (err) {
+    error.value = getErrorMessage(err, '保存索引配置失败')
+  } finally {
+    savingConfig.value = false
+  }
+}
+
+async function openSeriesDetail(entry: U115IndexSeries) {
+  detailSeries.value = entry
+  detailItems.value = []
+  detailDialog.value = true
+  detailLoading.value = true
+  try {
+    const res = await mangaU115Api.getIndexSeriesDetail(entry.id)
+    detailSeries.value = res.series
+    detailItems.value = res.items || []
+  } catch (err) {
+    error.value = getErrorMessage(err, '读取索引详情失败')
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function openIndexedReader(bookId: number | null, cid: string) {
+  if (!bookId || !cid) return
+  void router.push({ path: '/manga/reader', query: { id: String(bookId), source: '115', cid } })
+}
+
+function jumpToConfiguredDir(dir: U115MangaDir) {
+  activeTab.value = 'browse'
+  breadcrumbs.value = dir.cid === '0' ? [{ id: '0', name: '根目录' }] : [{ id: '0', name: '根目录' }, { id: dir.cid, name: dir.name }]
+  void router.replace({ path: '/manga/115', query: dir.cid === '0' ? {} : { cid: dir.cid } })
+  void loadDirectory(dir.cid)
 }
 
 async function startRestore(key: string, payload: { cid: string; item_id?: number; name?: string }) {
@@ -96,6 +344,12 @@ async function restoreBook(book: U115Book) {
   await startRestore(`book-${book.id}`, { cid: currentCid.value, item_id: book.id, name: book.name })
 }
 
+async function restoreIndexedItem(item: U115IndexItem) {
+  if (restoreKey.value) return
+  if (!window.confirm(`将「${item.name}」复制到本地书架？115 网盘中的原文件将保留。`)) return
+  await startRestore(`idx-${item.id}`, { cid: item.cid, item_id: item.id, name: item.name })
+}
+
 function pollRestoreTask(taskId: number) {
   stopRestorePolling()
   restoreTimer = setInterval(async () => {
@@ -119,7 +373,7 @@ function pollRestoreTask(taskId: number) {
         restoreError.value = task.error || '取回任务未完成'
       }
     } catch {
-      // 网络抖动时继续轮询，离开页面或任务结束即可停止。
+      // 网络抖动时继续轮询
     }
   }, 2000)
 }
@@ -131,7 +385,14 @@ async function checkStatus() {
     const res = await mangaU115Api.status()
     connected.value = Boolean(res.connected)
     if (connected.value) {
-      await loadDirectory(currentCid.value)
+      await Promise.all([loadIndexConfigAndStatus(), loadIndexSeries()])
+      // 仅在目录浏览标签页或明确传入 cid 时才访问 115 网盘列举接口，避免打开页面就触发风控。
+      if (activeTab.value === 'browse') {
+        await loadDirectory(currentCid.value)
+      } else if (!indexConfig.value.dirs.length && !indexTotal.value) {
+        activeTab.value = 'browse'
+        await loadDirectory(currentCid.value)
+      }
     }
   } catch (err) {
     error.value = getErrorMessage(err, '检查 115 授权状态失败')
@@ -178,8 +439,9 @@ function schedulePoll(delay = 2000) {
         connected.value = true
         currentCid.value = '0'
         breadcrumbs.value = [{ id: '0', name: '根目录' }]
+        activeTab.value = 'browse'
         await router.replace({ path: '/manga/115', query: {} })
-        await loadDirectory('0', true)
+        await Promise.all([loadIndexConfigAndStatus(), loadIndexSeries(), loadDirectory('0', true)])
         return
       }
       if (res.status < 0) {
@@ -197,13 +459,17 @@ function schedulePoll(delay = 2000) {
 }
 
 async function disconnect() {
-  if (!window.confirm('确定断开 115 授权并清理本机阅读缓存吗？（不会删除网盘文件）')) return
+  if (!window.confirm('确定断开 115 授权并清理本机索引与阅读缓存吗？（不会删除网盘文件）')) return
   stopPolling()
+  stopIndexPolling()
   try {
     await mangaU115Api.disconnect()
     connected.value = false
     folders.value = []
     books.value = []
+    indexSeries.value = []
+    indexTotal.value = 0
+    indexStatus.value = null
     qrImage.value = ''
     qrTicket.value = ''
     qrTip.value = ''
@@ -281,6 +547,17 @@ function openBook(book: U115Book) {
   })
 }
 
+watch(activeTab, tab => {
+  if (!connected.value) return
+  if (tab === 'browse' && !folders.value.length && !books.value.length && !loadingFiles.value) {
+    void loadDirectory(currentCid.value)
+  } else if (tab === 'index') {
+    void loadIndexSeries()
+  }
+})
+watch([indexRootFilter, indexSort], searchIndex)
+watch(indexPage, loadIndexSeries)
+
 onMounted(() => {
   void checkStatus()
 })
@@ -288,6 +565,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPolling()
   stopRestorePolling()
+  stopIndexPolling()
 })
 </script>
 
@@ -296,37 +574,75 @@ onBeforeUnmount(() => {
     <VCard class="pa-3 pa-md-4 mb-3">
       <ShelfHeader cloud>
         <template v-if="connected">
-          <U115RenameDialog
-            :key="currentCid"
-            :cid="currentCid"
-            :disabled="loadingFiles || !!restoreKey || !!error"
-            @refresh="loadDirectory(currentCid, true)"
-          />
+          <VBtn
+            color="primary"
+            prepend-icon="mdi-database-refresh-outline"
+            :loading="isIndexRunning"
+            :disabled="!indexConfig.dirs.length"
+            @click="triggerSync()"
+          >
+            更新索引
+          </VBtn>
+          <VBtn variant="tonal" prepend-icon="mdi-cube-scan" @click="show3D = true">3D 书架</VBtn>
           <VBtn
             variant="text"
-            icon="mdi-refresh"
-            aria-label="刷新目录"
-            title="刷新目录"
-            :loading="loadingFiles"
-            @click="loadDirectory(currentCid, true)"
+            icon="mdi-cog-outline"
+            aria-label="索引设置"
+            title="索引设置"
+            @click="openConfigDialog"
           />
-          <MoreActions compact label="网盘设置"
-            ><VListItem title="断开 115 授权" class="text-error" prepend-icon="mdi-link-off" @click="disconnect"
-          /></MoreActions>
+          <MoreActions compact label="网盘操作">
+            <VListItem
+              v-if="activeTab === 'browse'"
+              title="刷新当前目录"
+              prepend-icon="mdi-refresh"
+              @click="loadDirectory(currentCid, true)"
+            />
+            <VListItem title="索引与定时设置" prepend-icon="mdi-cog-outline" @click="openConfigDialog" />
+            <VDivider class="my-1" />
+            <VListItem title="断开 115 授权" class="text-error" prepend-icon="mdi-link-off" @click="disconnect" />
+          </MoreActions>
         </template>
       </ShelfHeader>
-      <div class="text-caption text-medium-emphasis">
-        {{ connected ? '点击漫画即可阅读。取回只复制到本地，保留网盘原件。' : '连接 115 网盘后可在线阅读和取回漫画。' }}
+      <div class="d-flex flex-wrap align-center gap-x-4 gap-y-1 text-caption text-medium-emphasis num">
+        <template v-if="connected">
+          <span>{{ indexConfig.dirs.length }} 个漫画目录</span>
+          <span>{{ indexStatus?.series_count ?? 0 }} 部系列</span>
+          <span>{{ indexStatus?.book_count ?? 0 }} 卷/话</span>
+          <span v-if="indexStatus?.total_size">{{ formatSize(indexStatus.total_size) }}</span>
+          <span>上次索引：{{ formatTime(indexStatus?.last_sync_at) }}</span>
+          <span>{{ scheduleLabel }}</span>
+        </template>
+        <span v-else>连接 115 网盘后配置漫画目录、建立本地索引，并在 3D 书架中零请求浏览。</span>
       </div>
     </VCard>
-    <VAlert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">
+
+    <VAlert v-if="error" type="error" variant="tonal" class="mb-3" closable @click:close="error = ''">
       {{ error }}
     </VAlert>
-    <VAlert v-if="restoreMessage" type="info" variant="tonal" class="mb-4">
+    <VAlert v-if="restoreMessage" type="info" variant="tonal" class="mb-3">
       {{ restoreMessage }}
     </VAlert>
-    <VAlert v-if="restoreError" type="error" variant="tonal" class="mb-4" closable @click:close="restoreError = ''">
+    <VAlert v-if="restoreError" type="error" variant="tonal" class="mb-3" closable @click:close="restoreError = ''">
       {{ restoreError }}
+    </VAlert>
+
+    <VAlert v-if="connected && isIndexRunning" type="info" variant="tonal" class="mb-3">
+      <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-1 text-body-2">
+        <span>正在低频建立 115 索引：{{ indexStatus?.current_title || '准备中…' }}</span>
+        <span class="num">
+          已请求 {{ indexStatus?.requests ?? 0 }} 次 · 已发现 {{ indexStatus?.series_found ?? 0 }} 部
+        </span>
+      </div>
+      <VProgressLinear indeterminate color="primary" rounded height="5" />
+    </VAlert>
+    <VAlert
+      v-else-if="connected && indexStatus?.last_sync_error"
+      :type="indexStatus.last_sync_status === 'partial' ? 'warning' : 'error'"
+      variant="tonal"
+      class="mb-3"
+    >
+      最近索引提示：{{ indexStatus.last_sync_error }}
     </VAlert>
 
     <VCard v-if="checking" class="pa-10 text-center" variant="tonal">
@@ -341,7 +657,7 @@ onBeforeUnmount(() => {
       </VAvatar>
       <h2 class="text-h6 font-weight-bold mb-2">授权登录 115 网盘</h2>
       <p class="text-body-2 text-medium-emphasis mb-5">
-        点击下方按钮生成授权二维码，使用手机 115 网盘 App 扫码确认即可在线阅读。
+        扫码授权后可选择特定文件夹作为漫画目录，系统将低频建立本地索引，避免触发 115 风控。
       </p>
 
       <div v-if="qrImage" class="d-flex flex-column align-center mb-4">
@@ -361,102 +677,474 @@ onBeforeUnmount(() => {
       </VBtn>
     </VCard>
 
-    <!-- 已授权：目录浏览 -->
-    <VCard v-else variant="outlined">
-      <div class="d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3 border-b">
-        <div class="d-flex flex-wrap align-center gap-1">
-          <VBtn
-            icon="mdi-arrow-up"
-            variant="text"
-            size="small"
-            title="返回上级目录"
-            :disabled="currentCid === '0' && breadcrumbs.length <= 1"
-            @click="goParent"
-          />
-          <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.id">
-            <VIcon v-if="idx > 0" icon="mdi-chevron-right" size="16" class="text-medium-emphasis" />
-            <VBtn
-              variant="text"
+    <!-- 已授权：索引书架 / 网盘目录 -->
+    <template v-else>
+      <VCard class="mb-3 px-3 pt-2 pb-1">
+        <VTabs v-model="activeTab" density="compact" color="primary">
+          <VTab value="index" prepend-icon="mdi-bookshelf">索引书架（{{ indexStatus?.series_count ?? 0 }}）</VTab>
+          <VTab value="browse" prepend-icon="mdi-folder-cog-outline">网盘目录（配置漫画目录）</VTab>
+        </VTabs>
+      </VCard>
+
+      <!-- Tab 1: 本地索引书架（零网盘请求） -->
+      <div v-if="activeTab === 'index'">
+        <VCard class="pa-3 mb-3">
+          <div class="d-flex flex-wrap align-center gap-2">
+            <VTextField
+              v-model="indexQuery"
+              placeholder="搜索索引漫画、作者或路径"
+              prepend-inner-icon="mdi-magnify"
+              density="compact"
+              hide-details
+              clearable
+              style="min-width: 220px; flex: 1"
+              @keyup.enter="searchIndex"
+              @click:prepend-inner="searchIndex"
+              @click:clear="searchIndex"
+            />
+            <VSelect
+              v-model="indexSort"
+              :items="[
+                { title: '最近更新', value: 'updated_at' },
+                { title: '标题', value: 'title' },
+                { title: '卷话数', value: 'books' },
+                { title: '体积从大到小', value: 'size' },
+                { title: '最近索引', value: 'indexed_at' },
+              ]"
+              density="compact"
+              hide-details
+              style="max-width: 170px"
+            />
+          </div>
+          <div v-if="indexConfig.dirs.length" class="d-flex flex-wrap align-center gap-2 mt-2">
+            <VChip
               size="small"
-              :color="idx === breadcrumbs.length - 1 ? 'primary' : undefined"
-              @click="jumpBreadcrumb(idx)"
+              :variant="indexRootFilter === '' ? 'flat' : 'outlined'"
+              :color="indexRootFilter === '' ? 'primary' : undefined"
+              @click="indexRootFilter = ''"
             >
-              <span class="text-truncate" style="max-width: min(50vw, 20rem)" :title="crumb.name">{{
-                crumb.name
-              }}</span>
-            </VBtn>
-          </template>
-          <VChip v-if="breadcrumbs.length === 1 && currentCid !== '0'" size="small" variant="tonal" class="ms-2">
-            目录 ID: {{ currentCid }}
-          </VChip>
+              全部目录
+            </VChip>
+            <VChip
+              v-for="dir in indexConfig.dirs"
+              :key="dir.cid"
+              size="small"
+              prepend-icon="mdi-folder-outline"
+              :variant="indexRootFilter === dir.cid ? 'flat' : 'outlined'"
+              :color="indexRootFilter === dir.cid ? 'primary' : undefined"
+              @click="indexRootFilter = dir.cid"
+            >
+              {{ dir.name }}
+            </VChip>
+          </div>
+        </VCard>
+
+        <VProgressLinear v-if="loadingIndex" indeterminate color="primary" class="mb-3" />
+
+        <VRow v-if="indexSeries.length" dense>
+          <VCol v-for="item in indexSeries" :key="item.id" cols="12" sm="6" md="4" lg="3">
+            <VCard class="h-100 d-flex flex-column cloud-index-card" variant="outlined" hover @click="openSeriesDetail(item)">
+              <VCardText class="flex-grow-1 pb-2">
+                <div class="d-flex align-start justify-space-between gap-2 mb-1">
+                  <div class="text-subtitle-1 font-weight-bold text-truncate" :title="item.title">
+                    {{ item.title }}
+                  </div>
+                  <VChip size="x-small" color="info" variant="tonal" class="flex-shrink-0">
+                    {{ item.picture_count > 0 && item.book_count === 1 ? `${item.picture_count} 页` : `${item.book_count} 卷` }}
+                  </VChip>
+                </div>
+                <div class="text-caption text-medium-emphasis text-truncate mb-2" :title="item.path">
+                  <VIcon icon="mdi-folder-outline" size="13" class="me-1" />{{ item.root_name }} · {{ item.path }}
+                </div>
+                <div class="d-flex flex-wrap align-center gap-2 text-caption text-medium-emphasis">
+                  <span v-if="item.author">{{ item.author }}</span>
+                  <span v-if="item.total_size" class="num">{{ formatSize(item.total_size) }}</span>
+                </div>
+              </VCardText>
+              <VDivider />
+              <VCardActions class="px-3 py-2">
+                <VBtn
+                  size="small"
+                  color="primary"
+                  variant="tonal"
+                  prepend-icon="mdi-book-open-page-variant-outline"
+                  :disabled="!item.first_book_id"
+                  @click.stop="openIndexedReader(item.first_book_id, item.first_book_cid)"
+                >
+                  阅读
+                </VBtn>
+                <VSpacer />
+                <VBtn size="small" variant="text" @click.stop="openSeriesDetail(item)">选卷</VBtn>
+              </VCardActions>
+            </VCard>
+          </VCol>
+        </VRow>
+
+        <VCard v-else-if="!loadingIndex" class="pa-8 text-center" variant="outlined">
+          <VIcon icon="mdi-cloud-search-outline" size="44" class="mb-2 opacity-60" />
+          <div class="text-subtitle-1 font-weight-medium mb-1">
+            {{
+              !indexConfig.dirs.length
+                ? '尚未配置 115 漫画目录'
+                : indexQuery || indexRootFilter
+                  ? '没有符合条件的索引漫画'
+                  : '还没有建立 115 漫画索引'
+            }}
+          </div>
+          <div class="text-body-2 text-medium-emphasis mb-4">
+            {{
+              !indexConfig.dirs.length
+                ? '请在“网盘目录”中浏览 115 文件夹，并将漫画文件夹设为漫画目录。'
+                : '建立索引后，云书架与 3D 书架将直接读取本地索引，避免频繁请求 115。'
+            }}
+          </div>
+          <VBtn
+            v-if="!indexConfig.dirs.length"
+            color="primary"
+            prepend-icon="mdi-folder-cog-outline"
+            @click="activeTab = 'browse'"
+          >
+            去配置漫画目录
+          </VBtn>
+          <VBtn
+            v-else-if="!indexQuery && !indexRootFilter"
+            color="primary"
+            prepend-icon="mdi-database-refresh-outline"
+            :loading="isIndexRunning"
+            @click="triggerSync()"
+          >
+            立即建立索引
+          </VBtn>
+        </VCard>
+
+        <div v-if="indexTotal > indexPageSize" class="d-flex justify-center mt-4">
+          <VPagination v-model="indexPage" :length="Math.ceil(indexTotal / indexPageSize)" :total-visible="7" />
         </div>
-        <div class="text-caption text-medium-emphasis">{{ folders.length }} 个文件夹 · {{ books.length }} 本漫画</div>
       </div>
 
-      <div v-if="loadingFiles" class="pa-10 text-center">
-        <VProgressCircular indeterminate color="info" size="36" class="mb-3" />
-        <div class="text-body-2 text-medium-emphasis">正在读取 115 目录…</div>
-      </div>
+      <!-- Tab 2: 实时目录浏览与漫画目录配置 -->
+      <div v-else>
+        <VCard v-if="indexConfig.dirs.length" class="pa-3 mb-3" variant="tonal">
+          <div class="d-flex flex-wrap align-center gap-2">
+            <span class="text-caption font-weight-medium me-1">已配置漫画目录：</span>
+            <VChip
+              v-for="dir in indexConfig.dirs"
+              :key="dir.cid"
+              size="small"
+              color="primary"
+              variant="flat"
+              closable
+              prepend-icon="mdi-folder-star-outline"
+              @click="jumpToConfiguredDir(dir)"
+              @click:close="toggleMangaDir(dir)"
+            >
+              {{ dir.name }}
+            </VChip>
+          </div>
+        </VCard>
 
-      <div v-else-if="!folders.length && !books.length" class="pa-10 text-center text-medium-emphasis">
-        <VIcon icon="mdi-folder-open-outline" size="42" class="mb-2 opacity-60" />
-        <div>当前目录没有子文件夹或支持的漫画文件（zip/cbz/rar/cbr/pdf/图片）</div>
-      </div>
-
-      <VList v-else lines="one" class="py-1">
-        <VListItem
-          v-for="folder in folders"
-          :key="`dir-${folder.id}`"
-          prepend-icon="mdi-folder-outline"
-          :title="folder.name"
-          @click="openFolder(folder)"
-        >
-          <template #append>
-            <div class="d-flex align-center gap-2">
+        <VCard variant="outlined">
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3 border-b">
+            <div class="d-flex flex-wrap align-center gap-1">
               <VBtn
+                icon="mdi-arrow-up"
                 variant="text"
                 size="small"
-                color="primary"
-                prepend-icon="mdi-download"
-                :loading="restoreKey === `folder-${folder.id}`"
-                :disabled="Boolean(restoreKey)"
-                @click.stop="restoreFolder(folder)"
-              >
-                取回
-              </VBtn>
-              <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+                title="返回上级目录"
+                :disabled="currentCid === '0' && breadcrumbs.length <= 1"
+                @click="goParent"
+              />
+              <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.id">
+                <VIcon v-if="idx > 0" icon="mdi-chevron-right" size="16" class="text-medium-emphasis" />
+                <VBtn
+                  variant="text"
+                  size="small"
+                  :color="idx === breadcrumbs.length - 1 ? 'primary' : undefined"
+                  @click="jumpBreadcrumb(idx)"
+                >
+                  <span class="text-truncate" style="max-width: min(50vw, 20rem)" :title="crumb.name">{{
+                    crumb.name
+                  }}</span>
+                </VBtn>
+              </template>
             </div>
-          </template>
-        </VListItem>
-
-        <VDivider v-if="folders.length && books.length" class="my-1" />
-
-        <VListItem
-          v-for="book in books"
-          :key="`book-${book.id}`"
-          prepend-icon="mdi-book-open-page-variant-outline"
-          :title="book.name"
-          :subtitle="formatSize(book.size)"
-          @click="openBook(book)"
-        >
-          <template #append>
-            <div class="d-flex align-center gap-2">
+            <div class="d-flex flex-wrap align-center gap-2">
+              <VBtn
+                size="small"
+                :color="isCurrentDirConfigured ? 'success' : 'primary'"
+                :variant="isCurrentDirConfigured ? 'tonal' : 'flat'"
+                :prepend-icon="isCurrentDirConfigured ? 'mdi-folder-check-outline' : 'mdi-folder-plus-outline'"
+                @click="toggleCurrentDir"
+              >
+                {{ isCurrentDirConfigured ? '当前目录已设为漫画目录' : '将当前目录设为漫画目录' }}
+              </VBtn>
+              <U115RenameDialog
+                :key="currentCid"
+                :cid="currentCid"
+                :disabled="loadingFiles || !!restoreKey || !!error"
+                @refresh="loadDirectory(currentCid, true)"
+              />
               <VBtn
                 variant="text"
+                icon="mdi-refresh"
                 size="small"
-                color="primary"
-                prepend-icon="mdi-download"
-                :loading="restoreKey === `book-${book.id}`"
-                :disabled="Boolean(restoreKey)"
-                @click.stop="restoreBook(book)"
-              >
-                取回
-              </VBtn>
-              <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+                aria-label="刷新目录"
+                title="刷新目录"
+                :loading="loadingFiles"
+                @click="loadDirectory(currentCid, true)"
+              />
             </div>
-          </template>
-        </VListItem>
-      </VList>
-    </VCard>
+          </div>
+
+          <div v-if="loadingFiles" class="pa-10 text-center">
+            <VProgressCircular indeterminate color="info" size="36" class="mb-3" />
+            <div class="text-body-2 text-medium-emphasis">正在读取 115 目录…</div>
+          </div>
+
+          <div v-else-if="!folders.length && !books.length" class="pa-10 text-center text-medium-emphasis">
+            <VIcon icon="mdi-folder-open-outline" size="42" class="mb-2 opacity-60" />
+            <div>当前目录没有子文件夹或支持的漫画文件（zip/cbz/rar/cbr/pdf/图片）</div>
+          </div>
+
+          <VList v-else lines="one" class="py-1">
+            <VListItem
+              v-for="folder in folders"
+              :key="`dir-${folder.id}`"
+              prepend-icon="mdi-folder-outline"
+              :title="folder.name"
+              @click="openFolder(folder)"
+            >
+              <template #append>
+                <div class="d-flex align-center gap-1">
+                  <VBtn
+                    variant="text"
+                    size="small"
+                    :color="configuredCidSet.has(folder.id) ? 'success' : 'secondary'"
+                    :prepend-icon="
+                      configuredCidSet.has(folder.id) ? 'mdi-folder-check-outline' : 'mdi-folder-plus-outline'
+                    "
+                    @click.stop="toggleFolderDir(folder)"
+                  >
+                    {{ configuredCidSet.has(folder.id) ? '已添加' : '设为漫画目录' }}
+                  </VBtn>
+                  <VBtn
+                    variant="text"
+                    size="small"
+                    color="primary"
+                    prepend-icon="mdi-download"
+                    :loading="restoreKey === `folder-${folder.id}`"
+                    :disabled="Boolean(restoreKey)"
+                    @click.stop="restoreFolder(folder)"
+                  >
+                    取回
+                  </VBtn>
+                  <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+                </div>
+              </template>
+            </VListItem>
+
+            <VDivider v-if="folders.length && books.length" class="my-1" />
+
+            <VListItem
+              v-for="book in books"
+              :key="`book-${book.id}`"
+              prepend-icon="mdi-book-open-page-variant-outline"
+              :title="book.name"
+              :subtitle="formatSize(book.size)"
+              @click="openBook(book)"
+            >
+              <template #append>
+                <div class="d-flex align-center gap-2">
+                  <VBtn
+                    variant="text"
+                    size="small"
+                    color="primary"
+                    prepend-icon="mdi-download"
+                    :loading="restoreKey === `book-${book.id}`"
+                    :disabled="Boolean(restoreKey)"
+                    @click.stop="restoreBook(book)"
+                  >
+                    取回
+                  </VBtn>
+                  <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+                </div>
+              </template>
+            </VListItem>
+          </VList>
+        </VCard>
+      </div>
+    </template>
+
+    <!-- 索引系列选卷弹窗 -->
+    <VDialog v-model="detailDialog" max-width="640" scrollable>
+      <VCard v-if="detailSeries">
+        <VCardTitle class="d-flex align-center justify-space-between">
+          <span class="text-truncate">{{ detailSeries.title }}</span>
+          <VBtn icon="mdi-close" variant="text" size="small" @click="detailDialog = false" />
+        </VCardTitle>
+        <VCardSubtitle class="pb-2">
+          {{ detailSeries.path }}
+        </VCardSubtitle>
+        <VDivider />
+        <VCardText class="pa-0">
+          <div v-if="detailLoading" class="pa-8 text-center">
+            <VProgressCircular indeterminate color="primary" />
+          </div>
+          <VList v-else-if="detailItems.length" lines="one">
+            <VListItem
+              v-for="vol in detailItems"
+              :key="`${vol.cid}-${vol.id}`"
+              :prepend-icon="vol.kind === 'pictures' ? 'mdi-image-multiple-outline' : 'mdi-book-open-outline'"
+              :title="vol.name"
+              :subtitle="formatSize(vol.size)"
+              @click="openIndexedReader(vol.id, vol.cid)"
+            >
+              <template #append>
+                <div class="d-flex align-center gap-1">
+                  <VBtn
+                    size="small"
+                    variant="text"
+                    color="primary"
+                    prepend-icon="mdi-download"
+                    :loading="restoreKey === `idx-${vol.id}`"
+                    :disabled="Boolean(restoreKey)"
+                    @click.stop="restoreIndexedItem(vol)"
+                  >
+                    取回
+                  </VBtn>
+                  <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+                </div>
+              </template>
+            </VListItem>
+          </VList>
+          <div v-else class="pa-8 text-center text-medium-emphasis">暂无卷话记录</div>
+        </VCardText>
+      </VCard>
+    </VDialog>
+
+    <!-- 索引与定时/防风控设置弹窗 -->
+    <VDialog v-model="configDialog" max-width="580" scrollable>
+      <VCard>
+        <VCardTitle class="d-flex align-center justify-space-between">
+          <span>115 漫画目录与索引设置</span>
+          <VBtn icon="mdi-close" variant="text" size="small" @click="configDialog = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText>
+          <div class="text-subtitle-2 mb-2">已配置的漫画目录</div>
+          <div v-if="configDraft.dirs.length" class="d-flex flex-column gap-2 mb-4">
+            <div
+              v-for="dir in configDraft.dirs"
+              :key="dir.cid"
+              class="d-flex align-center justify-space-between pa-2 rounded border"
+            >
+              <div class="text-truncate me-2">
+                <div class="text-body-2 font-weight-medium text-truncate">{{ dir.name }}</div>
+                <div class="text-caption text-medium-emphasis text-truncate">
+                  {{ dir.path || '/' }} · CID {{ dir.cid }}
+                </div>
+              </div>
+              <VBtn
+                icon="mdi-delete-outline"
+                size="small"
+                variant="text"
+                color="error"
+                aria-label="移除目录"
+                @click="removeDraftDir(dir.cid)"
+              />
+            </div>
+          </div>
+          <VAlert v-else type="info" variant="tonal" class="mb-4">
+            暂未添加目录，请切换到“网盘目录”标签点击“设为漫画目录”。
+          </VAlert>
+
+          <VDivider class="mb-3" />
+          <div class="text-subtitle-2 mb-2">每日定时更新</div>
+          <VSwitch
+            v-model="configDraft.auto_enabled"
+            label="每天定时自动更新 115 索引（每天最多触发一次）"
+            color="primary"
+            density="compact"
+            class="mb-2"
+          />
+          <VRow dense class="mb-3">
+            <VCol cols="6">
+              <VTextField
+                v-model.number="configDraft.hour"
+                type="number"
+                min="0"
+                max="23"
+                label="更新小时 (0-23)"
+                density="compact"
+                variant="outlined"
+                :disabled="!configDraft.auto_enabled"
+              />
+            </VCol>
+            <VCol cols="6">
+              <VTextField
+                v-model.number="configDraft.minute"
+                type="number"
+                min="0"
+                max="59"
+                label="更新分钟 (0-59)"
+                density="compact"
+                variant="outlined"
+                :disabled="!configDraft.auto_enabled"
+              />
+            </VCol>
+          </VRow>
+
+          <VDivider class="mb-3" />
+          <div class="text-subtitle-2 mb-2">防风控参数</div>
+          <VRow dense>
+            <VCol cols="6">
+              <VTextField
+                v-model.number="configDraft.request_delay_ms"
+                type="number"
+                min="300"
+                max="10000"
+                step="100"
+                label="目录请求间隔 (毫秒)"
+                hint="建议 1000~2000ms，自动叠加随机抖动"
+                persistent-hint
+                density="compact"
+                variant="outlined"
+              />
+            </VCol>
+            <VCol cols="6">
+              <VTextField
+                v-model.number="configDraft.max_depth"
+                type="number"
+                min="1"
+                max="10"
+                label="最大递归深度"
+                hint="单次最多请求 500 个目录，连续失败自动熔断"
+                persistent-hint
+                density="compact"
+                variant="outlined"
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-3">
+          <VBtn variant="text" @click="configDialog = false">取消</VBtn>
+          <VSpacer />
+          <VBtn variant="tonal" :loading="savingConfig" @click="saveConfig(false)">仅保存</VBtn>
+          <VBtn color="primary" :loading="savingConfig" :disabled="!configDraft.dirs.length" @click="saveConfig(true)">
+            保存并更新索引
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- 直接打开 3D 书架并默认展示 115 本地索引 -->
+    <GlobalShelfOverlay v-if="show3D" initial-source="115" @close="show3D = false" />
   </div>
 </template>
+
+<style scoped>
+.cloud-index-card {
+  cursor: pointer;
+}
+</style>

@@ -63,6 +63,86 @@ export interface U115RestorePayload {
   target_dir?: string
 }
 
+export interface U115MangaDir {
+  cid: string
+  name: string
+  path: string
+}
+
+export interface U115IndexConfig {
+  dirs: U115MangaDir[]
+  auto_enabled: boolean
+  hour: number
+  minute: number
+  request_delay_ms: number
+  max_depth: number
+}
+
+export interface U115IndexStatus extends U115IndexConfig {
+  configured_dirs: U115MangaDir[]
+  series_count: number
+  book_count: number
+  total_size: number
+  last_sync_at: number | null
+  last_sync_day: string
+  last_sync_status: string
+  last_sync_error: string | null
+  last_sync_requests: number
+  failures: Array<{ path?: string; cid?: string; error?: string }>
+  running: boolean
+  task_id?: number
+  stage?: string
+  processed?: number
+  total?: number
+  current_title?: string
+  requests?: number
+  series_found?: number
+  error?: string | null
+}
+
+export interface U115IndexSeries {
+  id: number
+  root_cid: string
+  root_name: string
+  folder_cid: string
+  title: string
+  raw_name: string
+  path: string
+  author: string
+  year: number | null
+  tags: string[]
+  book_count: number
+  picture_count: number
+  total_size: number
+  first_book_id: number | null
+  first_book_cid: string
+  updated_at: number
+  indexed_at: number
+}
+
+export interface U115IndexItem {
+  id: number
+  file_id: string
+  cid: string
+  name: string
+  title: string
+  kind: 'archive' | 'pictures'
+  size: number
+  modify_time: number | null
+}
+
+export interface U115IndexSeriesList {
+  items: U115IndexSeries[]
+  total: number
+  page: number
+  count: number
+}
+
+export interface U115IndexSeriesDetail {
+  series: U115IndexSeries
+  items: U115IndexItem[]
+}
+
 const root = 'manga/115'
 const quiet = { feedback: 'silent' as const, timeout: 45000 }
 
@@ -82,4 +162,18 @@ export const mangaU115Api = {
     api.post<U115TransferStart>(`${root}/archive`, payload, { feedback: 'all', timeout: 60000 }),
   restore: (payload: U115RestorePayload) =>
     api.post<U115TransferStart>(`${root}/restore`, payload, { feedback: 'all', timeout: 60000 }),
+  getIndexConfig: () => api.get<U115IndexConfig>(`${root}/index/config`, quiet),
+  saveIndexConfig: (payload: U115IndexConfig) =>
+    api.put<U115IndexConfig>(`${root}/index/config`, payload, { feedback: 'all', timeout: 30000 }),
+  getIndexStatus: () => api.get<U115IndexStatus>(`${root}/index/status`, quiet),
+  syncIndex: (rootCids?: string[]) =>
+    api.post<U115TransferStart>(
+      `${root}/index/sync`,
+      { root_cids: rootCids?.length ? rootCids : null },
+      { feedback: 'all', timeout: 30000 },
+    ),
+  listIndexSeries: (params?: { q?: string; root_cid?: string; sort?: string; page?: number; count?: number }) =>
+    api.get<U115IndexSeriesList>(`${root}/index/series`, { ...quiet, params }),
+  getIndexSeriesDetail: (seriesId: number) =>
+    api.get<U115IndexSeriesDetail>(`${root}/index/series/${seriesId}`, quiet),
 }

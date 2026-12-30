@@ -17,6 +17,14 @@ from app.schemas.types import SystemConfigKey
 MANGA_SETTINGS_KEY = SystemConfigKey.MangaSettings
 
 
+class U115MangaDir(BaseModel):
+    """已配置视为漫画目录的 115 网盘文件夹。"""
+
+    cid: str = Field(..., pattern=r"^[0-9]{1,24}$", description="115 目录编号")
+    name: str = Field(..., min_length=1, max_length=256, description="目录显示名称")
+    path: str = Field(default="", max_length=1024, description="可读路径，仅用于展示")
+
+
 class MangaSettings(BaseModel):
     """漫画书架扫描、元数据刮削与下载整理入库配置。"""
 
@@ -31,6 +39,38 @@ class MangaSettings(BaseModel):
     u115_restore_dir: str = Field(
         default="",
         description="115 取回本地目录；留空使用入库目标目录或首个书架目录",
+    )
+    u115_manga_dirs: list[U115MangaDir] = Field(
+        default_factory=list,
+        description="视为漫画目录的 115 网盘目录列表，用于定时/手动建立云书架索引",
+    )
+    u115_index_auto_enabled: bool = Field(
+        default=True,
+        description="是否每天定时更新 115 漫画目录索引",
+    )
+    u115_index_hour: int = Field(
+        default=4,
+        ge=0,
+        le=23,
+        description="每日定时更新 115 索引的小时（0-23）",
+    )
+    u115_index_minute: int = Field(
+        default=30,
+        ge=0,
+        le=59,
+        description="每日定时更新 115 索引的分钟（0-59）",
+    )
+    u115_index_request_delay_ms: int = Field(
+        default=1200,
+        ge=300,
+        le=10000,
+        description="115 索引防风控：每次列举目录的最小间隔（毫秒）",
+    )
+    u115_index_max_depth: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+        description="115 索引递归扫描的最大深度",
     )
     auto_scan_interval_minutes: int = Field(
         default=0,
