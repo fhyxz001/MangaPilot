@@ -9,11 +9,11 @@ from typing import Any
 from sqlalchemy import select
 
 from app.adapters.external.manga_metadata import request_metadata
-from app.application.manga.metadata_sources import configure_transport
 from app.application.manga.archive import convert_to_cbz
 from app.application.manga.comicinfo import comicinfo_from_series_and_item
 from app.application.manga.ingest import ingest_source_path, run_qbittorrent_ingest
 from app.application.manga.metadata import scrape_unmatched_series
+from app.application.manga.metadata_sources import configure_transport
 from app.application.manga.progress import TaskInterrupted, checkpoint, progress_hook
 from app.application.manga.scanner import index_paths, run_shelf_scan
 from app.application.manga.settings import load_manga_settings
@@ -81,6 +81,10 @@ def _dispatch(kind: str, payload: dict) -> dict:
             total = recompute_duplicates(db)
             db.commit()
             return {"duplicates": total}
+    if kind == "transfer115":
+        from app.application.manga.u115_transfer import run_transfer
+
+        return run_transfer(payload)
     raise ValueError("不支持的任务类型")
 
 

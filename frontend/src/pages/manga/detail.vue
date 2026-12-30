@@ -4,6 +4,7 @@ import FavoriteButton from '@/components/manga/FavoriteButton.vue'
 import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
+import { mangaU115Api } from '@/api/mangaU115'
 import { useRoute, useRouter } from 'vue-router'
 import {
   MANGA_STATUS_LABELS,
@@ -29,6 +30,97 @@ const changes = ref<SeriesChange[]>([])
 const historyDialog = ref(false)
 const gaps = ref<{ volumes: string[]; chapters: string[] }>({ volumes: [], chapters: [] })
 let detailSeq = 0
+
+const canArchive = computed(() =>
+  items.value.some(item => !item.missing && !item.is_corrupt && item.availability === 'available'),
+)
+const archiveDialog = ref(false)
+const archiveTarget = ref('/漫画归档')
+const archiveLoading = ref(false)
+const archiveRunning = ref(false)
+const archiveMessage = ref('')
+const archiveError = ref('')
+const archiveProgress = ref('')
+let archiveTimer: ReturnType<typeof setInterval> | undefined
+
+function stopArchivePolling() {
+  if (archiveTimer) {
+    clearInterval(archiveTimer)
+    archiveTimer = undefined
+  }
+}
+
+async function openArchiveDialog() {
+  archiveError.value = ''
+  archiveMessage.value = ''
+  archiveProgress.value = ''
+  archiveRunning.value = false
+  try {
+    const cfg = await mangaApi.getSettings()
+    archiveTarget.value = cfg.u115_archive_dir || '/漫画归档'
+  } catch {
+    archiveTarget.value = '/漫画归档'
+  }
+  archiveDialog.value = true
+}
+
+function pollArchiveTask(taskId: number) {
+  stopArchivePolling()
+  archiveTimer = setInterval(async () => {
+    try {
+      const res = await mangaApi.listTasks(1)
+      const task = res.items.find(item => item.id === taskId)
+      if (!task) return
+      const progress = task.progress || {}
+      const count = progress.total != null ? `${progress.processed ?? 0}/${progress.total}` : ''
+      archiveProgress.value = [count, String(progress.current_title || progress.message || '')]
+        .filter(Boolean)
+        .join(' · ')
+      if (task.status === 'completed') {
+        stopArchivePolling()
+        archiveRunning.value = false
+        archiveMessage.value = '归档完成，本地文件已清理'
+        await loadDetail()
+      } else if (['failed', 'cancelled', 'skipped'].includes(task.status)) {
+        stopArchivePolling()
+        archiveRunning.value = false
+        archiveError.value = task.error || '归档任务未完成'
+        await loadDetail()
+      }
+    } catch {
+      // 网络抖动时继续轮询，关闭弹窗或任务结束即可停止。
+    }
+  }, 2000)
+}
+
+async function startArchive() {
+  if (!series.value || archiveLoading.value || archiveRunning.value) return
+  archiveLoading.value = true
+  archiveError.value = ''
+  archiveMessage.value = ''
+  archiveProgress.value = ''
+  try {
+    const res = await mangaU115Api.archive({
+      series_id: series.value.id,
+      target_dir: archiveTarget.value.trim() || undefined,
+    })
+    if (res.task_id) {
+      archiveRunning.value = true
+      archiveMessage.value = '已加入 115 归档队列，正在上传并核验…'
+      pollArchiveTask(res.task_id)
+    } else {
+      archiveMessage.value = '已加入 115 归档队列'
+    }
+  } catch (error) {
+    archiveError.value = error instanceof Error ? error.message : '归档任务启动失败'
+  } finally {
+    archiveLoading.value = false
+  }
+}
+
+watch(archiveDialog, open => {
+  if (!open) stopArchivePolling()
+})
 
 async function showHistory() {
   changes.value = await mangaApi.history(seriesId.value)
@@ -187,6 +279,7 @@ watch(seriesId, () => {
   scrapeDialog.value = false
 })
 onBeforeUnmount(cancelSearch)
+onBeforeUnmount(stopArchivePolling)
 
 async function runScrapeSearch() {
   const query = scrapeQuery.value?.trim()
@@ -372,6 +465,15 @@ watch(seriesId, loadDetail)
             <VBtn color="primary" prepend-icon="mdi-magnify-scan" @click="openScrape">多源刮削 / 手动纠错</VBtn>
             <FavoriteButton :key="`favorite-${series.id}`" :series-id="series.id" />
             <MangaFollow :key="series.id" :series-id="series.id" />
+            <VBtn
+              v-if="canArchive"
+              variant="tonal"
+              color="info"
+              prepend-icon="mdi-cloud-upload-outline"
+              @click="openArchiveDialog"
+            >
+              归档到 115
+            </VBtn>
             <VersionHub :key="`version-${series.id}`" :series-id="series.id" @changed="loadDetail" />
             <VBtn
               variant="tonal"
@@ -447,6 +549,51 @@ watch(seriesId, loadDetail)
           </div>
         </VCardText>
         <VCardActions><VSpacer /><VBtn @click="historyDialog = false">关闭</VBtn></VCardActions>
+      </VCard>
+    </VDialog>
+    <VDialog v-model="archiveDialog" max-width="620" scrollable>
+      <VCard>
+        <VCardTitle>归档到 115 网盘</VCardTitle>
+        <VDivider />
+        <VCardText>
+          <VAlert type="info" variant="tonal" density="compact" class="mb-3">
+            将本系列可用本地文件上传到指定 115 目录，核验大小后删除本地文件以释放 NAS 空间。归档后可在「115
+            云书架」取回。
+          </VAlert>
+          <VTextField
+            v-model="archiveTarget"
+            label="115 归档目录（网盘路径）"
+            placeholder="/漫画归档"
+            variant="outlined"
+            density="compact"
+            persistent-hint
+            hint="实际会创建「目标目录 / 系列名」并保留原文件名。"
+          />
+          <VAlert v-if="archiveMessage" type="success" variant="tonal" density="compact" class="mt-3">
+            {{ archiveMessage }}
+          </VAlert>
+          <VAlert v-if="archiveProgress" type="info" variant="tonal" density="compact" class="mt-2">
+            {{ archiveProgress }}
+          </VAlert>
+          <VAlert v-if="archiveError" type="error" variant="tonal" density="compact" class="mt-2">
+            {{ archiveError }}
+          </VAlert>
+        </VCardText>
+        <VDivider />
+        <VCardActions>
+          <VSpacer />
+          <VBtn variant="text" @click="archiveDialog = false">关闭</VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-cloud-upload-outline"
+            :loading="archiveLoading"
+            :disabled="!archiveTarget.trim() || archiveRunning"
+            @click="startArchive"
+          >
+            开始归档
+          </VBtn>
+        </VCardActions>
       </VCard>
     </VDialog>
     <!-- 卷/话列表 -->

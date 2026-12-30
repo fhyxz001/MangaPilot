@@ -14,6 +14,7 @@ const kinds: Record<string, string> = {
   duplicate: '重复检测',
   scrape: '元数据刮削',
   follow: '追更与缺卷检查',
+  transfer115: '115 迁移',
 }
 const labels: Record<string, string> = {
   queued: '等待中',

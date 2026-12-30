@@ -2,6 +2,8 @@ import api from '@/api'
 
 export interface MangaSettings {
   library_dirs: string[]
+  u115_archive_dir: string
+  u115_restore_dir: string
   auto_scan_interval_minutes: number
   verify_zip_crc: boolean
   extract_covers: boolean
@@ -116,6 +118,7 @@ export interface MangaSeries {
   item_count: number
   corrupt_count: number
   duplicate_count: number
+  archived_count?: number
   total_size: number
   created_at: number
   updated_at: number
@@ -142,7 +145,7 @@ export interface MangaItem {
   has_comicinfo: boolean
   comicinfo?: Record<string, unknown> | null
   missing: boolean
-  availability: 'available' | 'missing' | 'pending_verify' | 'unreachable' | 'corrupt'
+  availability: 'available' | 'missing' | 'pending_verify' | 'unreachable' | 'corrupt' | 'archived_115'
   resolution?: string | null
   translator?: string | null
   review_reason?: string | null
@@ -258,6 +261,7 @@ export const availabilityLabels = {
   unreachable: '暂不可达',
   missing: '已缺失',
   corrupt: '坏包',
+  archived_115: '已归档115',
 }
 
 export const mangaApi = {

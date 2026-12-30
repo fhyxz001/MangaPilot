@@ -30,6 +30,24 @@ export interface U115Listing {
   books: U115Book[]
 }
 
+export interface U115TransferStart {
+  task_id?: number
+  running?: boolean
+}
+
+export interface U115ArchivePayload {
+  series_id?: number
+  item_ids?: number[]
+  target_dir?: string
+}
+
+export interface U115RestorePayload {
+  cid: string
+  item_id?: number
+  name?: string
+  target_dir?: string
+}
+
 const root = 'manga/115'
 const quiet = { feedback: 'silent' as const, timeout: 45000 }
 
@@ -43,4 +61,8 @@ export const mangaU115Api = {
       ...quiet,
       params: { cid, refresh },
     }),
+  archive: (payload: U115ArchivePayload) =>
+    api.post<U115TransferStart>(`${root}/archive`, payload, { feedback: 'all', timeout: 60000 }),
+  restore: (payload: U115RestorePayload) =>
+    api.post<U115TransferStart>(`${root}/restore`, payload, { feedback: 'all', timeout: 60000 }),
 }

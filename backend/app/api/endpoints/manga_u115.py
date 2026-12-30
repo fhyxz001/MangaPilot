@@ -1,4 +1,4 @@
-"""115 云书架：开放平台设备授权、只读目录、漫画按页读取和独立阅读记录。"""
+"""115 云书架：开放平台设备授权、目录浏览、按页读取、本地归档迁移和独立阅读记录。"""
 
 import hashlib
 import secrets
@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response as ImageResponse
+from pydantic import BaseModel, Field
 
 from app.adapters.external.manga_u115 import clear_cache, read_cloud
 from app.api.dependencies.auth import get_current_active_superuser
@@ -22,11 +23,29 @@ from app.chain.storage import StorageChain
 from app.db.adapters import manga_reader as progress
 from app.schemas.file import FileItem
 from app.schemas.response import Response
+from app.startup.composition.manga import submit
 
 router = ResponseAPIRouter(prefix='/115', dependencies=[Depends(get_current_active_superuser)])
 _auth_lock = threading.Lock()
 _ticket = ''
 _expires = 0.0
+
+
+class ArchiveRequest(BaseModel):
+    """本地漫画归档到 115 的参数。"""
+
+    series_id: int | None = None
+    item_ids: list[int] = Field(default_factory=list)
+    target_dir: str | None = None
+
+
+class RestoreRequest(BaseModel):
+    """115 漫画或目录取回本地的参数。"""
+
+    cid: str | None = None
+    item_id: int | None = None
+    name: str | None = None
+    target_dir: str | None = None
 
 
 def _account() -> tuple[str, str]:
@@ -103,6 +122,44 @@ def disconnect() -> Response[dict]:
         _listing.cache_clear()
         clear_cache()
     return Response(success=True, data={})
+
+
+@router.post('/archive', summary='将本地漫画归档移动到 115 目录')
+def archive(payload: ArchiveRequest) -> Response[dict]:
+    """上传本地漫画到 115 归档目录，核验成功后清理本地源文件。"""
+    if not _account()[1]:
+        raise HTTPException(403, '请先授权 115 网盘')
+    if payload.series_id is None and not payload.item_ids:
+        raise HTTPException(400, '请选择要归档的漫画')
+    if payload.target_dir is not None and len(payload.target_dir.strip()) > 512:
+        raise HTTPException(400, '115 归档目录过长')
+    data = submit('transfer115', {
+        'direction': 'upload',
+        'series_id': payload.series_id,
+        'item_ids': payload.item_ids,
+        'target_dir': payload.target_dir,
+    })
+    return Response(success=True, message='已加入 115 归档队列', data=data)
+
+
+@router.post('/restore', summary='将 115 漫画或目录取回到本地书架')
+def restore(payload: RestoreRequest) -> Response[dict]:
+    """下载 115 文件到本地书架，核验成功后删除网盘源文件。"""
+    if not _account()[1]:
+        raise HTTPException(403, '请先授权 115 网盘')
+    cid = str(payload.cid or '').strip()
+    if not cid.isdecimal() or len(cid) > 24:
+        raise HTTPException(400, '无效的 115 目录编号')
+    if payload.item_id is None and not (payload.name or '').strip():
+        raise HTTPException(400, '请选择要取回的 115 漫画或目录')
+    data = submit('transfer115', {
+        'direction': 'download',
+        'cid': cid,
+        'item_id': payload.item_id,
+        'name': payload.name,
+        'target_dir': payload.target_dir,
+    })
+    return Response(success=True, message='已加入 115 取回队列', data=data)
 
 
 def _id(value: str) -> int:

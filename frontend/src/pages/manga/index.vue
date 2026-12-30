@@ -516,6 +516,7 @@ onActivated(() => {
                 <VChip v-if="series.duplicate_count > 0" size="x-small" color="warning" variant="elevated">
                   重复 {{ series.duplicate_count }}
                 </VChip>
+                <VChip v-if="series.archived_count" size="x-small" color="info" variant="elevated"> 已归档 115 </VChip>
               </div>
             </div>
             <VCardText class="pa-2">
@@ -526,7 +527,11 @@ onActivated(() => {
                 {{ series.authors.length ? series.authors.join(' / ') : '未知作者' }}
               </div>
               <div class="d-flex align-center justify-space-between text-caption mt-1">
-                <span>{{ series.item_count }} 卷/话 · {{ formatBytes(series.total_size) }}</span>
+                <span v-if="series.item_count"
+                  >{{ series.item_count }} 卷/话 · {{ formatBytes(series.total_size) }}</span
+                >
+                <span v-else-if="series.archived_count" class="text-info"> 已归档 {{ series.archived_count }} 项 </span>
+                <span v-else>0 卷/话</span>
                 <span v-if="series.rating" class="text-amber-darken-2">★ {{ series.rating }}</span>
               </div>
             </VCardText>
@@ -633,6 +638,26 @@ onActivated(() => {
             variant="outlined"
             class="mb-3"
           />
+          <VRow dense class="mb-1">
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="settingsForm.u115_archive_dir"
+                label="115 归档目录（网盘路径）"
+                placeholder="/漫画归档"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="settingsForm.u115_restore_dir"
+                label="115 取回本地目录（留空取入库目标/首个书架）"
+                placeholder="/data/library"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+          </VRow>
           <VRow dense>
             <VCol cols="12" sm="6">
               <VTextField

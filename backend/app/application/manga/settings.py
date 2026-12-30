@@ -24,6 +24,14 @@ class MangaSettings(BaseModel):
         default_factory=list,
         description="NAS 漫画书架根目录列表（支持多个挂载路径）",
     )
+    u115_archive_dir: str = Field(
+        default="/漫画归档",
+        description="115 云盘归档目录路径（上传本地漫画时使用）",
+    )
+    u115_restore_dir: str = Field(
+        default="",
+        description="115 取回本地目录；留空使用入库目标目录或首个书架目录",
+    )
     auto_scan_interval_minutes: int = Field(
         default=0,
         ge=0,

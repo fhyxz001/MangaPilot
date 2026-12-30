@@ -23,8 +23,17 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints import (
-    manga_collection, manga_follow, manga_health, manga_quality, manga_reader,
-    manga_rename, manga_social, manga_suwayomi, manga_u115, manga_updates, manga_versions,
+    manga_collection,
+    manga_follow,
+    manga_health,
+    manga_quality,
+    manga_reader,
+    manga_rename,
+    manga_social,
+    manga_suwayomi,
+    manga_u115,
+    manga_updates,
+    manga_versions,
 )
 from app.api.response import ResponseAPIRouter
 from app.application.manga.bangumi import (
@@ -115,6 +124,7 @@ def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] 
         "item_count": int(stats.get("item_count", 0)),
         "corrupt_count": int(stats.get("corrupt_count", 0)),
         "duplicate_count": int(stats.get("duplicate_count", 0)),
+        "archived_count": int(stats.get("archived_count", 0)),
         "total_size": int(stats.get("total_size", 0)),
         "created_at": series.created_at,
         "updated_at": series.updated_at,
@@ -404,7 +414,9 @@ def get_stats(
             func.count().filter(present).label("item_count"),
             func.count().filter(present, MangaItem.is_corrupt.is_(True)).label("corrupt_count"),
             func.count().filter(present, MangaItem.is_duplicate.is_(True)).label("duplicate_count"),
-            func.count().filter(MangaItem.missing.is_(True)).label("missing_count"),
+            func.count().filter(
+                MangaItem.missing.is_(True), MangaItem.availability != "archived_115"
+            ).label("missing_count"),
             func.count().filter(present, MangaItem.has_comicinfo.is_(True)).label("comicinfo_count"),
             func.coalesce(func.sum(MangaItem.file_size).filter(present), 0).label("total_size"),
         ).where(MangaItem.removed_at.is_(None))).mappings().one()
@@ -633,12 +645,19 @@ def list_series(
         totals = (
             select(
                 MangaItem.series_id,
-                func.count().label("item_count"),
-                func.count().filter(MangaItem.is_corrupt.is_(True)).label("corrupt_count"),
-                func.count().filter(MangaItem.is_duplicate.is_(True)).label("duplicate_count"),
-                func.sum(MangaItem.file_size).label("total_size"),
+                func.count().filter(MangaItem.missing.is_(False)).label("item_count"),
+                func.count().filter(
+                    MangaItem.missing.is_(False), MangaItem.is_corrupt.is_(True)
+                ).label("corrupt_count"),
+                func.count().filter(
+                    MangaItem.missing.is_(False), MangaItem.is_duplicate.is_(True)
+                ).label("duplicate_count"),
+                func.coalesce(
+                    func.sum(MangaItem.file_size).filter(MangaItem.missing.is_(False)), 0
+                ).label("total_size"),
+                func.count().filter(MangaItem.availability == "archived_115").label("archived_count"),
             )
-            .where(*active, MangaItem.series_id.in_([row.id for row in page_rows]))
+            .where(MangaItem.removed_at.is_(None), MangaItem.series_id.in_([row.id for row in page_rows]))
             .group_by(MangaItem.series_id)
         )
         stats_map = {row["series_id"]: dict(row) for row in session.execute(totals).mappings()}
@@ -679,6 +698,7 @@ def get_series_detail(
             "item_count": sum(1 for i in items if not i.missing),
             "corrupt_count": sum(1 for i in items if not i.missing and i.is_corrupt),
             "duplicate_count": sum(1 for i in items if not i.missing and i.is_duplicate),
+            "archived_count": sum(1 for i in items if i.availability == "archived_115"),
             "total_size": sum(int(i.file_size or 0) for i in items if not i.missing),
         }
         return _SchemaResponse(

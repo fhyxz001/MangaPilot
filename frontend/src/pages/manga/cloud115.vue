@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
 import { useRoute, useRouter } from 'vue-router'
+import { mangaApi } from '@/api/manga'
 import { mangaU115Api, type U115Book, type U115Folder } from '@/api/mangaU115'
 
 const route = useRoute()
@@ -25,6 +26,10 @@ const currentCid = ref(normalizeCid(route.query.cid))
 const breadcrumbs = ref<Array<{ id: string; name: string }>>([{ id: '0', name: '根目录' }])
 const folders = ref<U115Folder[]>([])
 const books = ref<U115Book[]>([])
+const restoreKey = ref('')
+const restoreMessage = ref('')
+const restoreError = ref('')
+let restoreTimer: ReturnType<typeof setInterval> | undefined
 
 function normalizeCid(raw: unknown): string {
   if (typeof raw === 'string' && /^\d{1,24}$/.test(raw)) return raw
@@ -43,10 +48,78 @@ function formatSize(bytes?: number | null): string {
   return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`
 }
 
+function getErrorMessage(error: unknown, fallback: string) {
+  const value = error as { response?: { status?: number; data?: { message?: string } }; message?: string }
+  return value?.response?.data?.message || value?.message || fallback
+}
+
 function stopPolling() {
   pollingStopped = true
   clearTimeout(pollTimer)
   pollTimer = undefined
+}
+
+function stopRestorePolling() {
+  if (restoreTimer) {
+    clearInterval(restoreTimer)
+    restoreTimer = undefined
+  }
+}
+
+async function startRestore(key: string, payload: { cid: string; item_id?: number; name?: string }) {
+  if (restoreKey.value) return
+  restoreKey.value = key
+  restoreError.value = ''
+  restoreMessage.value = '已加入取回队列，正在下载并核验…'
+  try {
+    const res = await mangaU115Api.restore(payload)
+    if (res.task_id) pollRestoreTask(res.task_id)
+  } catch (err) {
+    restoreKey.value = ''
+    restoreMessage.value = ''
+    restoreError.value = getErrorMessage(err, '取回任务启动失败')
+  }
+}
+
+async function restoreFolder(folder: U115Folder) {
+  if (restoreKey.value) return
+  if (!window.confirm(`将 115 文件夹「${folder.name}」取回到本地书架并删除网盘源文件？`)) return
+  await startRestore(`folder-${folder.id}`, { cid: folder.id, name: folder.name })
+}
+
+async function restoreBook(book: U115Book) {
+  if (restoreKey.value) return
+  if (!window.confirm(`将 115 漫画「${book.name}」取回到本地书架并删除网盘源文件？`)) return
+  await startRestore(`book-${book.id}`, { cid: currentCid.value, item_id: book.id, name: book.name })
+}
+
+function pollRestoreTask(taskId: number) {
+  stopRestorePolling()
+  restoreTimer = setInterval(async () => {
+    try {
+      const res = await mangaApi.listTasks(1)
+      const task = res.items.find(item => item.id === taskId)
+      if (!task) return
+      const progress = task.progress || {}
+      const count = progress.total != null ? `${progress.processed ?? 0}/${progress.total}` : ''
+      restoreMessage.value = [count, String(progress.current_title || progress.message || '')]
+        .filter(Boolean)
+        .join(' · ')
+      if (task.status === 'completed') {
+        stopRestorePolling()
+        restoreKey.value = ''
+        restoreMessage.value = '取回完成，已刷新本地书架'
+        await loadDirectory(currentCid.value, true)
+      } else if (['failed', 'cancelled', 'skipped'].includes(task.status)) {
+        stopRestorePolling()
+        restoreKey.value = ''
+        restoreError.value = task.error || '取回任务未完成'
+        await loadDirectory(currentCid.value, true)
+      }
+    } catch {
+      // 网络抖动时继续轮询，离开页面或任务结束即可停止。
+    }
+  }, 2000)
 }
 
 async function checkStatus() {
@@ -58,8 +131,8 @@ async function checkStatus() {
     if (connected.value) {
       await loadDirectory(currentCid.value)
     }
-  } catch (e: any) {
-    error.value = e?.response?.data?.message || e?.message || '检查 115 授权状态失败'
+  } catch (err) {
+    error.value = getErrorMessage(err, '检查 115 授权状态失败')
   } finally {
     checking.value = false
   }
@@ -80,9 +153,9 @@ async function startQrAuth() {
     qrTip.value = '请使用 115 网盘 App 扫码确认登录'
     pollingStopped = false
     schedulePoll(1500)
-  } catch (e: any) {
+  } catch (err) {
     qrTip.value = ''
-    error.value = e?.response?.data?.message || e?.message || '生成二维码失败，请检查 U115_APP_ID 配置'
+    error.value = getErrorMessage(err, '生成二维码失败，请检查 U115_APP_ID 配置')
   } finally {
     qrLoading.value = false
   }
@@ -136,8 +209,8 @@ async function disconnect() {
     currentCid.value = '0'
     breadcrumbs.value = [{ id: '0', name: '根目录' }]
     await router.replace({ path: '/manga/115', query: {} })
-  } catch (e: any) {
-    error.value = e?.response?.data?.message || e?.message || '断开授权失败'
+  } catch (err) {
+    error.value = getErrorMessage(err, '断开授权失败')
   }
 }
 
@@ -149,15 +222,15 @@ async function loadDirectory(cid: string, refresh = false) {
     currentCid.value = cid
     folders.value = res.folders || []
     books.value = res.books || []
-  } catch (e: any) {
-    const status = e?.response?.status
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status
     if (status === 403) {
       connected.value = false
       folders.value = []
       books.value = []
       error.value = '115 授权已失效，请重新扫码登录'
     } else {
-      error.value = e?.response?.data?.message || e?.message || '读取 115 目录失败'
+      error.value = getErrorMessage(err, '读取 115 目录失败')
     }
   } finally {
     loadingFiles.value = false
@@ -212,6 +285,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPolling()
+  stopRestorePolling()
 })
 </script>
 
@@ -224,7 +298,7 @@ onBeforeUnmount(() => {
           115 云书架
         </h1>
         <p class="text-body-2 text-medium-emphasis mb-0 mt-1">
-          只读浏览 115 网盘漫画目录，压缩包按卷临时缓存、图片目录按页读取，不修改网盘原件
+          浏览 115 网盘漫画目录，压缩包按卷临时缓存、图片目录按页读取；支持将漫画或目录取回本地书架
         </p>
       </div>
       <div class="d-flex flex-wrap gap-2">
@@ -239,15 +313,19 @@ onBeforeUnmount(() => {
           >
             刷新目录
           </VBtn>
-          <VBtn variant="outlined" color="error" prepend-icon="mdi-link-off" @click="disconnect">
-            断开 115
-          </VBtn>
+          <VBtn variant="outlined" color="error" prepend-icon="mdi-link-off" @click="disconnect"> 断开 115 </VBtn>
         </template>
       </div>
     </div>
 
     <VAlert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">
       {{ error }}
+    </VAlert>
+    <VAlert v-if="restoreMessage" type="info" variant="tonal" class="mb-4">
+      {{ restoreMessage }}
+    </VAlert>
+    <VAlert v-if="restoreError" type="error" variant="tonal" class="mb-4" closable @click:close="restoreError = ''">
+      {{ restoreError }}
     </VAlert>
 
     <VCard v-if="checking" class="pa-10 text-center" variant="tonal">
@@ -277,13 +355,7 @@ onBeforeUnmount(() => {
         {{ qrTip }}
       </div>
 
-      <VBtn
-        color="info"
-        size="large"
-        prepend-icon="mdi-qrcode-scan"
-        :loading="qrLoading"
-        @click="startQrAuth"
-      >
+      <VBtn color="info" size="large" prepend-icon="mdi-qrcode-scan" :loading="qrLoading" @click="startQrAuth">
         {{ qrImage ? '刷新二维码' : '生成授权二维码' }}
       </VBtn>
     </VCard>
@@ -315,9 +387,7 @@ onBeforeUnmount(() => {
             目录 ID: {{ currentCid }}
           </VChip>
         </div>
-        <div class="text-caption text-medium-emphasis">
-          {{ folders.length }} 个文件夹 · {{ books.length }} 本漫画
-        </div>
+        <div class="text-caption text-medium-emphasis">{{ folders.length }} 个文件夹 · {{ books.length }} 本漫画</div>
       </div>
 
       <div v-if="loadingFiles" class="pa-10 text-center">
@@ -339,7 +409,20 @@ onBeforeUnmount(() => {
           @click="openFolder(folder)"
         >
           <template #append>
-            <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+            <div class="d-flex align-center gap-2">
+              <VBtn
+                variant="tonal"
+                size="small"
+                color="info"
+                prepend-icon="mdi-download"
+                :loading="restoreKey === `folder-${folder.id}`"
+                :disabled="Boolean(restoreKey)"
+                @click.stop="restoreFolder(folder)"
+              >
+                取回
+              </VBtn>
+              <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+            </div>
           </template>
         </VListItem>
 
@@ -354,9 +437,28 @@ onBeforeUnmount(() => {
           @click="openBook(book)"
         >
           <template #append>
-            <VBtn variant="tonal" size="small" color="primary" prepend-icon="mdi-book-open-outline">
-              阅读
-            </VBtn>
+            <div class="d-flex align-center gap-2">
+              <VBtn
+                variant="tonal"
+                size="small"
+                color="info"
+                prepend-icon="mdi-download"
+                :loading="restoreKey === `book-${book.id}`"
+                :disabled="Boolean(restoreKey)"
+                @click.stop="restoreBook(book)"
+              >
+                取回
+              </VBtn>
+              <VBtn
+                variant="tonal"
+                size="small"
+                color="primary"
+                prepend-icon="mdi-book-open-outline"
+                @click.stop="openBook(book)"
+              >
+                阅读
+              </VBtn>
+            </div>
           </template>
         </VListItem>
       </VList>
