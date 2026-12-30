@@ -1,0 +1,365 @@
+<script setup lang="ts">
+import QRCode from 'qrcode'
+import { useRoute, useRouter } from 'vue-router'
+import { mangaU115Api, type U115Book, type U115Folder } from '@/api/mangaU115'
+
+const route = useRoute()
+const router = useRouter()
+
+const checking = ref(true)
+const connected = ref(false)
+const loadingFiles = ref(false)
+const error = ref('')
+
+// 扫码授权状态
+const qrLoading = ref(false)
+const qrImage = ref('')
+const qrTicket = ref('')
+const qrTip = ref('')
+const qrExpired = ref(false)
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let pollingStopped = false
+
+// 目录状态
+const currentCid = ref(normalizeCid(route.query.cid))
+const breadcrumbs = ref<Array<{ id: string; name: string }>>([{ id: '0', name: '根目录' }])
+const folders = ref<U115Folder[]>([])
+const books = ref<U115Book[]>([])
+
+function normalizeCid(raw: unknown): string {
+  if (typeof raw === 'string' && /^\d{1,24}$/.test(raw)) return raw
+  return '0'
+}
+
+function formatSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let val = bytes
+  let idx = 0
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024
+    idx++
+  }
+  return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`
+}
+
+function stopPolling() {
+  pollingStopped = true
+  clearTimeout(pollTimer)
+  pollTimer = undefined
+}
+
+async function checkStatus() {
+  checking.value = true
+  error.value = ''
+  try {
+    const res = await mangaU115Api.status()
+    connected.value = Boolean(res.connected)
+    if (connected.value) {
+      await loadDirectory(currentCid.value)
+    }
+  } catch (e: any) {
+    error.value = e?.response?.data?.message || e?.message || '检查 115 授权状态失败'
+  } finally {
+    checking.value = false
+  }
+}
+
+async function startQrAuth() {
+  stopPolling()
+  qrLoading.value = true
+  qrExpired.value = false
+  qrImage.value = ''
+  qrTicket.value = ''
+  qrTip.value = '正在生成授权二维码…'
+  error.value = ''
+  try {
+    const res = await mangaU115Api.qr()
+    qrTicket.value = res.ticket
+    qrImage.value = await QRCode.toDataURL(res.content, { width: 220, margin: 2 })
+    qrTip.value = '请使用 115 网盘 App 扫码确认登录'
+    pollingStopped = false
+    schedulePoll(1500)
+  } catch (e: any) {
+    qrTip.value = ''
+    error.value = e?.response?.data?.message || e?.message || '生成二维码失败，请检查 U115_APP_ID 配置'
+  } finally {
+    qrLoading.value = false
+  }
+}
+
+function schedulePoll(delay = 2000) {
+  if (pollingStopped || !qrTicket.value) return
+  clearTimeout(pollTimer)
+  pollTimer = setTimeout(async () => {
+    if (pollingStopped || !qrTicket.value) return
+    try {
+      const res = await mangaU115Api.poll(qrTicket.value)
+      qrTip.value = res.tip || qrTip.value
+      if (res.status === 2) {
+        stopPolling()
+        qrTicket.value = ''
+        qrImage.value = ''
+        connected.value = true
+        currentCid.value = '0'
+        breadcrumbs.value = [{ id: '0', name: '根目录' }]
+        await router.replace({ path: '/manga/115', query: {} })
+        await loadDirectory('0', true)
+        return
+      }
+      if (res.status < 0) {
+        stopPolling()
+        qrExpired.value = true
+        qrTicket.value = ''
+        qrTip.value = res.tip || '二维码已失效，请重新生成'
+        return
+      }
+      schedulePoll(2000)
+    } catch {
+      schedulePoll(3000)
+    }
+  }, delay)
+}
+
+async function disconnect() {
+  if (!window.confirm('确定断开 115 授权并清理本机阅读缓存吗？（不会删除网盘文件）')) return
+  stopPolling()
+  try {
+    await mangaU115Api.disconnect()
+    connected.value = false
+    folders.value = []
+    books.value = []
+    qrImage.value = ''
+    qrTicket.value = ''
+    qrTip.value = ''
+    qrExpired.value = false
+    currentCid.value = '0'
+    breadcrumbs.value = [{ id: '0', name: '根目录' }]
+    await router.replace({ path: '/manga/115', query: {} })
+  } catch (e: any) {
+    error.value = e?.response?.data?.message || e?.message || '断开授权失败'
+  }
+}
+
+async function loadDirectory(cid: string, refresh = false) {
+  loadingFiles.value = true
+  error.value = ''
+  try {
+    const res = await mangaU115Api.files(cid, refresh)
+    currentCid.value = cid
+    folders.value = res.folders || []
+    books.value = res.books || []
+  } catch (e: any) {
+    const status = e?.response?.status
+    if (status === 403) {
+      connected.value = false
+      folders.value = []
+      books.value = []
+      error.value = '115 授权已失效，请重新扫码登录'
+    } else {
+      error.value = e?.response?.data?.message || e?.message || '读取 115 目录失败'
+    }
+  } finally {
+    loadingFiles.value = false
+  }
+}
+
+async function openFolder(folder: U115Folder) {
+  const existingIdx = breadcrumbs.value.findIndex(item => item.id === folder.id)
+  if (existingIdx >= 0) {
+    breadcrumbs.value = breadcrumbs.value.slice(0, existingIdx + 1)
+  } else {
+    breadcrumbs.value = [...breadcrumbs.value, folder]
+  }
+  await router.replace({ path: '/manga/115', query: folder.id === '0' ? {} : { cid: folder.id } })
+  await loadDirectory(folder.id)
+}
+
+async function jumpBreadcrumb(index: number) {
+  const target = breadcrumbs.value[index]
+  if (!target || target.id === currentCid.value) return
+  breadcrumbs.value = breadcrumbs.value.slice(0, index + 1)
+  await router.replace({ path: '/manga/115', query: target.id === '0' ? {} : { cid: target.id } })
+  await loadDirectory(target.id)
+}
+
+async function goParent() {
+  if (breadcrumbs.value.length > 1) {
+    await jumpBreadcrumb(breadcrumbs.value.length - 2)
+    return
+  }
+  if (currentCid.value !== '0') {
+    breadcrumbs.value = [{ id: '0', name: '根目录' }]
+    await router.replace({ path: '/manga/115', query: {} })
+    await loadDirectory('0')
+  }
+}
+
+function openBook(book: U115Book) {
+  router.push({
+    path: '/manga/reader',
+    query: {
+      id: String(book.id),
+      source: '115',
+      cid: currentCid.value,
+    },
+  })
+}
+
+onMounted(() => {
+  void checkStatus()
+})
+
+onBeforeUnmount(() => {
+  stopPolling()
+})
+</script>
+
+<template>
+  <div class="pa-4 pa-md-6">
+    <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-5">
+      <div>
+        <h1 class="text-h5 font-weight-bold d-flex align-center gap-2">
+          <VIcon icon="mdi-cloud-outline" color="info" />
+          115 云书架
+        </h1>
+        <p class="text-body-2 text-medium-emphasis mb-0 mt-1">
+          只读浏览 115 网盘漫画目录，压缩包按卷临时缓存、图片目录按页读取，不修改网盘原件
+        </p>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <VBtn variant="tonal" prepend-icon="mdi-bookshelf" to="/manga">本地书架</VBtn>
+        <template v-if="connected">
+          <VBtn
+            variant="tonal"
+            color="primary"
+            prepend-icon="mdi-refresh"
+            :loading="loadingFiles"
+            @click="loadDirectory(currentCid, true)"
+          >
+            刷新目录
+          </VBtn>
+          <VBtn variant="outlined" color="error" prepend-icon="mdi-link-off" @click="disconnect">
+            断开 115
+          </VBtn>
+        </template>
+      </div>
+    </div>
+
+    <VAlert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">
+      {{ error }}
+    </VAlert>
+
+    <VCard v-if="checking" class="pa-10 text-center" variant="tonal">
+      <VProgressCircular indeterminate color="info" size="40" class="mb-3" />
+      <div class="text-body-2 text-medium-emphasis">正在检查 115 授权状态…</div>
+    </VCard>
+
+    <!-- 未授权：扫码登录 -->
+    <VCard v-else-if="!connected" class="mx-auto pa-6 pa-md-8 text-center" max-width="460" variant="outlined">
+      <VAvatar color="info" variant="tonal" size="64" class="mb-4">
+        <VIcon icon="mdi-qrcode-scan" size="34" />
+      </VAvatar>
+      <h2 class="text-h6 font-weight-bold mb-2">授权登录 115 网盘</h2>
+      <p class="text-body-2 text-medium-emphasis mb-5">
+        点击下方按钮生成授权二维码，使用手机 115 网盘 App 扫码确认即可在线阅读。
+      </p>
+
+      <div v-if="qrImage" class="d-flex flex-column align-center mb-4">
+        <div class="pa-3 rounded-lg bg-white elevation-2 mb-3">
+          <img :src="qrImage" alt="115 授权二维码" width="220" height="220" style="display: block" />
+        </div>
+        <div class="text-body-2" :class="qrExpired ? 'text-error' : 'text-medium-emphasis'">
+          {{ qrTip }}
+        </div>
+      </div>
+      <div v-else-if="qrTip" class="text-body-2 text-medium-emphasis mb-4">
+        {{ qrTip }}
+      </div>
+
+      <VBtn
+        color="info"
+        size="large"
+        prepend-icon="mdi-qrcode-scan"
+        :loading="qrLoading"
+        @click="startQrAuth"
+      >
+        {{ qrImage ? '刷新二维码' : '生成授权二维码' }}
+      </VBtn>
+    </VCard>
+
+    <!-- 已授权：目录浏览 -->
+    <VCard v-else variant="outlined">
+      <div class="d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3 border-b">
+        <div class="d-flex flex-wrap align-center gap-1">
+          <VBtn
+            icon="mdi-arrow-up"
+            variant="text"
+            size="small"
+            title="返回上级目录"
+            :disabled="currentCid === '0' && breadcrumbs.length <= 1"
+            @click="goParent"
+          />
+          <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.id">
+            <VIcon v-if="idx > 0" icon="mdi-chevron-right" size="16" class="text-medium-emphasis" />
+            <VBtn
+              variant="text"
+              size="small"
+              :color="idx === breadcrumbs.length - 1 ? 'primary' : undefined"
+              @click="jumpBreadcrumb(idx)"
+            >
+              {{ crumb.name }}
+            </VBtn>
+          </template>
+          <VChip v-if="breadcrumbs.length === 1 && currentCid !== '0'" size="small" variant="tonal" class="ms-2">
+            目录 ID: {{ currentCid }}
+          </VChip>
+        </div>
+        <div class="text-caption text-medium-emphasis">
+          {{ folders.length }} 个文件夹 · {{ books.length }} 本漫画
+        </div>
+      </div>
+
+      <div v-if="loadingFiles" class="pa-10 text-center">
+        <VProgressCircular indeterminate color="info" size="36" class="mb-3" />
+        <div class="text-body-2 text-medium-emphasis">正在读取 115 目录…</div>
+      </div>
+
+      <div v-else-if="!folders.length && !books.length" class="pa-10 text-center text-medium-emphasis">
+        <VIcon icon="mdi-folder-open-outline" size="42" class="mb-2 opacity-60" />
+        <div>当前目录没有子文件夹或支持的漫画文件（zip/cbz/rar/cbr/pdf/图片）</div>
+      </div>
+
+      <VList v-else lines="one" class="py-1">
+        <VListItem
+          v-for="folder in folders"
+          :key="`dir-${folder.id}`"
+          prepend-icon="mdi-folder-outline"
+          :title="folder.name"
+          @click="openFolder(folder)"
+        >
+          <template #append>
+            <VIcon icon="mdi-chevron-right" size="18" class="text-medium-emphasis" />
+          </template>
+        </VListItem>
+
+        <VDivider v-if="folders.length && books.length" class="my-1" />
+
+        <VListItem
+          v-for="book in books"
+          :key="`book-${book.id}`"
+          prepend-icon="mdi-book-open-page-variant-outline"
+          :title="book.name"
+          :subtitle="formatSize(book.size)"
+          @click="openBook(book)"
+        >
+          <template #append>
+            <VBtn variant="tonal" size="small" color="primary" prepend-icon="mdi-book-open-outline">
+              阅读
+            </VBtn>
+          </template>
+        </VListItem>
+      </VList>
+    </VCard>
+  </div>
+</template>

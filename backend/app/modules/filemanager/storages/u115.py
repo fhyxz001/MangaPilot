@@ -606,7 +606,7 @@ class U115Pan(StorageBase, metaclass=Singleton):
                 return None
             expires_in = tokens.get("expires_in", 0)
             refresh_time = tokens.get("refresh_time", 0)
-            if expires_in and refresh_time + expires_in < int(time.time()):
+            if expires_in and int(refresh_time or 0) + int(expires_in) <= int(time.time()) + 60:
                 refreshed_tokens = self.__refresh_access_token(refresh_token)
                 if refreshed_tokens:
                     tokens = {**tokens, **refreshed_tokens}
@@ -717,12 +717,15 @@ class U115Pan(StorageBase, metaclass=Singleton):
             result = resp.json()
             if result.get("code") != 0 or not result.get("data"):
                 return {}, result.get("message")
-            if result["data"]["status"] == 2:
+            status = int(result["data"]["status"])
+            if status == 2:
                 tokens = self.__get_access_token()
-                self.set_config({"refresh_time": int(time.time()), **tokens})
+                if not tokens.get('access_token') or not tokens.get('refresh_token'):
+                    return {}, '115 授权响应缺少令牌，请重新扫码'
+                self.set_config({**tokens, 'refresh_time': int(time.time()), 'reader_scope': secrets.token_hex(16)})
             return {
-                "status": result["data"]["status"],
-                "tip": result["data"]["msg"],
+                "status": status,
+                "tip": result["data"].get("msg") or "",
             }, ""
         except HttpRequestError as e:
             return {}, str(e)
@@ -1954,8 +1957,8 @@ class U115Pan(StorageBase, metaclass=Singleton):
         download_url = list(download_info.values())[0].get("url", {}).get("url")
         if not download_url:
             return None
-        ua = getattr(self._request_utils, "_ua", None) or str(get_runtime_setting("NORMAL_USER_AGENT"))
-        return str(download_url), {"User-Agent": str(ua)}
+        # 下载直链绑定申请时的 UA，独立下载请求不携带开放平台令牌。
+        return str(download_url), {"User-Agent": "W115Storage/2.0"}
 
     def download(self, fileitem: _SchemaFileItem, path: Optional[Path] = None) -> Optional[Path]:
         """

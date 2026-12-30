@@ -29,14 +29,49 @@ export interface ReadingEntry extends ReaderPart {
   cover: string | null
 }
 
+/** 阅读来源：本地书库或 115 云书架。 */
+export interface ReaderSource {
+  source?: '115'
+  cid?: string
+}
+
 type SaveResult = { saved: true; revision: number } | ({ saved: false } & ReaderPosition)
-const root = 'manga/reader'
+const localRoot = 'manga/reader'
+const cloudRoot = 'manga/115/reader'
 const quiet = { feedback: 'silent' as const, timeout: 35000 }
+
+function resolveRoot(cloud?: ReaderSource) {
+  return cloud?.source === '115' && cloud.cid ? cloudRoot : localRoot
+}
+
+function resolveParams(cloud?: ReaderSource) {
+  return cloud?.source === '115' && cloud.cid ? { cid: cloud.cid } : undefined
+}
+
 export const readerApi = {
-  book: (id: number) => api.get<ReaderBook>(`${root}/${id}`, quiet),
-  recent: () => api.get<ReadingEntry[]>(`${root}/recent`, quiet),
-  page: (book: ReaderBook, page: number) => `/api/v1/${root}/${book.id}/pages/${page}?v=${book.version}`,
-  save: (id: number, position: ReaderPosition) => api.post<SaveResult>(`${root}/${id}/progress`, position, quiet),
-  mark: (id: number, page: number, enabled: boolean) =>
-    api.post<{ bookmarks: number[] }>(`${root}/${id}/bookmark`, { page, enabled }, quiet),
+  book: (id: number, cloud?: ReaderSource) =>
+    api.get<ReaderBook>(`${resolveRoot(cloud)}/${id}`, {
+      ...quiet,
+      params: resolveParams(cloud),
+    }),
+  recent: () => api.get<ReadingEntry[]>(`${localRoot}/recent`, quiet),
+  page: (book: ReaderBook, page: number, cloud?: ReaderSource) => {
+    const query = new URLSearchParams({ v: book.version })
+    if (cloud?.source === '115' && cloud.cid) query.set('cid', cloud.cid)
+    return `/api/v1/${resolveRoot(cloud)}/${book.id}/pages/${page}?${query.toString()}`
+  },
+  save: (id: number, position: ReaderPosition, cloud?: ReaderSource) =>
+    api.post<SaveResult>(`${resolveRoot(cloud)}/${id}/progress`, position, {
+      ...quiet,
+      params: resolveParams(cloud),
+    }),
+  mark: (id: number, page: number, enabled: boolean, cloud?: ReaderSource) =>
+    api.post<{ bookmarks: number[] }>(
+      `${resolveRoot(cloud)}/${id}/bookmark`,
+      { page, enabled },
+      {
+        ...quiet,
+        params: resolveParams(cloud),
+      },
+    ),
 }

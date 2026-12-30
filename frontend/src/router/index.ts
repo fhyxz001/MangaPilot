@@ -37,6 +37,11 @@ const router = createRouter({
           meta: { keepAlive: true, permission: 'manage' },
         },
         {
+          path: '/manga/115',
+          component: () => import('../pages/manga/cloud115.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
           path: '/manga/manage',
           component: () => import('../pages/manga/manage.vue'),
           meta: { keepAlive: false, permission: 'manage' },

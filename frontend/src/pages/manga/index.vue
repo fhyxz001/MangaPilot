@@ -414,6 +414,7 @@ onActivated(() => {
           多源刮削未匹配
         </VBtn>
         <MangaFollow />
+        <VBtn color="info" variant="tonal" prepend-icon="mdi-cloud-outline" to="/manga/115">115 云书架</VBtn>
         <VBtn color="primary" variant="tonal" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage"
           >漫画管理</VBtn
         >

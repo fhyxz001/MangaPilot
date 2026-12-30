@@ -36,6 +36,15 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       permission: 'search',
     },
     {
+      title: '115 云书架',
+      icon: 'mdi-cloud-outline',
+      iconColor: 'info',
+      to: '/manga/115',
+      header: t('menu.start'),
+      admin: false,
+      permission: 'manage',
+    },
+    {
       title: '漫画管理',
       icon: 'mdi-bookshelf',
       iconColor: 'primary',

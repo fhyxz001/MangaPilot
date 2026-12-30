@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints import (
     manga_collection, manga_follow, manga_health, manga_quality, manga_reader,
-    manga_rename, manga_social, manga_updates, manga_versions,
+    manga_rename, manga_social, manga_u115, manga_updates, manga_versions,
 )
 from app.api.response import ResponseAPIRouter
 from app.application.manga.bangumi import BangumiError, BangumiNotFound
@@ -68,6 +68,7 @@ from app.startup.composition.manga import control, submit, task_status
 
 router = ResponseAPIRouter()
 router.include_router(manga_reader.router)
+router.include_router(manga_u115.router)
 router.include_router(manga_rename.router)
 router.include_router(manga_follow.router)
 router.include_router(manga_health.router)

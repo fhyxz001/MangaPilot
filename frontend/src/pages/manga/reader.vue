@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { readerApi, type ReaderBook, type ReaderPosition } from '@/api/mangaReader'
+import { readerApi, type ReaderBook, type ReaderPosition, type ReaderSource } from '@/api/mangaReader'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,6 +49,14 @@ watch([mode, fit, rtl, tone], () => {
   }
 })
 const itemId = computed(() => Number(route.query.id))
+const cloudSource = computed<ReaderSource | undefined>(() => {
+  const source = route.query.source
+  const cid = route.query.cid
+  if (source === '115' && typeof cid === 'string' && /^\d{1,24}$/.test(cid)) {
+    return { source: '115', cid }
+  }
+  return undefined
+})
 const currentIndex = computed(() => book.value?.parts.findIndex(p => p.id === book.value?.id) ?? -1)
 const previous = computed(() => book.value?.parts[currentIndex.value - 1])
 const next = computed(() => book.value?.parts[currentIndex.value + 1])
@@ -93,11 +101,15 @@ function persist(): Promise<void> {
     try {
       while (dirty.value && target === book.value) {
         dirty.value = false
-        const res = await readerApi.save(target.id, {
-          revision: target.revision,
-          page: page.value,
-          finished: target.finished,
-        })
+        const res = await readerApi.save(
+          target.id,
+          {
+            revision: target.revision,
+            page: page.value,
+            finished: target.finished,
+          },
+          cloudSource.value,
+        )
         if (target !== book.value) return
         if (!res.saved) {
           conflict.value = res
@@ -151,7 +163,7 @@ async function open() {
   attempts.value = {}
   try {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请从漫画详情页选择有效的卷或话')
-    const data = await readerApi.book(id)
+    const data = await readerApi.book(id, cloudSource.value)
     if (seq !== generation) return
     book.value = data
     page.value = data.page
@@ -171,7 +183,7 @@ async function sync() {
   if (!active.value || document.hidden || !target || saving.value || conflict.value) return
   if (dirty.value) return persist()
   try {
-    const remote = await readerApi.book(target.id)
+    const remote = await readerApi.book(target.id, cloudSource.value)
     if (target !== book.value || dirty.value || saving.value || remote.revision < target.revision) return
     target.bookmarks = remote.bookmarks
     if (remote.revision > target.revision) {
@@ -189,7 +201,7 @@ async function toggleMark() {
   if (!target || marking.value) return
   marking.value = true
   try {
-    const res = await readerApi.mark(target.id, page.value, !marked.value)
+    const res = await readerApi.mark(target.id, page.value, !marked.value, cloudSource.value)
     target.bookmarks = res.bookmarks
   } catch {
     notify('书签保存失败，请重试')
@@ -205,8 +217,14 @@ async function changePart(id?: number, finish = false) {
   }
   await persist()
   if (dirty.value || conflict.value) return
-  if (id) await router.replace({ path: '/manga/reader', query: { id } })
-  else {
+  if (id) {
+    const query: Record<string, string> = { id: String(id) }
+    if (cloudSource.value?.source === '115' && cloudSource.value.cid) {
+      query.source = '115'
+      query.cid = cloudSource.value.cid
+    }
+    await router.replace({ path: '/manga/reader', query })
+  } else {
     tools.value = true
     notify('已读完本卷')
   }
@@ -215,7 +233,9 @@ async function leave() {
   await persist()
   if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
   if (router.options.history.state.back) router.back()
-  else if (book.value?.series_id) await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
+  else if (cloudSource.value?.source === '115') {
+    await router.replace({ path: '/manga/115', query: cloudSource.value.cid ? { cid: cloudSource.value.cid } : undefined })
+  } else if (book.value?.series_id) await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
   else await router.replace('/manga')
 }
 function jump(n: number) {
@@ -259,7 +279,7 @@ function preload() {
     img.onload = () => {
       if (target === book.value && img.naturalWidth > img.naturalHeight) landscape.value.add(n)
     }
-    img.src = readerApi.page(target, n) + '&r=' + (attempts.value[n] || 0)
+    img.src = readerApi.page(target, n, cloudSource.value) + '&r=' + (attempts.value[n] || 0)
   }
 }
 function retryPage(n: number) {
@@ -469,7 +489,7 @@ onBeforeUnmount(stop)
               <img
                 v-else
                 :key="attempts[n]"
-                :src="readerApi.page(book, n) + '&r=' + (attempts[n] || 0)"
+                :src="readerApi.page(book, n, cloudSource) + '&r=' + (attempts[n] || 0)"
                 :loading="mode === 'scroll' && Math.abs(n - page) > 2 ? 'lazy' : 'eager'"
                 :alt="`第 ${n} 页`"
                 :class="{ pending: !loaded.has(n) }"
