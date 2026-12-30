@@ -76,12 +76,12 @@
 ## 已完成（第五批：Bangumi 刮削功能增强）
 
 - **Bangumi 专用刮削客户端**（`backend/app/application/manga/bangumi.py`）：
-  - 封装 Bangumi Open API：v0 书籍检索（失败回退旧版 `/search/subject`）、`/v0/subjects/{id}` 详情、`/v0/subjects/{id}/persons` 制作人员；带全局请求限速、429/5xx 退避重试与友好错误信息，支持可选 Token，并兼容系统级 `BANGUMI_PROXY_ENABLE`/`BANGUMI_API_DOMAIN` 代理配置。
+  - 封装 Bangumi Open API：v0 书籍检索（仅在 v0 接口报错时回退旧版 `/search/subject`，空结果直接返回）、`/v0/subjects/{id}` 详情、`/v0/subjects/{id}/persons` 制作人员；带全局请求限速、429/5xx 退避重试与友好错误信息，支持可选 Token，并兼容系统级 `BANGUMI_PROXY_ENABLE`/`BANGUMI_API_DOMAIN`/`BANGUMI_IMAGE_DOMAIN`（自动补全协议头）。
   - 完整归一化条目数据：中日英标题与别名（含「版本:xx」嵌套版本名）、作者/社团、出版社/连载杂志、标签 Top20、册数/话数、年份、评分/排名/评分数、简介；连载状态结合 `连载状态` infobox、`结束`/`开始` 日期与标签综合判断（修复此前状态恒为 unknown 的问题）。
   - 标题匹配评分（精确/包含/编辑距离 + 单卷后缀降权），供候选排序与自动刮削阈值过滤。
-  - 封面仅允许 Bangumi 图片域名下载，原子写入封面缓存目录 `bangumi-{series_id}-{url摘要}.{ext}`，替换封面时清理旧缓存。
-- **刮削服务重构**（`backend/app/application/manga/metadata.py`）：数据源收敛为 Bangumi 单源；应用候选前按 Bangumi ID 重新拉取最新详情；自动刮削最低匹配分 0.82 防误配，支持多次候选标题检索（主标题/中文名/日文名）；`scrape-all` 改为后台线程执行并暴露 `scrape` 进度（total/processed/matched/missed/current_title/details），支持 `force=true` 刷新全部未锁定系列。
-- **API 扩展**（`backend/app/api/endpoints/manga.py`）：新增 `GET /metadata/subject/{subject_id}`（按 Bangumi ID 精确匹配）、`GET /metadata/scrape/status`；`/metadata/search` 支持 `limit`；`/metadata/scrape-all` 改为异步启动；`/stats` 增加 `scrape` 状态；图片代理白名单收敛为 Bangumi 域名；设置默认数据源改为 `["bangumi"]`。
+  - 统一封面拉取 helper（`fetch_cover_image`）：仅允许 Bangumi/AniList/MangaDex 图片域名下载，支持 `PROXY_HOST` 与 `BANGUMI_IMAGE_DOMAIN`，逐跳校验重定向防 SSRF，原子写入封面缓存目录 `bangumi-{series_id}-{url摘要}.{ext}`，替换封面时清理旧缓存。
+- **刮削服务与多源支持**（`backend/app/application/manga/metadata.py`、`metadata_sources.py`）：当前支持 Bangumi / AniList / MangaDex 三源（默认优先 `["bangumi"]`）；应用候选前按条目 ID 重新拉取最新详情；自动刮削最低匹配分 0.82 防误配，支持多次候选标题检索（主标题/中文名/日文名）；`scrape-all` 改为后台任务执行并暴露 `scrape` 进度（total/processed/matched/missed/current_title/details），支持 `force=true` 刷新全部未锁定系列。
+- **API 扩展**（`backend/app/api/endpoints/manga.py`）：新增 `GET /metadata/subject/{subject_id}`（支持 `source` 参数按条目 ID 精确匹配）、`GET /metadata/scrape/status`；`/metadata/search` 支持 `limit` 与 `sources`；`/metadata/scrape-all` 改为异步启动；`/stats` 增加 `scrape` 状态；`/proxy-image` 复用 `fetch_cover_image` 统一代理、域名白名单与逐跳重定向校验；设置默认数据源为 `["bangumi"]`。
 - **前端界面**：
   - 详情页（`frontend/src/pages/manga/detail.vue`）：刮削弹窗改为 Bangumi 候选卡片（封面、中文/日文标题、年份、状态、卷/话数、评分排名、作者、出版社、标签、简介、Bangumi 页面外链），支持输入 Bangumi 条目 ID 精确匹配，应用按钮带 loading 防重复提交，标题显示来源条目链接。
   - 书架页（`frontend/src/pages/manga/index.vue`）：新增刮削进度条并随统计轮询自动刷新书架；按钮改为「刮削未匹配（Bangumi）」。

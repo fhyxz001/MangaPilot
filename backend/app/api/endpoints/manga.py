@@ -13,9 +13,7 @@ import hashlib
 import time
 from pathlib import Path
 from typing import Any, Literal, Optional
-from urllib.parse import urlparse
 
-import httpx
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.responses import Response as FastAPIResponse
@@ -29,7 +27,12 @@ from app.api.endpoints import (
     manga_rename, manga_social, manga_u115, manga_updates, manga_versions,
 )
 from app.api.response import ResponseAPIRouter
-from app.application.manga.bangumi import BangumiError, BangumiNotFound
+from app.application.manga.bangumi import (
+    BangumiCoverHostError,
+    BangumiError,
+    BangumiNotFound,
+    fetch_cover_image,
+)
 from app.application.manga.ingest import (
     get_ingest_status,
     list_completed_candidates,
@@ -433,43 +436,17 @@ def get_cover(filename: str) -> FileResponse:
     return FileResponse(target, media_type="image/jpeg")
 
 
-_ALLOWED_PROXY_HOSTS = frozenset({
-    "lain.bgm.tv",
-    "cover.bangumi.tv",
-    "api.bgm.tv",
-    "bgm.tv",
-    "s4.anilist.co",
-    "s.anilist.co",
-    "uploads.mangadex.org",
-})
-
-
 @router.get("/proxy-image", summary="代理加载外部刮削源封面缩略图（解决 ORB/防盗链拦截）")
 def proxy_cover_image(url: str = Query(..., min_length=8)) -> FastAPIResponse:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or (parsed.hostname or "").lower() not in _ALLOWED_PROXY_HOSTS:
-        raise HTTPException(status_code=400, detail="不支持的图片代理域名")
     try:
-        with httpx.Client(
-            timeout=10.0,
-            headers={"User-Agent": "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"},
-            follow_redirects=True,
-        ) as client:
-            resp = client.get(url)
-            resp.raise_for_status()
-            final_host = (resp.url.host or "").lower()
-            if final_host not in _ALLOWED_PROXY_HOSTS:
-                raise HTTPException(status_code=400, detail="图片重定向目标不在允许列表")
-            ctype = (resp.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip()
-            if not ctype.startswith("image/"):
-                raise HTTPException(status_code=502, detail="目标响应不是图片")
-            return FastAPIResponse(
-                content=resp.content,
-                media_type=ctype,
-                headers={"Cache-Control": "public, max-age=86400"},
-            )
-    except HTTPException:
-        raise
+        content, ctype = fetch_cover_image(url, timeout=10.0)
+        return FastAPIResponse(
+            content=content,
+            media_type=ctype,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    except BangumiCoverHostError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     except Exception as error:
         raise HTTPException(status_code=502, detail=f"拉取外部封面失败：{error}") from error
 

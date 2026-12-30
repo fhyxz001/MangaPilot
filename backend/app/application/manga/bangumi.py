@@ -31,6 +31,10 @@ USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
 _SUBJECT_TYPE_BOOK = 1
 _DEFAULT_MIN_INTERVAL = 0.35
 _PROXY_IMAGE_PATH = "/api/v1/manga/proxy-image"
+_BANGUMI_IMAGE_HOSTS = frozenset({
+    "lain.bgm.tv",
+    "cover.bangumi.tv",
+})
 _ALLOWED_COVER_HOSTS = frozenset({
     "uploads.mangadex.org",
     "s4.anilist.co",
@@ -40,6 +44,8 @@ _ALLOWED_COVER_HOSTS = frozenset({
     "api.bgm.tv",
     "bgm.tv",
 })
+ALLOWED_COVER_HOSTS = _ALLOWED_COVER_HOSTS
+_MAX_COVER_REDIRECTS = 3
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _VOLUME_SUFFIX_RE = re.compile(
@@ -79,6 +85,10 @@ class BangumiNetworkError(BangumiError):
 
 class BangumiNotFound(BangumiError):
     """Bangumi 条目不存在。"""
+
+
+class BangumiCoverHostError(BangumiError):
+    """封面地址或重定向目标不在允许域名内。"""
 
 
 _cooldown_until = 0.0
@@ -125,16 +135,38 @@ def _resolve_proxy() -> Optional[str]:
         return None
 
 
+def _normalize_base_url(raw: str) -> str:
+    """规范化代理/API 基地址，缺少协议头时默认补全 https://。"""
+    text = str(raw or "").strip().rstrip("/")
+    if not text:
+        return ""
+    if not text.startswith(("http://", "https://")):
+        text = f"https://{text}"
+    return text
+
+
 def _resolve_api_base() -> str:
     """读取系统级 Bangumi 代理配置，未启用或未配置时使用官方地址。"""
     try:
         if bool(get_runtime_setting("BANGUMI_PROXY_ENABLE", False)):
-            domain = str(get_runtime_setting("BANGUMI_API_DOMAIN", "") or "").strip()
+            domain = _normalize_base_url(get_runtime_setting("BANGUMI_API_DOMAIN", ""))
             if domain:
-                return domain.rstrip("/")
+                return domain
     except Exception:
         pass
     return DEFAULT_API_BASE
+
+
+def _resolve_image_proxy_base() -> Optional[str]:
+    """读取系统级 Bangumi 图片代理域名（启用 Bangumi 代理时生效）。"""
+    try:
+        if bool(get_runtime_setting("BANGUMI_PROXY_ENABLE", False)):
+            domain = _normalize_base_url(get_runtime_setting("BANGUMI_IMAGE_DOMAIN", ""))
+            if domain:
+                return domain
+    except Exception:
+        pass
+    return None
 
 
 def _strip_html(text: Any) -> str:
@@ -478,7 +510,7 @@ class BangumiClient:
         min_interval: float = _DEFAULT_MIN_INTERVAL,
     ) -> None:
         self.token = str(token or "").strip() or get_bangumi_api_key()
-        self.base_url = (str(base_url or "").strip() or _resolve_api_base()).rstrip("/")
+        self.base_url = _normalize_base_url(base_url) or _resolve_api_base()
         self.timeout = timeout
         self.min_interval = min_interval
         headers = {
@@ -596,18 +628,15 @@ class BangumiClient:
             items = data.get("data") if isinstance(data, dict) else None
             if not isinstance(items, list):
                 raise BangumiError("Bangumi 搜索响应缺少结果列表")
-            hits = [item for item in items if isinstance(item, dict) and item.get("id")]
-            if hits:
-                return hits
+            return [item for item in items if isinstance(item, dict) and item.get("id")]
         except (BangumiRateLimited, BangumiNetworkError):
             raise
         except BangumiError as error:
             logger.warning(f"Bangumi v0 检索失败，尝试旧版接口：{error}")
-            return self._legacy_search(query, limit=page_size)
-        try:
-            return self._legacy_search(query, limit=page_size)
-        except BangumiNotFound:
-            return []
+            try:
+                return self._legacy_search(query, limit=page_size)
+            except BangumiNotFound:
+                return []
 
     def _legacy_search(self, keyword: str, *, limit: int) -> list[dict[str, Any]]:
         data = self._request(
@@ -704,6 +733,76 @@ def fetch_bangumi_candidate(subject_id: Any, *, token: str = "") -> dict[str, An
     return subject_to_candidate(subject, persons)
 
 
+def fetch_cover_image(
+    cover_url: Optional[str],
+    *,
+    timeout: float = 15.0,
+) -> tuple[bytes, str]:
+    """
+    下载允许列表中的封面图片，逐跳校验重定向域名并支持系统代理与 BANGUMI_IMAGE_DOMAIN。
+
+    图片 CDN 请求不携带任何授权令牌。
+    """
+    url = _normalize_cover(cover_url)
+    if not url:
+        raise BangumiCoverHostError(f"不支持的封面地址：{cover_url}")
+    parsed = httpx.URL(url)
+    host = (parsed.host or "").lower()
+    if parsed.scheme != "https" or host not in _ALLOWED_COVER_HOSTS:
+        raise BangumiCoverHostError(f"不支持的封面域名：{url}")
+
+    allowed_hosts = set(_ALLOWED_COVER_HOSTS)
+    allowed_schemes = {"https"}
+    image_proxy_base = _resolve_image_proxy_base() if host in _BANGUMI_IMAGE_HOSTS else None
+    if image_proxy_base:
+        proxy_parsed = httpx.URL(image_proxy_base)
+        proxy_host = (proxy_parsed.host or "").lower()
+        if proxy_parsed.scheme in {"http", "https"} and proxy_host:
+            base_path = proxy_parsed.path.rstrip("/")
+            target_path = f"{base_path}{parsed.path}" if base_path else parsed.path
+            url = str(proxy_parsed.copy_with(path=target_path, query=parsed.query or None, fragment=None))
+            allowed_hosts.add(proxy_host)
+            allowed_schemes.add(proxy_parsed.scheme)
+
+    proxy = _resolve_proxy()
+    client_kwargs: dict[str, Any] = {
+        "follow_redirects": False,
+        "timeout": timeout,
+    }
+    if proxy:
+        client_kwargs["proxy"] = proxy
+
+    current_url = url
+    with httpx.Client(**client_kwargs) as client:
+        for _ in range(_MAX_COVER_REDIRECTS + 1):
+            cur = httpx.URL(current_url)
+            cur_host = (cur.host or "").lower()
+            if cur.scheme not in allowed_schemes or cur_host not in allowed_hosts:
+                raise BangumiCoverHostError("封面重定向目标不在允许域名内")
+            headers = {
+                "User-Agent": USER_AGENT,
+                "Referer": f"{cur.scheme}://{cur_host}/",
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            }
+            response = client.get(current_url, headers=headers)
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("location", "").strip()
+                if not location:
+                    raise BangumiError("封面重定向缺少目标地址")
+                current_url = str(cur.join(location))
+                continue
+            if response.status_code != 200:
+                raise BangumiError(f"下载封面失败：HTTP {response.status_code}")
+            content_type = (response.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
+            if not content_type.startswith("image/"):
+                raise BangumiError("封面响应不是图片")
+            content = response.content
+            if not content:
+                raise BangumiError("封面内容为空")
+            return content, content_type
+    raise BangumiError("封面重定向次数过多")
+
+
 def download_cover_to_cache(
     series_id: int,
     cover_url: Optional[str],
@@ -719,35 +818,7 @@ def download_cover_to_cache(
     url = _normalize_cover(cover_url)
     if not url:
         return None
-    parsed = httpx.URL(url)
-    if parsed.scheme != "https" or (parsed.host or "").lower() not in _ALLOWED_COVER_HOSTS:
-        raise BangumiError(f"不支持的封面地址：{url}")
-    # 图片 CDN 不应收到 Bangumi 访问令牌。
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Referer": f"https://{parsed.host}/",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-    }
-    proxy = _resolve_proxy()
-    get_kwargs: dict[str, Any] = {
-        "headers": headers,
-        "follow_redirects": False,
-        "timeout": timeout,
-    }
-    if proxy:
-        get_kwargs["proxy"] = proxy
-    response = httpx.get(url, **get_kwargs)
-    if response.status_code != 200:
-        raise BangumiError(f"下载封面失败：HTTP {response.status_code}")
-    final_host = (response.url.host or "").lower()
-    if final_host not in _ALLOWED_COVER_HOSTS:
-        raise BangumiError("封面下载重定向目标不在允许域名内")
-    content_type = (response.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
-    if not content_type.startswith("image/"):
-        raise BangumiError("封面响应不是图片")
-    content = response.content
-    if not content:
-        raise BangumiError("封面内容为空")
+    content, content_type = fetch_cover_image(url, timeout=timeout)
 
     ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(content_type, ".jpg")
     digest = hashlib.sha1(url.encode("utf-8", errors="ignore")).hexdigest()[:8]
