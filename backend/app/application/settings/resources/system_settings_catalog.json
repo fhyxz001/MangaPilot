@@ -1718,6 +1718,11 @@
       "enum_name": "SubscribeSearchStrategy",
       "source_file": "app/schemas/types.py"
     },
+    "SuwayomiSettings": {
+      "description": "Suwayomi-Server GraphQL 对接配置；包含可选登录密码/令牌",
+      "enum_name": "SuwayomiSettings",
+      "source_file": "app/schemas/types.py"
+    },
     "TorrentsPriority": {
       "description": "种子优先级规则",
       "enum_name": "TorrentsPriority",

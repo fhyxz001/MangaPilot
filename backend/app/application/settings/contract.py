@@ -519,6 +519,9 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
     SystemConfigKey.KzzExploreSettings: _internal_contract(
         "manga", Optional[dict[str, JsonData]], sensitive=True
     ),
+    SystemConfigKey.SuwayomiSettings: _internal_contract(
+        "manga", Optional[dict[str, JsonData]], sensitive=True
+    ),
 }
 
 _RESTART_REQUIRED_GROUPS = {
