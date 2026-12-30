@@ -30,6 +30,7 @@ import { buildFooterMenus } from '@/utils/footerNavigation'
 import { appUnreadMessageCount } from '@/utils/badge'
 import { NAVBAR_ACTION_TRAY_KEY } from './navbarActionTray'
 import OfflinePage from './OfflinePage.vue'
+import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 import {
   readThemeCustomizerSettings,
   THEME_CUSTOMIZER_CHANGE_EVENT,
@@ -55,6 +56,18 @@ const route = useRoute()
 const router = useRouter()
 const themeLayout = ref(readThemeCustomizerSettings().layout)
 const showThemeCustomizer = ref(false)
+const showGlobalShelf = ref(false)
+let savedScrollTop = 0
+
+function openGlobalShelf() {
+  savedScrollTop = window.scrollY || 0
+  showGlobalShelf.value = true
+}
+
+function closeGlobalShelf() {
+  showGlobalShelf.value = false
+  nextTick(() => window.scrollTo({ top: savedScrollTop, behavior: 'instant' as ScrollBehavior }))
+}
 
 // 用户 Store
 const userStore = useUserStore()
@@ -526,6 +539,10 @@ onMounted(() => {
         <SearchBar v-if="!showHorizontalThemeNav" />
         <!-- 👉 Spacer -->
         <VSpacer />
+        <button type="button" class="topbar-shelf-btn me-2" aria-label="打开全屏 3D 书架" @click="openGlobalShelf">
+          <VIcon icon="mdi-cube-scan" size="16" />
+          <span>3D书架</span>
+        </button>
         <div
           ref="navbarActionsRef"
           class="theme-navbar-actions d-flex align-center"
@@ -756,6 +773,9 @@ onMounted(() => {
   <!-- 👉 Theme Customizer -->
   <ThemeCustomizer v-if="showThemeCustomizer" @close="showThemeCustomizer = false" />
 
+  <!-- 👉 全屏 3D 书架模式（任意页面一键进出，退出回到原位置） -->
+  <GlobalShelfOverlay v-if="showGlobalShelf" @close="closeGlobalShelf" />
+
   <!-- 👉 Agent Assistant -->
 </template>
 
@@ -768,6 +788,28 @@ onMounted(() => {
   inline-size: 100%;
   transform: translateZ(0);
   will-change: transform;
+}
+
+.topbar-shelf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 2px solid var(--mp-ink, #111);
+  border-radius: 999px;
+  background: var(--mp-paper, #fff);
+  color: var(--mp-ink, #111);
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--mp-ink, #111);
+  transition: background-image 0.15s ease, transform 0.15s ease;
+}
+
+.topbar-shelf-btn:hover {
+  background-image: var(--mp-tone-soft);
+  transform: translate(-1px, -1px);
 }
 
 .theme-navbar-row--horizontal {

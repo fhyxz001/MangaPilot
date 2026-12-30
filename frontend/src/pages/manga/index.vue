@@ -10,7 +10,7 @@ import ShelfReview from '@/components/manga/ShelfReview.vue'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import { useRouter } from 'vue-router'
 import {
-  MANGA_STATUS_LABELS,
+  MANGA_READING_STATUS_LABELS,
   formatBytes,
   mangaApi,
   type DuplicateGroup,
@@ -30,17 +30,108 @@ const totalSeries = ref(0)
 const page = ref(1)
 const pageSize = 24
 
-const searchQuery = ref('')
-const statusFilter = ref('all')
-const sortBy = ref('updated_at')
+const FILTER_STATE_KEY = 'mangapilot.shelf-filters.v1'
 type Filters = Record<string, string | number | boolean>
-const advanced = ref<Filters>({})
+
+function readPersistedFilters(): {
+  q?: string
+  status?: string
+  reading_status?: string
+  storage?: string
+  tag?: string
+  rating?: string
+  sort?: string
+  advanced?: Filters
+} {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(FILTER_STATE_KEY) || '{}')
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+const persisted = readPersistedFilters()
+const searchQuery = ref(persisted.q || '')
+const statusFilter = ref(persisted.status || 'all')
+const readingStatusFilter = ref(persisted.reading_status || 'all')
+const storageFilter = ref(persisted.storage || 'all')
+const tagFilter = ref(persisted.tag || '')
+const ratingRange = ref(persisted.rating || 'all')
+const sortBy = ref(persisted.sort || 'updated_at')
+const advanced = ref<Filters>(persisted.advanced && typeof persisted.advanced === 'object' ? persisted.advanced : {})
+const mobileFiltersOpen = ref(false)
+
+const ratingBounds = computed<{ min_rating?: number; max_rating?: number }>(() => {
+  if (ratingRange.value === '8+') return { min_rating: 8 }
+  if (ratingRange.value === '7-8') return { min_rating: 7, max_rating: 8 }
+  if (ratingRange.value === '<7') return { max_rating: 7 }
+  return {}
+})
+
 const filters = computed(() => ({
   ...advanced.value,
+  ...ratingBounds.value,
   q: searchQuery.value || '',
   status: statusFilter.value,
+  reading_status: readingStatusFilter.value,
+  storage: storageFilter.value,
+  tag: tagFilter.value || '',
   sort: sortBy.value,
 }))
+
+const hasActiveFilters = computed(() =>
+  Boolean(
+    searchQuery.value.trim() ||
+      statusFilter.value !== 'all' ||
+      readingStatusFilter.value !== 'all' ||
+      storageFilter.value !== 'all' ||
+      tagFilter.value.trim() ||
+      ratingRange.value !== 'all' ||
+      Object.keys(advanced.value).length,
+  ),
+)
+
+const knownTags = computed(() => {
+  const set = new Set<string>()
+  if (tagFilter.value.trim()) set.add(tagFilter.value.trim())
+  for (const s of seriesList.value) for (const t of s.tags || []) if (t) set.add(t)
+  return [...set].slice(0, 24)
+})
+
+function persistFilters() {
+  try {
+    sessionStorage.setItem(
+      FILTER_STATE_KEY,
+      JSON.stringify({
+        q: searchQuery.value,
+        status: statusFilter.value,
+        reading_status: readingStatusFilter.value,
+        storage: storageFilter.value,
+        tag: tagFilter.value,
+        rating: ratingRange.value,
+        sort: sortBy.value,
+        advanced: advanced.value,
+      }),
+    )
+  } catch {
+    // 忽略隐私模式写入失败
+  }
+}
+
+function resetAllFilters() {
+  clearSelection()
+  advanced.value = {}
+  searchQuery.value = ''
+  statusFilter.value = 'all'
+  readingStatusFilter.value = 'all'
+  storageFilter.value = 'all'
+  tagFilter.value = ''
+  ratingRange.value = 'all'
+  sortBy.value = 'updated_at'
+  persistFilters()
+  search()
+}
 const picking = ref(false)
 const follow = ref<InstanceType<typeof MangaFollow>>()
 const organize = ref<InstanceType<typeof BatchRename>>()
@@ -64,18 +155,34 @@ function clearSelection() {
   picking.value = false
   selectedIds.value = []
 }
-function setFilters({ q, status, sort, ...rest }: Filters) {
+function setFilters({ q, status, reading_status, storage, tag, sort, min_rating, max_rating, ...rest }: Filters) {
   clearSelection()
   advanced.value = rest
   searchQuery.value = String(q || '')
-  const newStatus = String(status || 'all')
-  const newSort = String(sort || 'updated_at')
-  // 状态与排序已有联合监听，避免一次应用触发多次查询。
-  if (statusFilter.value === newStatus && sortBy.value === newSort) search()
+  tagFilter.value = String(tag || '')
+  if (min_rating === 8 && max_rating == null) ratingRange.value = '8+'
+  else if (min_rating === 7 && max_rating === 8) ratingRange.value = '7-8'
+  else if (min_rating == null && max_rating === 7) ratingRange.value = '<7'
   else {
-    statusFilter.value = newStatus
-    sortBy.value = newSort
+    ratingRange.value = 'all'
+    if (min_rating != null) advanced.value.min_rating = min_rating
+    if (max_rating != null) advanced.value.max_rating = max_rating
   }
+  const newStatus = String(status || 'all')
+  const newReading = String(reading_status || 'all')
+  const newStorage = String(storage || 'all')
+  const newSort = String(sort || 'updated_at')
+  const changed =
+    statusFilter.value !== newStatus ||
+    readingStatusFilter.value !== newReading ||
+    storageFilter.value !== newStorage ||
+    sortBy.value !== newSort
+  statusFilter.value = newStatus
+  readingStatusFilter.value = newReading
+  storageFilter.value = newStorage
+  sortBy.value = newSort
+  persistFilters()
+  if (!changed) search()
 }
 async function afterRename() {
   await Promise.all([loadStats(), loadSeries()])
@@ -129,8 +236,12 @@ async function loadSeries() {
   try {
     const res = await mangaApi.listSeries({
       ...advanced.value,
+      ...ratingBounds.value,
       q: searchQuery.value || undefined,
       status: statusFilter.value,
+      reading_status: readingStatusFilter.value !== 'all' ? readingStatusFilter.value : undefined,
+      storage: storageFilter.value !== 'all' ? storageFilter.value : undefined,
+      tag: tagFilter.value.trim() || undefined,
       sort: sortBy.value,
       page: page.value,
       count: pageSize,
@@ -259,7 +370,11 @@ function search() {
   } else if (page.value !== 1) page.value = 1
   else void loadSeries()
 }
-watch([statusFilter, sortBy], search)
+watch([statusFilter, readingStatusFilter, storageFilter, ratingRange, sortBy], () => {
+  persistFilters()
+  search()
+})
+watch([searchQuery, tagFilter], persistFilters)
 watch(page, loadSeries)
 let activated = false
 // 从管理看板进入时直达对应的处理列表。
@@ -383,48 +498,124 @@ onActivated(() => {
         <VTab value="review">待整理中心</VTab>
         <VTab value="tasks">任务中心</VTab>
       </VTabs>
-      <div v-if="activeTab === 'shelf'" class="shelf-search mt-3 mb-2">
-        <VTextField
-          v-model="searchQuery"
-          placeholder="搜索漫画、作者或标签"
-          aria-label="搜索漫画、别名、作者或标签"
-          prepend-inner-icon="mdi-magnify"
-          density="compact"
-          hide-details
-          clearable
-          class="shelf-query"
-          @click:prepend-inner="search"
-          @keyup.enter="search"
-          @click:clear="clearSearch"
-        />
-        <VSelect
-          v-model="statusFilter"
-          :items="[
-            { title: '全部状态', value: 'all' },
-            { title: '连载中', value: 'ongoing' },
-            { title: '已完结', value: 'completed' },
-            { title: '休刊', value: 'hiatus' },
-            { title: '停刊/腰斩', value: 'cancelled' },
-            { title: '未知', value: 'unknown' },
-          ]"
-          density="compact"
-          hide-details
-          aria-label="连载状态"
-        />
-        <VSelect
-          v-model="sortBy"
-          :items="[
-            { title: '最近更新', value: 'updated_at' },
-            { title: '最新收录', value: 'created_at' },
-            { title: '空间从大到小', value: 'size' },
-            { title: '标题 A-Z', value: 'title' },
-            { title: '年份', value: 'year' },
-            { title: '评分', value: 'rating' },
-          ]"
-          density="compact"
-          hide-details
-          aria-label="书架排序"
-        />
+      <div v-if="activeTab === 'shelf'" class="shelf-toolbar mt-3 mb-2">
+        <div class="shelf-search">
+          <VTextField
+            v-model="searchQuery"
+            placeholder="搜索漫画、作者或标签"
+            aria-label="搜索漫画、别名、作者或标签"
+            prepend-inner-icon="mdi-magnify"
+            density="compact"
+            hide-details
+            clearable
+            class="shelf-query"
+            @click:prepend-inner="search"
+            @keyup.enter="search"
+            @click:clear="clearSearch"
+          />
+          <VSelect
+            v-model="sortBy"
+            :items="[
+              { title: '最近阅读', value: 'last_read' },
+              { title: '最近更新', value: 'updated_at' },
+              { title: '评分', value: 'rating' },
+              { title: '标题', value: 'title' },
+              { title: '最新收录', value: 'created_at' },
+              { title: '空间从大到小', value: 'size' },
+              { title: '年份', value: 'year' },
+            ]"
+            density="compact"
+            hide-details
+            aria-label="书架排序"
+          />
+          <VBtn
+            class="d-md-none"
+            variant="outlined"
+            size="small"
+            prepend-icon="mdi-filter-variant"
+            :aria-expanded="mobileFiltersOpen"
+            @click="mobileFiltersOpen = !mobileFiltersOpen"
+          >
+            筛选
+          </VBtn>
+        </div>
+
+        <div class="shelf-filter-row" :class="{ 'shelf-filter-row--open': mobileFiltersOpen }">
+          <div class="filter-group" role="group" aria-label="阅读状态">
+            <span class="filter-label">状态</span>
+            <VChip
+              v-for="opt in [
+                { label: '全部', value: 'all' },
+                { label: '在追', value: 'reading' },
+                { label: '完结', value: 'completed' },
+                { label: '弃坑', value: 'dropped' },
+              ]"
+              :key="opt.value"
+              size="small"
+              class="filter-chip"
+              :class="{ 'is-selected': readingStatusFilter === opt.value }"
+              @click="readingStatusFilter = opt.value"
+            >
+              {{ opt.label }}
+            </VChip>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="存储位置">
+            <span class="filter-label">位置</span>
+            <VChip
+              v-for="opt in [
+                { label: '全部', value: 'all' },
+                { label: '本地', value: 'local' },
+                { label: '115 云书架', value: 'cloud115' },
+              ]"
+              :key="opt.value"
+              size="small"
+              class="filter-chip"
+              :class="{ 'is-selected': storageFilter === opt.value }"
+              @click="storageFilter = opt.value"
+            >
+              {{ opt.label }}
+            </VChip>
+          </div>
+
+          <div class="filter-group" role="group" aria-label="评分区间">
+            <span class="filter-label">评分</span>
+            <VChip
+              v-for="opt in [
+                { label: '全部', value: 'all' },
+                { label: '8+', value: '8+' },
+                { label: '7–8', value: '7-8' },
+                { label: '<7', value: '<7' },
+              ]"
+              :key="opt.value"
+              size="small"
+              class="filter-chip"
+              :class="{ 'is-selected': ratingRange === opt.value }"
+              @click="ratingRange = opt.value"
+            >
+              {{ opt.label }}
+            </VChip>
+          </div>
+
+          <div class="filter-group filter-tag-group">
+            <span class="filter-label">标签</span>
+            <VCombobox
+              v-model="tagFilter"
+              :items="knownTags"
+              placeholder="输入或选择标签"
+              density="compact"
+              hide-details
+              clearable
+              style="min-width: 140px; max-width: 220px"
+              @keyup.enter="search"
+              @update:model-value="search"
+            />
+          </div>
+
+          <VBtn v-if="hasActiveFilters" size="small" variant="text" prepend-icon="mdi-close" @click="resetAllFilters">
+            清空筛选
+          </VBtn>
+        </div>
       </div>
       <SmartShelves v-if="activeTab === 'shelf'" :filters="filters" @apply="setFilters" />
     </VCard>
@@ -499,20 +690,17 @@ onActivated(() => {
                 <VIcon icon="mdi-book-open-page-variant-outline" size="42" color="grey" />
               </div>
               <div class="manga-badges">
-                <VChip
-                  size="x-small"
-                  :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color"
-                  variant="elevated"
-                >
-                  {{ (MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).label }}
-                </VChip>
-                <VChip v-if="series.corrupt_count > 0" size="x-small" color="error" variant="elevated">
-                  坏包 {{ series.corrupt_count }}
-                </VChip>
-                <VChip v-if="series.duplicate_count > 0" size="x-small" color="warning" variant="elevated">
+                <span class="mp-speech-badge">
+                  {{ MANGA_READING_STATUS_LABELS[series.reading_status || 'reading'] || '在追' }}
+                </span>
+                <span v-if="series.corrupt_count > 0" class="mp-speech-badge"> 坏包 {{ series.corrupt_count }} </span>
+                <span v-if="series.duplicate_count > 0" class="mp-speech-badge">
                   重复 {{ series.duplicate_count }}
-                </VChip>
-                <VChip v-if="series.archived_count" size="x-small" color="info" variant="elevated"> 已归档 115 </VChip>
+                </span>
+                <span v-if="series.archived_count" class="mp-speech-badge"> 已归档 </span>
+              </div>
+              <div v-if="series.item_count" class="manga-hover-bar">
+                <span class="mp-speech-badge num">{{ series.item_count }} 卷/话</span>
               </div>
             </div>
             <VCardText class="pa-2">
@@ -549,12 +737,16 @@ onActivated(() => {
           </VCard>
         </VCol>
       </VRow>
-      <VAlert v-else-if="!loading" type="info" variant="tonal">
-        <template v-if="stats?.series_count"
-          >没有符合条件的漫画。<VBtn variant="text" @click="setFilters({})">清空筛选</VBtn></template
-        >
-        <template v-else>书架暂无漫画。在「书架工具 → 漫画设置」配置目录后，点「增量扫描」开始索引。</template>
-      </VAlert>
+      <div v-else-if="!loading" class="shelf-empty">
+        <template v-if="stats?.series_count">
+          <span>没有符合条件的漫画。</span>
+          <VBtn variant="outlined" size="small" @click="resetAllFilters">清空筛选</VBtn>
+        </template>
+        <template v-else>
+          <span>书架暂无漫画。</span>
+          <VBtn variant="outlined" size="small" to="/manga/ingest">前往入库</VBtn>
+        </template>
+      </div>
 
       <div v-if="totalSeries > pageSize" class="d-flex justify-center mt-4">
         <VPagination v-model="page" :length="Math.ceil(totalSeries / pageSize)" :total-visible="7" />
@@ -858,17 +1050,103 @@ onActivated(() => {
 </template>
 
 <style scoped>
+.shelf-toolbar {
+  display: grid;
+  gap: 10px;
+}
 .shelf-search {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 10rem 11rem;
+  grid-template-columns: minmax(0, 1fr) 11rem;
   gap: 0.625rem;
+  align-items: center;
 }
 .shelf-search > * {
   min-width: 0;
 }
-@media (max-width: 48rem) {
+.shelf-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding-top: 6px;
+  border-bottom: 4px solid transparent;
+  background-image: var(--mp-tone-line);
+  background-repeat: repeat-x;
+  background-position: bottom;
+  background-size: 8px 4px;
+  padding-bottom: 10px;
+}
+.filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.filter-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--mp-muted-fg);
+}
+.filter-chip {
+  border: 1px solid var(--mp-ink, #111) !important;
+  background: var(--mp-surface) !important;
+  color: var(--mp-ink, #111) !important;
+  border-radius: 0 !important;
+  cursor: pointer;
+}
+.filter-chip.is-selected {
+  background-image: var(--mp-tone-strong) !important;
+  font-weight: 800;
+  box-shadow: 2px 2px 0 var(--mp-ink, #111);
+}
+.manga-card {
+  border: 1.5px solid var(--mp-ink, #111) !important;
+  border-radius: 0 !important;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+.manga-card:hover {
+  box-shadow: 3px 3px 0 var(--mp-ink, #111) !important;
+  transform: translate(-1px, -1px);
+}
+.manga-hover-bar {
+  position: absolute;
+  inset: auto 6px 6px 6px;
+  display: flex;
+  justify-content: flex-end;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.manga-card:hover .manga-hover-bar,
+.manga-card:focus-within .manga-hover-bar {
+  opacity: 1;
+}
+.shelf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+  padding: 24px;
+  border: 1px dashed var(--mp-ink, #111);
+  background-image: var(--mp-tone-soft);
+  font-size: 0.92rem;
+}
+@media (max-width: 60rem) {
   .shelf-search {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) 9.5rem auto;
+  }
+  .shelf-filter-row {
+    display: none;
+  }
+  .shelf-filter-row--open {
+    display: flex;
+  }
+}
+@media (max-width: 36rem) {
+  .shelf-search {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .shelf-query {
     grid-column: 1 / -1;

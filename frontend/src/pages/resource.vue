@@ -3,6 +3,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { MANGA_STATUS_LABELS, formatBytes, mangaApi, type MetadataCandidate } from '@/api/manga'
+import type { SuwayomiManga } from '@/api/mangaSuwayomi'
+import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
+import { useSuwayomiSearch } from '@/composables/useSuwayomiSearch'
 
 interface TorrentPayload {
   site_name?: string
@@ -61,6 +64,16 @@ const route = useRoute()
 const router = useRouter()
 
 const searchQuery = ref(String(route.query.keyword || ''))
+const submittedKeyword = ref('')
+const { books, loading: onlineLoading, partial, search: searchOnline, clear: clearOnline } = useSuwayomiSearch()
+const onlineDetail = ref<InstanceType<typeof SuwayomiDetail>>()
+const onlineQueued = ref<number[]>([])
+function followChanged(id: number, inLibrary: boolean) {
+  for (const book of books.value) if (book.id === id) book.in_library = inLibrary
+}
+function openOnline(book: SuwayomiManga) {
+  onlineDetail.value?.open(book)
+}
 const hasSearched = ref(false)
 const searchLoading = ref(false)
 const candidates = ref<MetadataCandidate[]>([])
@@ -153,6 +166,7 @@ watch(
   selectedCandidate,
   () => {
     resourceToken++
+    clearOnline()
     resourcesLoading.value = false
     selectedDownload.value = null
   },
@@ -161,6 +175,7 @@ watch(
 
 let detailToken = 0
 let resourceToken = 0
+let metadataToken = 0
 
 const statusMeta = (status?: string | null) => MANGA_STATUS_LABELS[status || 'unknown'] || MANGA_STATUS_LABELS.unknown
 
@@ -244,6 +259,10 @@ async function runSearch(keyword?: string) {
   const kw = String(keyword ?? searchQuery.value ?? '').trim()
   searchQuery.value = kw
   if (!kw) return
+  const token = ++metadataToken
+  detailToken++
+  detailLoading.value = false
+  submittedKeyword.value = kw
   searchLoading.value = true
   hasSearched.value = true
   candidates.value = []
@@ -255,22 +274,24 @@ async function runSearch(keyword?: string) {
   resourcesSearched.value = false
   resourcesError.value = ''
   resourceHint.value = ''
+  void searchResources([kw])
   try {
     const res = await mangaApi.searchMetadata(kw, 12, undefined, 'bangumi')
+    if (token !== metadataToken) return
     candidates.value = res.candidates || []
     searchErrors.value = res.errors || {}
   } catch (err) {
-    searchErrors.value = { bangumi: err instanceof Error ? err.message : String(err) }
+    if (token === metadataToken) searchErrors.value = { bangumi: err instanceof Error ? err.message : String(err) }
   } finally {
-    searchLoading.value = false
+    if (token === metadataToken) searchLoading.value = false
   }
 }
 
-function submitSearch() {
+async function submitSearch() {
   const kw = (searchQuery.value || '').trim()
   if (!kw) return
-  router.replace({ path: '/resource', query: { keyword: kw } })
-  void runSearch(kw)
+  if (!route.query.subject && route.query.keyword === kw) void runSearch(kw)
+  else await router.replace({ path: '/resource', query: { keyword: kw } })
 }
 
 function backToResults() {
@@ -280,7 +301,7 @@ function backToResults() {
   resources.value = []
   resourcesSearched.value = false
   resourcesError.value = ''
-  const kw = (searchQuery.value || '').trim()
+  const kw = submittedKeyword.value || (searchQuery.value || '').trim()
   router.replace({ path: '/resource', query: kw ? { keyword: kw } : {} })
 }
 
@@ -294,10 +315,13 @@ async function openCandidate(candidate: MetadataCandidate) {
   resourcesSearched.value = false
   resourcesError.value = ''
   resourceHint.value = ''
-  router.replace({
-    path: '/resource',
-    query: { keyword: (searchQuery.value || '').trim() || undefined, subject: candidate.id },
-  })
+  if (route.query.subject !== candidate.id) {
+    await router.replace({
+      path: '/resource',
+      query: { keyword: submittedKeyword.value || undefined, subject: candidate.id },
+    })
+    if (token !== detailToken) return
+  }
   try {
     const res = await mangaApi.getBangumiSubject(candidate.id)
     if (token !== detailToken) return
@@ -310,17 +334,22 @@ async function openCandidate(candidate: MetadataCandidate) {
   }
 }
 
-async function searchSiteResources() {
-  const item = detail.value || selectedCandidate.value
-  if (!item || resourcesLoading.value) return
+function searchSelected() {
+  if (resourcesLoading.value || detailLoading.value) return
+  void searchResources(aliasKeywords.value.length ? aliasKeywords.value.slice(0, 4) : [displayTitle.value])
+}
+
+async function searchResources(keywords: string[]) {
   const token = ++resourceToken
+  selectedDownload.value = null
+  onlineQueued.value = []
+  void searchOnline(keywords[0])
   resourcesLoading.value = true
   resourcesSearched.value = false
   resourcesError.value = ''
   resources.value = []
   resourceHint.value = ''
 
-  const keywords = aliasKeywords.value.length ? aliasKeywords.value.slice(0, 4) : [displayTitle.value]
   let lastError = ''
   try {
     for (const kw of keywords) {
@@ -361,7 +390,7 @@ function onRouteQueryChange() {
     void openCandidate(local || ({ id: subject, title: '' } as MetadataCandidate))
     return
   }
-  if (!subject && keyword && keyword !== searchQuery.value) {
+  if (!subject && keyword) {
     void runSearch(keyword)
   }
 }
@@ -370,6 +399,7 @@ onMounted(() => {
   const subject = String(route.query.subject || '')
   const keyword = String(route.query.keyword || '')
   if (subject) {
+    submittedKeyword.value = keyword
     void openCandidate({ id: subject, title: keyword || `Bangumi #${subject}` } as MetadataCandidate)
     if (keyword) searchQuery.value = keyword
   } else if (keyword) {
@@ -430,10 +460,11 @@ watch(
           </VAvatar>
           <div>
             <div class="text-h6 font-weight-bold">漫画资源检索</div>
-            <div class="text-caption text-medium-emphasis">先通过 Bangumi 匹配漫画作品，进入详情后再搜索站点资源</div>
+            <div class="text-caption text-medium-emphasis">
+              同时检索站点与已启用的 Suwayomi，可通过 Bangumi 作品详情按别名再搜
+            </div>
           </div>
         </div>
-        <VChip color="primary" variant="tonal" prepend-icon="mdi-database-search" size="small"> 数据源：Bangumi </VChip>
       </div>
       <div class="d-flex flex-wrap gap-2 align-center">
         <VTextField
@@ -451,7 +482,7 @@ watch(
           color="primary"
           size="large"
           prepend-icon="mdi-magnify-scan"
-          :loading="searchLoading"
+          :disabled="!searchQuery?.trim()"
           @click="submitSearch"
         >
           搜索漫画
@@ -581,8 +612,14 @@ watch(
             </div>
 
             <div class="d-flex flex-wrap align-center gap-2">
-              <VBtn color="primary" prepend-icon="mdi-torrent" :loading="resourcesLoading" @click="searchSiteResources">
-                {{ resourcesLoading ? '正在搜索站点资源...' : resourcesSearched ? '重新搜索站点资源' : '搜索站点资源' }}
+              <VBtn
+                color="primary"
+                prepend-icon="mdi-magnify"
+                :disabled="detailLoading"
+                :loading="resourcesLoading"
+                @click="searchSelected"
+              >
+                {{ resourcesLoading ? '正在搜索资源…' : resourcesSearched ? '重新搜索资源' : '搜索漫画资源' }}
               </VBtn>
               <VBtn
                 v-if="detail?.url || selectedCandidate.url"
@@ -605,21 +642,47 @@ watch(
           </div>
         </div>
       </VCard>
+    </template>
 
-      <!-- 站点资源结果 -->
-      <VCard class="resources-card" elevation="0">
+    <template v-if="resourcesLoading || resourcesSearched || selectedCandidate">
+      <VCard class="resources-card mb-4" elevation="0">
         <div class="d-flex flex-wrap align-center justify-space-between gap-2 pa-4 pb-2">
           <div class="d-flex align-center gap-2">
             <VIcon icon="mdi-server-network" color="primary" />
-            <span class="text-subtitle-1 font-weight-bold">站点资源</span>
-            <VChip v-if="resourcesSearched && resources.length" size="x-small" color="success" variant="tonal">
-              {{ resources.length }} 个结果
-            </VChip>
+            <span class="text-subtitle-1 font-weight-bold">漫画资源</span>
+            <span v-if="resourcesLoading || resourcesSearched" class="text-caption num"
+              >站点 {{ resources.length }} · Suwayomi {{ books.length }}</span
+            >
           </div>
           <span v-if="resourceHint" class="text-caption text-medium-emphasis">{{ resourceHint }}</span>
         </div>
 
-        <VProgressLinear v-if="resourcesLoading" indeterminate color="primary" class="mx-4 mb-2" />
+        <div v-if="onlineLoading || (partial && books.length)" class="px-4 pb-2 text-caption text-medium-emphasis">
+          {{ onlineLoading ? '正在检索 Suwayomi 扩展源…' : '部分扩展源未响应，已显示可用结果' }}
+        </div>
+        <VList v-if="books.length" class="online-results pa-2" aria-label="Suwayomi 漫画">
+          <VListItem
+            v-for="book in books"
+            :key="`${book.source_id}:${book.id}`"
+            class="resource-item rounded mb-2"
+            @click="openOnline(book)"
+          >
+            <VListItemTitle class="resource-title">{{ book.title }}</VListItemTitle>
+            <div class="d-flex align-center flex-wrap gap-2 mt-1 text-caption">
+              <VChip color="primary" size="x-small">Suwayomi</VChip>
+              <span class="text-truncate">{{ book.source_name }}{{ book.author ? ` · ${book.author}` : '' }}</span>
+              <span v-if="book.in_library" class="text-success">已追更</span>
+            </div>
+            <template #append><VIcon icon="mdi-chevron-right" /></template>
+          </VListItem>
+        </VList>
+        <SuwayomiDetail
+          ref="onlineDetail"
+          :queued-ids="onlineQueued"
+          @follow="followChanged"
+          @queued="onlineQueued.push($event)"
+        />
+        <VProgressLinear v-if="resourcesLoading" indeterminate color="primary" class="mb-2" />
 
         <div v-if="resourcesLoading" class="pa-4 pt-2">
           <div class="text-body-2 text-medium-emphasis mb-2">
@@ -637,21 +700,21 @@ watch(
 
         <div v-else-if="!resourcesSearched" class="empty-resource pa-6 text-center">
           <VIcon icon="mdi-file-search-outline" size="46" color="grey" />
-          <div class="text-body-1 font-weight-medium mt-2">还未搜索站点资源</div>
+          <div class="text-body-1 font-weight-medium mt-2">还未搜索漫画资源</div>
           <div class="text-caption text-medium-emphasis mt-1">
-            点击上方「搜索站点资源」，将使用该漫画的中文名、原名及别名在已启用的站点中检索种子。
+            点击上方「搜索漫画资源」，在站点和 Suwayomi 中查找这部漫画。
           </div>
         </div>
 
-        <div v-else-if="!resources.length" class="empty-resource pa-6 text-center">
+        <div v-else-if="!resources.length && !books.length && !onlineLoading" class="empty-resource pa-6 text-center">
           <VIcon icon="mdi-book-search-outline" size="46" color="grey" />
-          <div class="text-body-1 font-weight-medium mt-2">没有找到相关站点资源</div>
+          <div class="text-body-1 font-weight-medium mt-2">没有找到相关资源</div>
           <div class="text-caption text-medium-emphasis mt-1">
             可尝试更换更短的标题关键词，或在站点管理中确认已启用站点和 Cookie。
           </div>
         </div>
 
-        <VList v-else class="resource-list pa-2">
+        <VList v-else-if="resources.length" class="resource-list pa-2">
           <VListItem v-for="res in resources" :key="res.key" class="resource-item rounded mb-2" lines="three">
             <template #prepend>
               <VAvatar rounded="lg" color="primary" variant="tonal" size="54" class="mr-3">
@@ -666,7 +729,7 @@ watch(
                 {{ res.description }}
               </div>
               <div class="d-flex flex-wrap align-center gap-1">
-                <VChip size="x-small" color="secondary" variant="tonal">{{ res.site }}</VChip>
+                <VChip size="x-small" color="secondary" variant="tonal">站点资源 · {{ res.site }}</VChip>
                 <VChip v-if="res.volumeHint" size="x-small" color="primary" variant="tonal">
                   <VIcon start icon="mdi-book-multiple-outline" size="12" />{{ res.volumeHint }}
                 </VChip>
@@ -740,7 +803,7 @@ watch(
     </template>
 
     <!-- 搜索结果列表（漫画视图） -->
-    <template v-else>
+    <template v-if="!selectedCandidate">
       <div v-if="searchLoading" class="pa-4">
         <VProgressLinear indeterminate color="primary" class="mb-4" />
         <div class="text-body-2 text-medium-emphasis mb-3">正在 Bangumi 检索漫画…</div>
@@ -764,7 +827,7 @@ watch(
           <div class="text-body-2">
             在 <strong>Bangumi</strong> 中找到
             <strong class="text-primary">{{ candidates.length }}</strong>
-            部与「{{ searchQuery }}」相关的漫画，点击卡片查看详情
+            部与「{{ submittedKeyword }}」相关的漫画，点击卡片查看详情
           </div>
           <VChip v-if="candidates.length" size="x-small" variant="tonal" prepend-icon="mdi-gesture-tap">
             点击进入详情
@@ -848,7 +911,7 @@ watch(
 
         <div v-else-if="!Object.keys(searchErrors).length" class="empty-resource pa-8 text-center">
           <VIcon icon="mdi-book-search-outline" size="54" color="grey" />
-          <div class="text-h6 font-weight-medium mt-2">没有找到匹配的漫画</div>
+          <div class="text-h6 font-weight-medium mt-2">Bangumi 未匹配到作品资料</div>
           <div class="text-body-2 text-medium-emphasis mt-1">
             可以尝试日文原名、英文名或更短的关键词，例如「进击的巨人」「葬送的芙莉莲」。
           </div>
@@ -859,9 +922,9 @@ watch(
       <div v-else class="search-guide">
         <div class="guide-card">
           <VIcon icon="mdi-book-search-outline" size="42" color="primary" />
-          <div class="text-subtitle-1 font-weight-medium mt-2">从 Bangumi 开始找漫画</div>
+          <div class="text-subtitle-1 font-weight-medium mt-2">一次搜索，多种来源</div>
           <div class="text-caption text-medium-emphasis mt-1">
-            输入作品名后会先返回 Bangumi 漫画条目，而不是直接展示种子列表。
+            输入作品名即可查找站点资源、Suwayomi 在线漫画与 Bangumi 资料。
           </div>
         </div>
         <div class="guide-step">
@@ -881,8 +944,8 @@ watch(
         <div class="guide-step">
           <span class="step-index">3</span>
           <div>
-            <div class="font-weight-medium">点击搜索站点资源</div>
-            <div class="text-caption text-medium-emphasis">使用中文名 / 原名 / 别名在站点检索并展示种子列表</div>
+            <div class="font-weight-medium">按作品搜索资源</div>
+            <div class="text-caption text-medium-emphasis">用作品名同步检索 Suwayomi 和站点，站点无结果时尝试别名</div>
           </div>
         </div>
       </div>
@@ -1040,10 +1103,16 @@ watch(
 }
 
 .resource-title {
+  overflow-wrap: anywhere;
   font-size: 14px !important;
   white-space: normal !important;
   line-height: 1.5;
   font-weight: 600;
+}
+
+.online-results {
+  max-height: 22rem;
+  overflow-y: auto;
 }
 
 .resource-desc {
@@ -1186,6 +1255,16 @@ watch(
 }
 
 @media (max-width: 600px) {
+  .resource-list :deep(.v-list-item) {
+    display: block;
+  }
+  .resource-list :deep(.v-list-item__prepend) {
+    display: none;
+  }
+  .resource-list :deep(.v-list-item__append) {
+    justify-content: flex-end;
+    margin-top: 0.5rem;
+  }
   .detail-cover {
     width: 140px;
     flex-basis: 140px;

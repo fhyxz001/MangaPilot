@@ -4,14 +4,12 @@ import { useTheme } from 'vuetify'
 import ContinueReading from '@/components/manga/ContinueReading.vue'
 import { formatBytes, mangaApi, type MangaDashboard } from '@/api/manga'
 
-/** 在漫画统计、3D 书架和系统监控间切换。 */
+/** 首页四块聚合：继续阅读（分镜框主视觉）/ 最近更新 / 书库概况（近 14 天柱状图）/ 本地漫画库大小排行。 */
 defineEmits<{ shelf: []; system: [] }>()
 const theme = useTheme()
 const stats = shallowRef<MangaDashboard>()
 const loading = ref(false)
 const failed = ref(false)
-const days = ref(30)
-const metric = ref<'count' | 'size'>('count')
 
 async function refresh() {
   if (loading.value) return
@@ -19,7 +17,7 @@ async function refresh() {
   failed.value = false
   try {
     const data = await mangaApi.getDashboard()
-    if (!data?.daily || !data.formats || !data.ranking) throw new Error('漫画统计数据不完整')
+    if (!data?.daily || !data.ranking) throw new Error('漫画统计数据不完整')
     stats.value = data
   } catch {
     failed.value = true
@@ -31,67 +29,75 @@ async function refresh() {
 onMounted(refresh)
 onActivated(refresh)
 
-const daily = computed(() => stats.value?.daily.slice(-days.value) ?? [])
-const added = computed(() => daily.value.reduce((sum, row) => sum + row.count, 0))
-const accent = computed(() => theme.current.value.colors.primary)
-const options = computed(() => ({
-  chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: 'currentColor' },
-  colors: [accent.value],
-  dataLabels: { enabled: false },
-  stroke: { width: 3, curve: 'straight' },
-  fill: { type: 'gradient', gradient: { opacityFrom: 0.42, opacityTo: 0.04 } },
-  markers: { size: days.value === 7 ? 4 : 0, hover: { size: 5 } },
-  grid: { borderColor: 'rgba(130,140,155,.24)', strokeDashArray: 4 },
-  xaxis: {
-    categories: daily.value.map(row => row.date.slice(5).replace('-', '/')),
-    tickAmount: days.value === 7 ? 6 : 5,
-    axisBorder: { show: false },
-    axisTicks: { show: false },
-    labels: { rotate: 0, hideOverlappingLabels: true },
+const daily14 = computed(() => stats.value?.daily.slice(-14) ?? [])
+const added14 = computed(() => daily14.value.reduce((sum, row) => sum + row.count, 0))
+const recentSeries = computed(() => stats.value?.recent_series ?? [])
+const isDark = computed(() => theme.current.value.dark)
+const ink = computed(() => (isDark.value ? '#f4f4f4' : '#111111'))
+
+const chartOptions = computed(() => ({
+  chart: {
+    type: 'bar',
+    toolbar: { show: false },
+    zoom: { enabled: false },
+    fontFamily: 'inherit',
+    foreColor: ink.value,
+    animations: { enabled: false },
   },
-  yaxis: { min: 0, forceNiceScale: true, decimalsInFloat: 0, max: (n: number) => Math.max(4, n) },
-  tooltip: { theme: theme.current.value.dark ? 'dark' : 'light' },
+  colors: [ink.value],
+  plotOptions: {
+    bar: {
+      columnWidth: '58%',
+      borderRadius: 0,
+    },
+  },
+  dataLabels: { enabled: false },
+  grid: {
+    borderColor: isDark.value ? 'rgba(255,255,255,0.16)' : 'rgba(17,17,17,0.14)',
+    strokeDashArray: 3,
+    yaxis: { lines: { show: true } },
+    xaxis: { lines: { show: false } },
+  },
+  xaxis: {
+    categories: daily14.value.map(row => row.date.slice(5).replace('-', '/')),
+    axisBorder: { show: true, color: ink.value },
+    axisTicks: { show: false },
+    labels: {
+      rotate: 0,
+      hideOverlappingLabels: true,
+      style: { fontSize: '11px' },
+    },
+  },
+  yaxis: {
+    min: 0,
+    forceNiceScale: true,
+    decimalsInFloat: 0,
+    max: (n: number) => Math.max(4, n),
+  },
+  tooltip: {
+    theme: isDark.value ? 'dark' : 'light',
+    y: { formatter: (val: number) => `${val} 项` },
+  },
 }))
 
 const metrics = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    ['漫画系列', s.series_count.toLocaleString(), 'mdi-bookshelf'],
-    ['在库条目', s.item_count.toLocaleString(), 'mdi-book-open-page-variant-outline'],
-    ['占用空间', formatBytes(s.total_size), 'mdi-harddisk'],
-    ['今日入库', s.daily.at(-1)?.count.toLocaleString() ?? '0', 'mdi-tray-arrow-down'],
+    ['占用空间', formatBytes(s.total_size)],
+    ['系列数', s.series_count.toLocaleString()],
+    ['卷 / 话数', s.item_count.toLocaleString()],
+    ['近 14 天入库', added14.value.toLocaleString()],
   ]
 })
-const total = computed(() => (metric.value === 'count' ? stats.value?.item_count : stats.value?.total_size))
-function display(value: number) {
-  return metric.value === 'size' ? formatBytes(value) : `${value.toLocaleString()} 项`
-}
-const slices = computed(() => {
-  const key = metric.value
-  const colors = [accent.value, '#14b8a6', '#e99a34', '#e26478', '#528ad6', '#98a2b3']
-  const rows = (stats.value?.formats ?? [])
-    .map(row => ({ name: row.format === 'folder' ? '文件夹' : row.format.toUpperCase(), value: row[key] }))
-    .filter(row => row.value > 0)
-    .sort((a, b) => b.value - a.value)
-  if (rows.length > 6) rows.push({ name: '其他', value: rows.splice(5).reduce((n, row) => n + row.value, 0) })
-  let end = 0
-  return rows.map(({ name, value }, i) => {
-    const start = end
-    const percent = (value * 100) / (total.value || 1)
-    end += percent
-    return { name, value, percent, color: colors[i], stop: `${colors[i]} ${start}% ${end}%` }
-  })
-})
-const ring = computed(() => `conic-gradient(${slices.value.map(row => row.stop).join(',')})`)
 const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum + row.size, 0) ?? 0)
 </script>
 
 <template>
   <main class="library-board">
-    <header class="bar">
-      <h1>本地漫画库</h1>
-      <div class="actions">
+    <header class="board-head">
+      <h1>首页</h1>
+      <div class="board-actions">
         <VBtn
           icon="mdi-refresh"
           aria-label="刷新统计"
@@ -100,272 +106,346 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
           :loading="loading"
           @click="refresh"
         />
-        <VBtn variant="text" @click="$emit('system')">系统看板</VBtn>
-        <VBtn variant="tonal" prepend-icon="mdi-cube-scan" @click="$emit('shelf')">3D 书架</VBtn>
-        <VBtn variant="tonal" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
-        <VBtn color="primary" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage">漫画管理</VBtn>
+        <VBtn size="small" variant="text" @click="$emit('system')">系统看板</VBtn>
+        <VBtn size="small" variant="outlined" prepend-icon="mdi-cube-scan" @click="$emit('shelf')">3D 书架</VBtn>
+        <VBtn size="small" variant="outlined" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
       </div>
     </header>
-    <VAlert v-if="failed" type="error" variant="tonal" role="alert">
+
+    <VAlert v-if="failed" type="error" variant="outlined" role="alert">
       {{ stats ? '刷新失败，当前显示上次统计。' : '漫画库统计加载失败。' }}
-      <VBtn variant="text" @click="refresh">重试</VBtn>
+      <VBtn variant="text" size="small" @click="refresh">重试</VBtn>
     </VAlert>
-    <VProgressLinear v-if="loading && !stats" indeterminate aria-label="加载漫画库统计" />
+
+    <div v-if="loading && !stats" class="board-skeleton" aria-label="加载漫画库统计" />
+
+    <!-- 1. 继续阅读：主视觉保留漫画粗分镜框 -->
+    <ContinueReading />
+
     <template v-if="stats">
-      <VCard class="metrics">
-        <div v-for="[label, value, icon] in metrics" :key="label" class="metric">
-          <VIcon :icon="icon" color="primary" size="24" />
-          <div>
-            <span class="muted">{{ label }}</span
-            ><strong>{{ value }}</strong>
-          </div>
+      <!-- 2. 最近更新：无外边框，网点纸下划线分隔 -->
+      <section class="plain-section" aria-label="最近更新">
+        <div class="section-head">
+          <h2>最近更新</h2>
+          <RouterLink to="/manga" class="section-link">查看全部</RouterLink>
         </div>
-      </VCard>
-      <ContinueReading />
-      <div class="charts">
-        <VCard class="panel">
-          <div class="bar">
-            <h2>入库趋势</h2>
-            <VBtnToggle v-model="days" density="compact" mandatory color="primary" variant="tonal">
-              <VBtn v-for="n in [7, 30]" :key="n" :value="n" size="small">近 {{ n }} 天</VBtn>
-            </VBtnToggle>
-          </div>
-          <p class="muted">新增 {{ added.toLocaleString() }} 项 · 按在库条目首次入库日期统计（北京时间）</p>
-          <VApexChart
-            :key="days"
-            type="area"
-            height="230"
-            :options="options"
-            :series="[{ name: '入库条目', data: daily.map(row => row.count) }]"
-          />
-        </VCard>
-        <VCard class="panel">
-          <div class="bar">
-            <h2>格式分布</h2>
-            <VBtnToggle v-model="metric" density="compact" mandatory color="primary" variant="tonal">
-              <VBtn value="count" size="small">数量</VBtn><VBtn value="size" size="small">空间</VBtn>
-            </VBtnToggle>
-          </div>
-          <div v-if="slices.length" class="distribution">
-            <div class="ring" :style="{ background: ring }">
-              <b>{{ display(total ?? 0) }}</b>
-            </div>
-            <div class="legend">
-              <div v-for="row in slices" :key="row.name" class="slice">
-                <i :style="{ background: row.color }" />{{ row.name }} <b>{{ display(row.value) }}</b
-                ><span class="muted">{{ row.percent.toFixed(1) }}%</span>
-              </div>
-            </div>
-          </div>
-          <p v-else class="empty">暂无{{ metric === 'size' ? '空间' : '格式' }}数据</p>
-        </VCard>
-      </div>
-      <VCard class="bar panel">
-        <h2>漫画整理</h2>
-        <div class="actions">
-          <VBtn variant="tonal" color="warning" to="/manga?tab=duplicates">重复 {{ stats.duplicate_count }}</VBtn>
-          <VBtn variant="tonal" color="error" to="/manga?tab=corrupt">坏包 {{ stats.corrupt_count }}</VBtn>
-          <VBtn variant="tonal" to="/manga?tab=review">待整理中心 · 缺失 {{ stats.missing_count }}</VBtn>
-          <VBtn variant="text" append-icon="mdi-arrow-right" to="/manga/ingest">整理入库</VBtn>
-        </div>
-      </VCard>
-      <VCard class="panel">
-        <div class="bar">
-          <h2>系列空间占用榜</h2>
-          <span v-if="stats.ranking.length" class="muted"
-            >前 {{ stats.ranking.length }} 部共 {{ formatBytes(rankedSize) }} · 占全库
-            {{ ((100 * rankedSize) / (stats.total_size || 1)).toFixed(1) }}%</span
+        <div v-if="recentSeries.length" class="recent-grid">
+          <RouterLink
+            v-for="item in recentSeries"
+            :key="item.id"
+            class="recent-card"
+            :to="{ path: '/manga/detail', query: { id: item.id } }"
           >
+            <div class="recent-cover">
+              <VImg v-if="item.cover_url" :src="item.cover_url" cover aspect-ratio="0.7" />
+              <div v-else class="recent-cover-empty">
+                <VIcon icon="mdi-book-outline" size="26" />
+              </div>
+              <span v-if="item.item_count" class="recent-count num">{{ item.item_count }}</span>
+            </div>
+            <span class="recent-title" :title="item.title">{{ item.title }}</span>
+          </RouterLink>
         </div>
-        <RouterLink
-          v-for="(row, index) in stats.ranking"
-          :key="row.id"
-          class="rank"
-          :to="{ path: '/manga/detail', query: { id: row.id } }"
-        >
-          <b class="position">{{ String(index + 1).padStart(2, '0') }}</b>
-          <VImg v-if="row.cover_url" :src="row.cover_url" width="34" height="46" rounded cover />
-          <VIcon v-else icon="mdi-book-outline" />
-          <div class="title">
-            <b :title="row.title">{{ row.title }}</b
-            ><small>{{ row.count }} 项</small>
+        <div v-else class="empty-line">
+          <span>暂无最近更新</span>
+          <VBtn size="small" variant="outlined" to="/manga">前往书架扫描</VBtn>
+        </div>
+      </section>
+
+      <!-- 下半双栏：书库概况 + 本地漫画库大小排行（均无盒子边框） -->
+      <div class="lower-grid">
+        <!-- 3. 书库概况：总空间、系列数、卷数及近 14 天按天柱状图 -->
+        <section class="plain-section panel" aria-label="书库概况">
+          <div class="section-head">
+            <h2>书库概况</h2>
+            <span class="muted num">近 14 天入库 {{ added14.toLocaleString() }} 项</span>
           </div>
-          <VProgressLinear
-            rounded
-            height="7"
-            :model-value="(100 * row.size) / (stats.ranking[0].size || 1)"
-            color="primary"
-          />
-          <b>{{ formatBytes(row.size) }}</b>
-          <VIcon icon="mdi-chevron-right" size="18" />
-        </RouterLink>
-        <div v-if="!stats.ranking.length" class="empty">
-          暂无在库系列<VBtn variant="text" to="/manga">前往书架扫描</VBtn>
-        </div>
-      </VCard>
+          <div class="metrics-row">
+            <div v-for="[label, value] in metrics" :key="label" class="metric-cell">
+              <span class="muted">{{ label }}</span>
+              <strong class="num">{{ value }}</strong>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <VApexChart
+              type="bar"
+              height="210"
+              :options="chartOptions"
+              :series="[{ name: '入库条目', data: daily14.map(row => row.count) }]"
+            />
+          </div>
+        </section>
+
+        <!-- 4. 本地漫画库大小排行：按占用空间降序 -->
+        <section class="plain-section panel" aria-label="本地漫画库大小排行">
+          <div class="section-head">
+            <h2>本地漫画库大小排行</h2>
+            <span v-if="stats.ranking.length" class="muted num">
+              共 {{ formatBytes(rankedSize) }} · 占 {{ ((100 * rankedSize) / (stats.total_size || 1)).toFixed(1) }}%
+            </span>
+          </div>
+          <div v-if="stats.ranking.length" class="rank-list">
+            <RouterLink
+              v-for="(row, index) in stats.ranking"
+              :key="row.id"
+              class="rank-row"
+              :to="{ path: '/manga/detail', query: { id: row.id } }"
+            >
+              <b class="rank-pos num">{{ String(index + 1).padStart(2, '0') }}</b>
+              <div class="rank-cover">
+                <VImg v-if="row.cover_url" :src="row.cover_url" width="32" height="44" cover />
+                <VIcon v-else icon="mdi-book-outline" size="18" />
+              </div>
+              <div class="rank-meta">
+                <strong class="rank-title" :title="row.title">{{ row.title }}</strong>
+                <small class="muted num">{{ row.count }} 项</small>
+              </div>
+              <div class="rank-bar-track" aria-hidden="true">
+                <span
+                  class="rank-bar-fill"
+                  :style="{ width: `${Math.max(4, (100 * row.size) / (stats.ranking[0].size || 1))}%` }"
+                />
+              </div>
+              <b class="rank-size num">{{ formatBytes(row.size) }}</b>
+            </RouterLink>
+          </div>
+          <div v-else class="empty-line">
+            <span>暂无本地系列</span>
+            <VBtn size="small" variant="outlined" to="/manga">前往书架扫描</VBtn>
+          </div>
+        </section>
+      </div>
     </template>
   </main>
 </template>
 
 <style scoped lang="scss">
 .library-board {
-  --line: rgba(var(--v-theme-on-surface), 0.1);
   display: grid;
-  gap: 18px;
+  gap: 24px;
   grid-template-columns: minmax(0, 1fr);
   font-variant-numeric: tabular-nums;
   container-type: inline-size;
 }
-h1 {
-  font-size: 1.6rem;
-  letter-spacing: 0.03em;
-}
-h2 {
-  font-size: 1.08rem;
-}
-.bar,
-.actions,
-.metric,
-.distribution,
-.empty {
+.board-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
 }
-.bar {
-  justify-content: space-between;
+.board-head h1 {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin: 0;
 }
-.panel {
-  padding: 20px;
+.board-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.board-skeleton {
+  height: 220px;
+  background-image: var(--mp-tone);
+}
+.plain-section {
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
-.muted,
-small {
-  font-size: 0.82rem;
-  color: rgba(var(--v-theme-on-surface), 0.7);
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 4px solid transparent;
+  background-image: var(--mp-tone-line);
+  background-repeat: repeat-x;
+  background-position: bottom;
+  background-size: 8px 4px;
 }
-p.muted {
-  margin: 6px 0 0;
+.section-head h2 {
+  font-size: 1.04rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  margin: 0;
 }
-.metrics,
-.charts {
+.section-link {
+  font-size: 0.8rem;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.muted {
+  font-size: 0.8rem;
+  color: var(--mp-muted-fg);
+}
+.recent-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 12px;
 }
-.metric {
-  padding: 20px;
-  gap: 16px;
-  border-inline-start: 1px solid var(--line);
-}
-.metric strong {
-  display: block;
-  font-size: clamp(1.25rem, 2.4cqi, 2rem);
-  line-height: 1.35;
-}
-.charts {
-  grid-template-columns: 1.35fr 1fr;
-  gap: 18px;
-}
-.distribution,
-.empty {
-  justify-content: center;
-  min-height: 240px;
-  gap: 22px;
-}
-.ring {
-  width: clamp(134px, 15cqi, 190px);
-  aspect-ratio: 1;
-  border-radius: 50%;
+.recent-card {
   display: grid;
-  place-items: center;
-}
-.ring b {
-  display: grid;
-  place-items: center;
-  width: 72%;
-  aspect-ratio: 1;
-  background: rgb(var(--v-theme-surface));
-  border-radius: inherit;
-}
-.legend {
-  flex: 1 1 185px;
-}
-.slice {
-  display: grid;
-  grid-template-columns: 9px 1fr auto 52px;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 0;
-  font-size: 0.83rem;
-}
-.slice i {
-  height: 9px;
-  border-radius: 50%;
-}
-.slice span {
-  text-align: end;
-}
-.rank {
-  display: grid;
-  grid-template-columns: 28px 34px minmax(0, 1.4fr) 1fr 96px 18px;
-  align-items: center;
-  gap: 14px;
+  gap: 6px;
   color: inherit;
   text-decoration: none;
-  border-bottom: 1px solid var(--line);
-  padding: 10px 4px;
-  text-align: end;
+  min-width: 0;
 }
-.rank:hover,
-.rank:focus-visible {
-  background: rgba(var(--v-theme-primary), 0.08);
+.recent-cover {
+  position: relative;
+  border: 1.5px solid var(--mp-ink, #111);
+  background: var(--mp-muted);
+  overflow: hidden;
+  aspect-ratio: 0.7;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
-.position {
-  text-align: start;
-  color: rgb(var(--v-theme-primary));
+.recent-card:hover .recent-cover,
+.recent-card:focus-visible .recent-cover {
+  box-shadow: 3px 3px 0 var(--mp-ink, #111);
+  transform: translate(-1px, -1px);
 }
-.title {
-  text-align: start;
+.recent-cover-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
 }
-.title b {
-  display: block;
+.recent-count {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-end: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--mp-ink, #111);
+  background: var(--mp-surface);
+  color: var(--mp-ink, #111);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.4;
+  border-radius: 999px;
+}
+.recent-title {
+  font-size: 0.8rem;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@container (max-width: 960px) {
-  .charts {
+.lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 28px;
+}
+.metrics-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.metric-cell {
+  display: grid;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--mp-ink-soft, rgba(17, 17, 17, 0.2));
+}
+.metric-cell strong {
+  font-size: clamp(1.05rem, 1.8cqi, 1.4rem);
+  font-weight: 800;
+}
+.chart-wrap {
+  min-width: 0;
+}
+.rank-list {
+  display: grid;
+}
+.rank-row {
+  display: grid;
+  grid-template-columns: 26px 32px minmax(0, 1.2fr) minmax(56px, 0.9fr) 76px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--mp-ink-soft, rgba(17, 17, 17, 0.16));
+  transition: background-image 0.15s ease;
+}
+.rank-row:hover,
+.rank-row:focus-visible {
+  background-image: var(--mp-tone-soft);
+  outline: none;
+}
+.rank-pos {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.rank-cover {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  border: 1px solid var(--mp-ink, #111);
+  overflow: hidden;
+  background: var(--mp-muted);
+}
+.rank-meta {
+  min-width: 0;
+}
+.rank-title {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rank-bar-track {
+  height: 8px;
+  border: 1px solid var(--mp-ink, #111);
+  background: var(--mp-surface);
+  overflow: hidden;
+}
+.rank-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--mp-hatch-bar, repeating-linear-gradient(-45deg, #111 0 4px, #555 4px 6px));
+}
+.rank-size {
+  text-align: end;
+  font-size: 0.82rem;
+}
+.empty-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 92px;
+  font-size: 0.88rem;
+  color: var(--mp-muted-fg);
+}
+@container (max-width: 900px) {
+  .lower-grid {
     grid-template-columns: 100%;
   }
-  .distribution {
-    min-height: 190px;
-    padding-top: 16px;
-  }
-  .metric {
-    padding: 14px;
-    gap: 8px;
-  }
 }
-@container (max-width: 660px) {
-  .metrics {
-    grid-template-columns: repeat(2, 1fr);
+@container (max-width: 600px) {
+  .metrics-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .panel {
-    padding: 14px;
+  .recent-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .rank {
-    grid-template-columns: 22px 34px minmax(0, 1fr) auto;
+  .rank-row {
+    grid-template-columns: 22px 32px minmax(0, 1fr) auto;
     gap: 8px;
-    font-size: 0.86rem;
   }
-  .rank .v-progress-linear,
-  .rank > :last-child,
-  .metric .v-icon {
+  .rank-bar-track {
     display: none;
-  }
-  .actions {
-    gap: 6px;
   }
 }
 </style>

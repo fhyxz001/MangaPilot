@@ -75,6 +75,15 @@ export interface MangaDashboard extends MangaStats {
   formats: { format: string; count: number; size: number }[]
   daily: { date: string; count: number }[]
   ranking: { id: number; title: string; cover_url: string | null; count: number; size: number }[]
+  recent_series?: {
+    id: number
+    title: string
+    cover_url: string | null
+    status: string
+    item_count: number
+    updated_at: number
+    created_at: number
+  }[]
 }
 
 export interface MangaStats {
@@ -102,6 +111,7 @@ export interface MangaSeries {
   circles: string[]
   tags: string[]
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   publisher?: string | null
   year?: number | null
   summary?: string | null
@@ -183,6 +193,7 @@ export interface MetadataCandidate {
   circles: string[]
   tags: string[]
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   publisher?: string | null
   year?: number | null
   summary?: string | null
@@ -228,9 +239,16 @@ export interface IngestRecord {
   series_id?: number | null
   target_paths: string[]
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   message?: string | null
   created_at: number
   updated_at: number
+}
+
+export const MANGA_READING_STATUS_LABELS: Record<'reading' | 'completed' | 'dropped', string> = {
+  reading: '在追',
+  completed: '完结',
+  dropped: '弃坑',
 }
 
 export const MANGA_STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -257,6 +275,7 @@ export function formatBytes(bytes: number): string {
 export interface MangaTask {
   id: number
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   kind: string
   created_at: number
   error?: string | null
@@ -395,6 +414,7 @@ export interface ExploreComic {
   last_update: string
   score: number | null
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   language: string
 }
 
@@ -419,6 +439,7 @@ export interface ExploreComicDetail {
   title: string
   authors: string[]
   status: string
+  reading_status?: 'reading' | 'completed' | 'dropped'
   region: string
   language: string
   categories: string[]

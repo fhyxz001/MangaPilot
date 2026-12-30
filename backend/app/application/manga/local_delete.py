@@ -5,26 +5,28 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from app.application.manga.archive import list_folder_images
-from app.application.manga.parser import MANGA_ARCHIVE_EXTENSIONS
+from app.application.manga.archive import detect_format, list_folder_images
 from app.application.manga.quality import identity
 
 
-def local_files(path: Path, folder: bool, size: int, modified: int, libraries: list[Path]) -> dict[Path, list[int]]:
+def local_files(path: Path, file_format: str, size: int, modified: int) -> dict[Path, list[int]]:
     """
-    只处理书库内已索引的漫画文件或图片卷的直接图片，绝不递归删除目录。
+    按服务端索引而非可变的扫描目录定位卷册；图片卷只展开直接图片，不删除目录。
 
-    :param libraries: 服务端配置的可访问书库根路径
+    :param path: 已选本地卷册的索引绝对路径，不接受客户端传入路径
+    :param file_format: 扫描时识别的漫画格式
+    :param size: 扫描时的文件大小或直接图片总大小
+    :param modified: 扫描时的纳秒时间戳
     :return: 每个实际文件及其身份快照
-    :raises ValueError: 根目录、路径类型或扫描快照不匹配
+    :raises ValueError: 文件系统根目录、路径类型或扫描快照不匹配
     """
-    if path in libraries or not any(path.is_relative_to(root) for root in libraries):
-        raise ValueError('不允许删除书库根目录或库外文件')
     stamp = identity(path)
-    if folder and path.is_dir():
+    if path == path.parent or not file_format or detect_format(path) != file_format:
+        raise ValueError('漫画类型与索引不符，请重新扫描书架')
+    if file_format == 'folder':
         files = {page: identity(page) for page in list_folder_images(path)}
         actual = sum(row[2] for row in files.values()), max([stamp[3], *(row[3] for row in files.values())])
-    elif not folder and path.is_file() and path.suffix.lower() in MANGA_ARCHIVE_EXTENSIONS:
+    elif path.is_file():
         files = {path: stamp}
         actual = stamp[2], stamp[3]
     else:

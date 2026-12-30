@@ -1,0 +1,285 @@
+/* ==========================================================================
+   MangaPilot 黑白日本漫画分镜风设计系统
+   - 纯黑白 + 灰阶网点纸（screentone），不引入彩色（漫画封面图本身除外）
+   - 仅主视觉区块、弹窗使用粗分镜框；普通区块靠留白与网点纸下划线分隔
+   - 选中态：网点纸填充；悬停态：排线阴影/描边加粗；徽标与提示：对话框造型
+   ========================================================================== */
+
+:root {
+  --mp-ink: #111111;
+  --mp-ink-soft: rgba(17, 17, 17, 0.2);
+  --mp-paper: #ffffff;
+  --mp-paper-alt: #f7f7f7;
+  --mp-frame-border: 2.5px solid var(--mp-ink);
+  --mp-thin-border: 1px solid var(--mp-ink);
+  --mp-tone: radial-gradient(circle, rgba(17, 17, 17, 0.16) 1px, transparent 1.1px) 0 0 / 6px 6px;
+  --mp-tone-soft: radial-gradient(circle, rgba(17, 17, 17, 0.085) 1px, transparent 1.1px) 0 0 / 6px 6px;
+  --mp-tone-strong: radial-gradient(circle, rgba(17, 17, 17, 0.24) 1.25px, transparent 1.35px) 0 0 / 5px 5px;
+  --mp-tone-line: radial-gradient(circle, var(--mp-ink) 1.1px, transparent 1.2px);
+  --mp-hatch-soft: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(17, 17, 17, 0.07) 5px 6px);
+  --mp-hatch-bar: repeating-linear-gradient(-45deg, #111111 0 4px, #666666 4px 6px);
+}
+
+html[data-glass-color-scheme='dark'] {
+  --mp-ink: #f2f2f2;
+  --mp-ink-soft: rgba(242, 242, 242, 0.22);
+  --mp-paper: #121212;
+  --mp-paper-alt: #1b1b1b;
+  --mp-tone: radial-gradient(circle, rgba(242, 242, 242, 0.18) 1px, transparent 1.1px) 0 0 / 6px 6px;
+  --mp-tone-soft: radial-gradient(circle, rgba(242, 242, 242, 0.09) 1px, transparent 1.1px) 0 0 / 6px 6px;
+  --mp-tone-strong: radial-gradient(circle, rgba(242, 242, 242, 0.28) 1.25px, transparent 1.35px) 0 0 / 5px 5px;
+  --mp-hatch-soft: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(242, 242, 242, 0.09) 5px 6px);
+  --mp-hatch-bar: repeating-linear-gradient(-45deg, #f2f2f2 0 4px, #888888 4px 6px);
+}
+
+/* 对话框造型徽标 */
+.mp-speech-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1.5px solid var(--mp-ink);
+  border-radius: 999px;
+  background: var(--mp-paper);
+  color: var(--mp-ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 1.5px 1.5px 0 var(--mp-ink);
+  white-space: nowrap;
+}
+
+/* 去彩色化：强制 Vuetify 语义颜色回到黑白灰阶（封面图本身不受影响） */
+.v-application {
+  background: var(--mp-paper-alt) !important;
+  color: var(--mp-ink) !important;
+}
+
+/* 左侧菜单 */
+.layout-vertical-nav {
+  background: var(--mp-paper) !important;
+  border-inline-end: 1.5px solid var(--mp-ink) !important;
+}
+.layout-vertical-nav .nav-section-title {
+  color: var(--mp-muted-fg) !important;
+  font-size: 0.72rem !important;
+  letter-spacing: 0.08em;
+}
+.layout-vertical-nav .nav-link > a,
+.layout-vertical-nav .nav-link > .nav-link-inner {
+  border-radius: 0 !important;
+  color: var(--mp-ink) !important;
+}
+.layout-vertical-nav .nav-link > a .v-icon {
+  color: var(--mp-ink) !important;
+}
+.layout-vertical-nav .nav-link > a:hover {
+  background-image: var(--mp-hatch-soft) !important;
+  outline: 1px solid var(--mp-ink-soft);
+}
+.layout-vertical-nav .nav-link > a.router-link-active,
+.layout-vertical-nav .nav-link > a.router-link-exact-active {
+  background: var(--mp-paper) !important;
+  background-image: var(--mp-tone-strong) !important;
+  color: var(--mp-ink) !important;
+  font-weight: 800 !important;
+  border: 1.5px solid var(--mp-ink) !important;
+  box-shadow: 2px 2px 0 var(--mp-ink) !important;
+}
+
+/* 顶栏 */
+.layout-navbar {
+  background: var(--mp-paper) !important;
+  border-bottom: 1.5px solid var(--mp-ink) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 卡片去圆角彩色阴影，改为简洁平面 */
+.v-card {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: 1px solid var(--mp-ink-soft);
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+}
+.v-card--hover:hover {
+  border-color: var(--mp-ink) !important;
+  box-shadow: 3px 3px 0 var(--mp-ink) !important;
+}
+
+/* 弹窗：粗分镜框 + 白底 + 网点纸标题栏 */
+.v-dialog > .v-overlay__content > .v-card {
+  border: var(--mp-frame-border) !important;
+  box-shadow: 6px 6px 0 var(--mp-ink) !important;
+}
+.v-dialog > .v-overlay__content > .v-card > .v-card-title {
+  background-image: var(--mp-tone-soft);
+  border-bottom: 1.5px solid var(--mp-ink);
+  font-weight: 800;
+}
+
+/* 下拉菜单 / 右键菜单：细描边白底，悬停网点纸 */
+.v-menu > .v-overlay__content > .v-list {
+  border: 1.5px solid var(--mp-ink) !important;
+  border-radius: 0 !important;
+  background: var(--mp-paper) !important;
+  box-shadow: 3px 3px 0 var(--mp-ink) !important;
+}
+.v-list-item:hover {
+  background-image: var(--mp-tone-soft);
+}
+.v-list-item--active {
+  background-image: var(--mp-tone-strong) !important;
+  font-weight: 700;
+}
+
+/* 按钮：主按钮对话框造型，次按钮细描边 */
+.v-btn {
+  border-radius: 0;
+  letter-spacing: 0.02em;
+}
+.v-btn--variant-flat,
+.v-btn--variant-elevated {
+  background: var(--mp-ink) !important;
+  color: var(--mp-paper) !important;
+  border: 1.5px solid var(--mp-ink) !important;
+  box-shadow: 2px 2px 0 var(--mp-ink-soft) !important;
+}
+.v-btn--variant-outlined,
+.v-btn--variant-tonal {
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+  border: 1.5px solid var(--mp-ink) !important;
+}
+.v-btn--variant-outlined:hover,
+.v-btn--variant-tonal:hover {
+  background-image: var(--mp-hatch-soft) !important;
+}
+
+/* 输入框：细描边，聚焦网点纸底 */
+.v-field {
+  border-radius: 0 !important;
+  background: var(--mp-paper) !important;
+}
+.v-field__outline {
+  --v-field-border-opacity: 0.9 !important;
+  color: var(--mp-ink) !important;
+}
+.v-field--focused {
+  background-image: var(--mp-tone-soft) !important;
+}
+
+/* 开关：黑白两态 */
+.v-switch .v-switch__track {
+  border: 1.5px solid var(--mp-ink);
+  opacity: 1 !important;
+  background: var(--mp-paper) !important;
+}
+.v-switch .v-switch__thumb {
+  background: var(--mp-ink) !important;
+}
+.v-switch .v-selection-control--dirty .v-switch__track {
+  background: var(--mp-ink) !important;
+}
+.v-switch .v-selection-control--dirty .v-switch__thumb {
+  background: var(--mp-paper) !important;
+}
+
+/* 标签页：选中态网点纸填充 */
+.v-tab {
+  border-radius: 0 !important;
+  color: var(--mp-ink) !important;
+}
+.v-tab--selected {
+  background-image: var(--mp-tone-soft) !important;
+  font-weight: 800 !important;
+}
+.v-tab__slider {
+  background: var(--mp-ink) !important;
+  height: 2.5px !important;
+}
+
+/* 徽章与芯片：黑白对话框造型 */
+.v-chip {
+  border-radius: 0 !important;
+  border: 1px solid var(--mp-ink) !important;
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+}
+.v-badge__badge {
+  border: 1.5px solid var(--mp-ink) !important;
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+  font-weight: 800;
+}
+
+/* 表格：粗黑下划线表头、行分隔细线、选中/悬停网点纸 */
+.v-table {
+  background: transparent !important;
+  color: var(--mp-ink) !important;
+}
+.v-table thead th {
+  background: transparent !important;
+  color: var(--mp-ink) !important;
+  font-weight: 800 !important;
+  border-bottom: 2.5px solid var(--mp-ink) !important;
+}
+.v-table tbody tr td {
+  border-bottom: 1px solid var(--mp-ink-soft) !important;
+}
+.v-table tbody tr:hover td {
+  background-image: var(--mp-tone-soft);
+}
+
+/* 进度条：排线填充 */
+.v-progress-linear {
+  border: 1px solid var(--mp-ink);
+  border-radius: 0 !important;
+  background: var(--mp-paper) !important;
+}
+.v-progress-linear__determinate,
+.v-progress-linear__indeterminate > div {
+  background: var(--mp-hatch-bar) !important;
+}
+
+/* 提示框：无彩色底，细描边 + 排线左饰条 */
+.v-alert {
+  border-radius: 0 !important;
+  border: 1.5px solid var(--mp-ink) !important;
+  border-inline-start: 6px solid var(--mp-ink) !important;
+  background: var(--mp-paper) !important;
+  background-image: var(--mp-hatch-soft) !important;
+  color: var(--mp-ink) !important;
+}
+
+/* 骨架屏：网点纸底纹 */
+.v-skeleton-loader,
+.v-skeleton-loader__bone {
+  background: var(--mp-paper) !important;
+  background-image: var(--mp-tone) !important;
+  border-radius: 0 !important;
+}
+
+/* Toast / Snackbar：对话框气泡造型 */
+.Vue-Toastification__toast,
+.v-snackbar__wrapper {
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+  border: 2.5px solid var(--mp-ink) !important;
+  border-radius: 14px !important;
+  box-shadow: 4px 4px 0 var(--mp-ink) !important;
+}
+
+/* 移动端底部导航 */
+.footer-nav-card {
+  border: 2px solid var(--mp-ink) !important;
+  background: var(--mp-paper) !important;
+  box-shadow: 3px 3px 0 var(--mp-ink) !important;
+  backdrop-filter: none !important;
+}
+.footer-nav-btn-active {
+  background-image: var(--mp-tone-strong) !important;
+  color: var(--mp-ink) !important;
+  font-weight: 800;
+}

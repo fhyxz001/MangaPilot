@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { mangaApi, type MangaSeries } from '@/api/manga'
-import ShowcaseBookModal from '@/components/manga3d/ShowcaseBookModal.vue'
-import { SHOWCASE_MANGA_BOOKS } from '@/components/manga3d/coverArt'
 import {
   mapSeriesToShelfBook,
   type ShelfBookData,
   type ShelfLayoutMode,
-  type ShelfSourceMode,
   type StageMood,
   type WavePreset,
 } from '@/components/manga3d/types'
@@ -40,26 +37,14 @@ const isStagePaused = ref(false)
 const layoutMode = ref<ShelfLayoutMode>(readStored(LAYOUT_MODE_KEY, ['gallery', 'spine', 'arc'], 'gallery'))
 const stageMood = ref<StageMood>(readStored(STAGE_MOOD_KEY, ['obsidian', 'alabaster'], 'alabaster'))
 const wavePreset = ref<WavePreset>(readStored(WAVE_PRESET_KEY, ['gentle', 'dramatic', 'surge'], 'dramatic'))
-const sourceMode = ref<ShelfSourceMode>('auto')
 
 const hoveredBook = ref<ShelfBookData | null>(null)
-const selectedShowcaseBook = ref<ShelfBookData | null>(null)
 
 const librarySeries = ref<MangaSeries[]>([])
-const hasRealLibrary = computed(() => librarySeries.value.length > 0)
-
-const usingLibrary = computed(() => {
-  if (sourceMode.value === 'library') return hasRealLibrary.value
-  if (sourceMode.value === 'showcase') return false
-  return librarySeries.value.length >= 5
-})
-
-const displayBooks = computed<ShelfBookData[]>(() => {
-  if (usingLibrary.value) {
-    return librarySeries.value.map((series, idx) => mapSeriesToShelfBook(series, idx))
-  }
-  return SHOWCASE_MANGA_BOOKS
-})
+const displayBooks = computed(() => librarySeries.value.map(mapSeriesToShelfBook))
+const libraryLoading = ref(false)
+const libraryFailed = ref(false)
+let requestId = 0
 
 const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string }> = [
   { value: 'gallery', label: '展廊', icon: 'mdi-view-carousel-outline' },
@@ -89,11 +74,19 @@ function showShelf() {
 }
 
 async function loadMangaLibrary() {
+  // 从详情页返回或重新进入展厅时，只显示最新一次请求对应的馆藏。
+  const request = ++requestId
+  libraryLoading.value = true
+  libraryFailed.value = false
+  hoveredBook.value = null
   try {
     const seriesRes = await mangaApi.listSeries({ page: 1, count: 24, sort: 'updated_at' })
-    librarySeries.value = seriesRes.items || []
+    if (!Array.isArray(seriesRes.items)) throw new Error('书架响应不完整')
+    if (request === requestId) librarySeries.value = seriesRes.items
   } catch {
-    // 后端未配置漫画或离线时静默保留典藏示例
+    if (request === requestId) libraryFailed.value = true
+  } finally {
+    if (request === requestId) libraryLoading.value = false
   }
 }
 
@@ -102,11 +95,7 @@ function handleHoverChange(book: ShelfBookData | null) {
 }
 
 function handleSelectBook(book: ShelfBookData) {
-  if (!book.isShowcase && book.seriesId) {
-    router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
-    return
-  }
-  selectedShowcaseBook.value = book
+  router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
 }
 
 function toggleMood() {
@@ -117,19 +106,12 @@ function toggleTheater() {
   isTheater.value = !isTheater.value
 }
 
-function toggleSource() {
-  if (!hasRealLibrary.value) return
-  sourceMode.value = usingLibrary.value ? 'showcase' : 'library'
-  hoveredBook.value = null
-}
-
 function openDashboard() {
   isTheater.value = false
   viewMode.value = 'library'
 }
 
 function openLibrary() {
-  selectedShowcaseBook.value = null
   isTheater.value = false
   router.push('/manga')
 }
@@ -139,13 +121,16 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
   if (e.key === 'Escape') {
-    if (selectedShowcaseBook.value) {
-      selectedShowcaseBook.value = null
-    } else if (isTheater.value) {
-      isTheater.value = false
-    }
+    isTheater.value = false
   } else if (e.key === 'f' || e.key === 'F') {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      displayBooks.value.length &&
+      !libraryLoading.value &&
+      !libraryFailed.value
+    ) {
       isTheater.value = !isTheater.value
     }
   }
@@ -158,6 +143,7 @@ onMounted(() => {
 
 onActivated(() => {
   isStagePaused.value = false
+  if (viewMode.value === '3d') void loadMangaLibrary()
 })
 
 onDeactivated(() => {
@@ -178,99 +164,107 @@ onBeforeUnmount(() => {
         class="manga-hero-stage"
         :class="[`manga-hero-stage--${stageMood}`, { 'manga-hero-stage--theater': isTheater }]"
       >
-        <!-- 全幅纯净 3D 交互画布 -->
-        <div class="manga-hero-stage__canvas-wrap">
-          <MangaShelf3D
-            :books="displayBooks"
-            :layout-mode="layoutMode"
-            :stage-mood="stageMood"
-            :wave-preset="wavePreset"
-            :paused="isStagePaused || Boolean(selectedShowcaseBook)"
-            @hover-change="handleHoverChange"
-            @select="handleSelectBook"
-          />
-        </div>
-
-        <!-- 极简底部悬浮控制条 -->
-        <div class="shelf-floating-bar">
-          <div class="shelf-floating-bar__info">
-            <Transition name="spotlight-swap" mode="out-in">
-              <button
-                v-if="hoveredBook"
-                :key="hoveredBook.id"
-                type="button"
-                class="shelf-caption-pill"
-                @click="handleSelectBook(hoveredBook)"
-              >
-                <span class="shelf-caption-vol num">{{ hoveredBook.volumeLabel }}</span>
-                <span class="shelf-caption-title">{{ hoveredBook.title }}</span>
-                <span class="shelf-caption-author">{{ hoveredBook.author }}</span>
-                <span v-if="hoveredBook.rating" class="shelf-caption-rating num"
-                  >★ {{ hoveredBook.rating.toFixed(1) }}</span
-                >
-              </button>
-              <div v-else key="idle" class="shelf-caption-pill">
-                <VIcon icon="mdi-gesture-swipe-horizontal" size="15" />
-                <span>左右拖动浏览 · 点击查看详情</span>
-              </div>
-            </Transition>
+        <VCard v-if="libraryLoading || libraryFailed || !displayBooks.length" class="shelf-status">
+          <div role="status">
+            <VProgressCircular v-if="libraryLoading" indeterminate color="primary" />
+            <VIcon v-else :icon="libraryFailed ? 'mdi-alert-circle-outline' : 'mdi-bookshelf'" size="40" />
+            <h2 class="text-h6 mt-3">
+              {{ libraryLoading ? '正在加载书架…' : libraryFailed ? '书架加载失败' : '书架暂无漫画' }}
+            </h2>
+            <p v-if="!libraryLoading && !libraryFailed" class="text-body-2 text-medium-emphasis mt-1">
+              在本地书架扫描漫画目录后，即可在这里浏览。
+            </p>
+          </div>
+          <div class="d-flex flex-wrap justify-center gap-2">
+            <VBtn variant="text" @click="openDashboard">返回看板</VBtn>
+            <VBtn v-if="libraryFailed" color="primary" @click="loadMangaLibrary">重试</VBtn>
+            <VBtn v-else-if="!libraryLoading" color="primary" @click="openLibrary">前往本地书架</VBtn>
+          </div>
+        </VCard>
+        <template v-else>
+          <div class="manga-hero-stage__canvas-wrap">
+            <MangaShelf3D
+              :books="displayBooks"
+              :layout-mode="layoutMode"
+              :stage-mood="stageMood"
+              :wave-preset="wavePreset"
+              :paused="isStagePaused"
+              @hover-change="handleHoverChange"
+              @select="handleSelectBook"
+            />
           </div>
 
-          <div class="shelf-floating-bar__controls">
-            <div class="dock-segment" role="group" aria-label="书架布局">
-              <button
-                v-for="opt in layoutOptions"
-                :key="opt.value"
-                type="button"
-                class="dock-btn"
-                :aria-pressed="layoutMode === opt.value"
-                @click="layoutMode = opt.value"
-              >
-                <VIcon :icon="opt.icon" size="14" />
-                <span>{{ opt.label }}</span>
-              </button>
+          <!-- 极简底部悬浮控制条 -->
+          <div class="shelf-floating-bar">
+            <div class="shelf-floating-bar__info">
+              <Transition name="spotlight-swap" mode="out-in">
+                <button
+                  v-if="hoveredBook"
+                  :key="hoveredBook.id"
+                  type="button"
+                  class="shelf-caption-pill"
+                  @click="handleSelectBook(hoveredBook)"
+                >
+                  <span class="shelf-caption-vol num">{{ hoveredBook.volumeLabel }}</span>
+                  <span class="shelf-caption-title">{{ hoveredBook.title }}</span>
+                  <span class="shelf-caption-author">{{ hoveredBook.author }}</span>
+                  <span v-if="hoveredBook.rating" class="shelf-caption-rating num"
+                    >★ {{ hoveredBook.rating.toFixed(1) }}</span
+                  >
+                </button>
+                <div v-else key="idle" class="shelf-caption-pill">
+                  <VIcon icon="mdi-gesture-swipe-horizontal" size="15" />
+                  <span>左右拖动浏览 · 点击查看详情</span>
+                </div>
+              </Transition>
             </div>
 
-            <button
-              v-if="hasRealLibrary"
-              type="button"
-              class="hud-icon-btn"
-              :title="usingLibrary ? '切换到典藏示例' : '切换到我的书架'"
-              @click="toggleSource"
-            >
-              <VIcon :icon="usingLibrary ? 'mdi-auto-fix' : 'mdi-book-multiple-outline'" size="16" />
-            </button>
+            <div class="shelf-floating-bar__controls">
+              <div class="dock-segment" role="group" aria-label="书架布局">
+                <button
+                  v-for="opt in layoutOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="dock-btn"
+                  :aria-pressed="layoutMode === opt.value"
+                  @click="layoutMode = opt.value"
+                >
+                  <VIcon :icon="opt.icon" size="14" />
+                  <span>{{ opt.label }}</span>
+                </button>
+              </div>
 
-            <button
-              type="button"
-              class="hud-icon-btn"
-              :title="stageMood === 'alabaster' ? '切换暗夜胡桃木' : '切换暖白橡木'"
-              @click="toggleMood"
-            >
-              <VIcon :icon="stageMood === 'alabaster' ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" size="16" />
-            </button>
+              <button
+                type="button"
+                class="hud-icon-btn"
+                :title="stageMood === 'alabaster' ? '切换暗夜胡桃木' : '切换暖白橡木'"
+                @click="toggleMood"
+              >
+                <VIcon :icon="stageMood === 'alabaster' ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" size="16" />
+              </button>
 
-            <button
-              type="button"
-              class="hud-icon-btn"
-              :title="isTheater ? '退出全屏 (Esc)' : '全屏沉浸模式 (F)'"
-              :aria-pressed="isTheater"
-              @click="toggleTheater"
-            >
-              <VIcon :icon="isTheater ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" size="16" />
-            </button>
+              <button
+                type="button"
+                class="hud-icon-btn"
+                :title="isTheater ? '退出全屏 (Esc)' : '全屏沉浸模式 (F)'"
+                :aria-pressed="isTheater"
+                @click="toggleTheater"
+              >
+                <VIcon :icon="isTheater ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'" size="16" />
+              </button>
 
-            <button type="button" class="hud-pill" aria-label="书架" @click="openLibrary">
-              <VIcon icon="mdi-bookshelf" size="14" />
-              <span>书架</span>
-            </button>
+              <button type="button" class="hud-pill" aria-label="书架" @click="openLibrary">
+                <VIcon icon="mdi-bookshelf" size="14" />
+                <span>书架</span>
+              </button>
 
-            <button type="button" class="hud-pill" aria-label="看板" @click="openDashboard">
-              <VIcon icon="mdi-view-dashboard-outline" size="14" />
-              <span>看板</span>
-            </button>
+              <button type="button" class="hud-pill" aria-label="看板" @click="openDashboard">
+                <VIcon icon="mdi-view-dashboard-outline" size="14" />
+                <span>看板</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </template>
       </section>
     </Teleport>
 
@@ -284,9 +278,6 @@ onBeforeUnmount(() => {
       </div>
       <ClassicDashboardView />
     </div>
-
-    <!-- 典藏示例详情预览弹窗 -->
-    <ShowcaseBookModal :book="selectedShowcaseBook" @close="selectedShowcaseBook = null" @open-library="openLibrary" />
   </div>
 </template>
 
@@ -320,6 +311,17 @@ onBeforeUnmount(() => {
 .manga-hero-stage__canvas-wrap {
   position: absolute;
   inset: 0;
+}
+
+.shelf-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  block-size: 100%;
+  padding: 1rem;
+  text-align: center;
+  gap: 1.25rem;
 }
 
 .shelf-floating-bar {

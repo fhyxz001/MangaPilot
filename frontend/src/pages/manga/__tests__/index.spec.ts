@@ -21,7 +21,7 @@ it('书架翻页后搜索回到首页，扫描结束前仅轮询状态，结束�
   const wrapper = shallowMount(Shelf, {
     global: {
       renderStubDefaultSlot: true,
-      stubs: { VTextField: true, VSelect: true, VSwitch: true, VTextarea: true },
+      stubs: { VTextField: true, VSelect: true, VCombobox: true, VSwitch: true, VTextarea: true },
     },
   })
   try {

@@ -583,17 +583,17 @@ onBeforeUnmount(stop)
   position: fixed;
   inset: 0;
   z-index: 3000;
-  background: #0b0c0f;
-  color: #f7f7fa;
+  background: #000000;
+  color: #f5f5f5;
   font-size: 14px;
-  --accent: #65dfc4;
+  --accent: #ffffff;
   font-variant-numeric: tabular-nums;
 }
 .gray {
-  background: #48494c;
+  background: #404040;
 }
 .paper {
-  background: #f3eddc;
+  background: #ffffff;
 }
 .viewport {
   position: absolute;
@@ -658,8 +658,8 @@ aside,
 .notice,
 .bad,
 .center {
-  background: rgba(17, 20, 26, 0.95);
-  color: white;
+  background: rgba(17, 17, 17, 0.92);
+  color: #f5f5f5;
 }
 .chrome {
   position: absolute;
@@ -669,14 +669,24 @@ aside,
   display: flex;
   align-items: center;
   gap: 8px;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.14) 1px, transparent 1.1px);
+  background-size: 6px 6px;
 }
 .top {
   top: 0;
   padding-top: calc(6px + env(safe-area-inset-top));
+  border-bottom: 1.5px solid #f5f5f5;
 }
 .bottom {
   bottom: 0;
   padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  border-top: 1.5px solid #f5f5f5;
+}
+.bottom input[type='range'] {
+  accent-color: #ffffff;
+  background: repeating-linear-gradient(-45deg, #f5f5f5 0 4px, #777777 4px 6px);
+  height: 6px;
+  border-radius: 0;
 }
 .bottom input,
 .heading {
@@ -748,8 +758,13 @@ input[type='number'] {
   transform: translateX(-50%);
   bottom: 15%;
   z-index: 5;
-  padding: 10px 16px;
-  border-radius: 14px;
+  padding: 10px 18px;
+  border: 2px solid #111111;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #111111;
+  font-weight: 700;
+  box-shadow: 3px 3px 0 #111111;
   text-align: center;
   width: max-content;
   max-width: 94%;
@@ -760,8 +775,13 @@ input[type='number'] {
 .bad {
   padding: 24px;
   margin: 40px auto;
+  border: 2px solid #f5f5f5;
 }
-.notice button,
+.notice button {
+  color: #111111;
+  text-decoration: underline;
+  font-weight: 800;
+}
 .bad button,
 .center button {
   color: var(--accent);

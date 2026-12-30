@@ -36,7 +36,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       permission: 'search',
     },
     {
-      title: '115 云书架',
+      title: '云书架',
       icon: 'mdi-cloud-outline',
       iconColor: 'info',
       to: '/manga/115',

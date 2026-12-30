@@ -1205,7 +1205,7 @@ export default {
   settingTabs: {
     system: {
       title: 'System',
-      description: 'Basic settings, agents, downloaders, media servers, and advanced settings',
+      description: 'Basic settings, Bangumi API, downloaders, and advanced settings',
     },
     directory: {
       title: 'Storage & Organization',
@@ -1221,7 +1221,7 @@ export default {
     },
     search: {
       title: 'Search & Download',
-      description: 'Search data sources (TheMovieDb, Douban, Bangumi), download task tags, search sites',
+      description: 'Manga search sites, filters, and download tags',
     },
     subscribe: {
       title: 'Subscription',
@@ -3917,7 +3917,7 @@ export default {
       auxAuthEnable: 'User Auxiliary Authentication',
       auxAuthEnableHint: 'Allow external services to authenticate login and automatically create users',
       globalImageCache: 'Global Image Cache',
-      globalImageCacheHint: 'Cache media images locally to improve image loading speed',
+      globalImageCacheHint: 'Cache manga covers and other images locally for faster loading',
       subscribeStatisticShare: 'Share Subscription Data',
       subscribeStatisticShareHint:
         'Share subscription statistics to popular subscriptions for other MP users to reference',
@@ -4267,7 +4267,7 @@ export default {
       securityImageDomains: 'Security Image Domains',
       securityImageDomainsHint: 'Allowed image domains whitelist for caching, used to control trusted image sources',
       noSecurityImageDomains: 'No security domains',
-      securityImageDomainAdd: 'Add domain, e.g.: image.tmdb.org',
+      securityImageDomainAdd: 'Add a domain, e.g. images.example.com',
       imageProxyAllowedPrivateRanges: 'Image Proxy Allowed Private Ranges',
       imageProxyAllowedPrivateRangesHint:
         'Only applies after a URL matches a security image domain. Use for TUN mappings or internal CDNs; broad ranges weaken SSRF protection',
@@ -4693,39 +4693,21 @@ export default {
     },
     search: {
       basicSettings: 'Basic Settings',
-      basicSettingsDesc: 'Set data sources, rule groups and other basic information',
-      recognizeSource: 'Recognition Data Source',
-      recognizeSourceDesc:
-        'Default is TMDB. Douban is usually more friendly for Chinese works, but some foreign works have incomplete information.',
-      themoviedb: 'TheMovieDb',
-      douban: 'Douban',
+      basicSettingsDesc: 'Configure manga search rules and download tags.',
       filterRuleGroup: 'Filter Rule Group',
       filterRuleGroupDesc: 'Set filter rule groups used during download process.',
       downloadLabel: 'Download Task Label',
       downloadLabelDesc: 'Download labels in downloader, used for filtering queries.',
       downloadLabelHint: 'Support multiple labels, separated by commas',
       downloadSite: 'Search Sites',
-      downloadSiteDesc: 'Choose sites for video and subtitle searches.',
-      musicSite: 'Music Search Sites',
-      musicSiteDesc: 'Leave empty to search all active sites that support music.',
-      movieSites: 'Movie Sites',
-      tvSites: 'TV Show Sites',
-      animeSites: 'Anime Sites',
+      downloadSiteDesc: 'Choose which sites to search for manga.',
       saveSites: 'Save Sites',
       saveSuccess: 'Search settings saved successfully',
       saveFailed: 'Failed to save search settings!',
       saveRuleFailed: 'Failed to save rules!',
-      movieCategory: 'Movies',
-      tvCategory: 'TV Shows',
-      animeCategory: 'Anime',
       multipleNameSearch: 'Multiple Name Resource Search',
-      multipleNameSearchHint:
-        'Search site resources using multiple names (Chinese, English, etc.) and merge search results, will increase site access frequency',
-      downloadSubtitle: 'Download Site Subtitles',
-      downloadSubtitleHint: 'Check if site resources have separate subtitle files and download them automatically',
-      mediaSource: 'Media Search Data Source',
-      mediaSourceHint: 'Data sources and sorting used when searching for media information',
-      filterRuleGroupHint: 'Filter results by selected filter rule groups when searching for media information',
+      multipleNameSearchHint: 'Search alternate manga titles and merge results. This sends more requests to each site.',
+      filterRuleGroupHint: 'Apply the selected rule groups to manga search results.',
       downloadLabelPlaceholder: 'MANGAPILOT',
     },
     directory: {

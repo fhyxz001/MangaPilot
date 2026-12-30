@@ -19,7 +19,7 @@ from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, cast, desc, func, or_, select
+from sqlalchemy import Integer, case, cast, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_active_superuser
@@ -74,7 +74,6 @@ from app.application.manga.settings import (
     load_manga_settings,
     save_manga_settings,
 )
-from app.db.adapters import manga_quality as quality_repo
 from app.db.adapters.manga import METADATA_FIELDS, duplicate_keys, recompute_duplicates, recycle_missing, remember
 from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
 from app.db.session import SessionFactory
@@ -108,6 +107,7 @@ def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] 
         "circles": series.circles or [],
         "tags": series.tags or [],
         "status": series.status,
+        "reading_status": series.reading_status or "reading",
         "publisher": series.publisher,
         "year": series.year,
         "summary": series.summary,
@@ -181,6 +181,7 @@ class SeriesUpdateRequest(BaseModel):
     circles: Optional[list[str]] = None
     tags: Optional[list[str]] = None
     status: Optional[str] = None
+    reading_status: Optional[Literal["reading", "completed", "dropped"]] = None
     publisher: Optional[str] = None
     year: Optional[int] = None
     summary: Optional[str] = None
@@ -354,6 +355,7 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
     :return: 供漫画管理看板使用的聚合数据。
     """
     active = (MangaItem.missing.is_(False), MangaItem.removed_at.is_(None))
+    local_active = (*active, MangaItem.availability != "archived_115")
     size = func.sum(MangaItem.file_size).label("size")
     count = func.count(MangaItem.id).label("count")
     fmt = func.lower(MangaItem.file_format)
@@ -372,7 +374,7 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
     ).all())
     top = (
         select(MangaItem.series_id, count, size)
-        .where(*active, MangaItem.series_id.is_not(None))
+        .where(*local_active, MangaItem.series_id.is_not(None))
         .group_by(MangaItem.series_id)
         .order_by(size.desc(), MangaItem.series_id)
         .limit(10).subquery()
@@ -381,6 +383,18 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
         select(MangaSeries.id, MangaSeries.title, MangaSeries.cover_path, top.c["count"], top.c.size)
         .join(top, MangaSeries.id == top.c.series_id).order_by(top.c.size.desc(), MangaSeries.id)
     )
+    recent_rows = session.execute(
+        select(MangaSeries.id, MangaSeries.title, MangaSeries.title_zh, MangaSeries.cover_path,
+               MangaSeries.status, MangaSeries.updated_at, MangaSeries.created_at)
+        .order_by(MangaSeries.updated_at.desc(), MangaSeries.id.desc())
+        .limit(12)
+    ).all()
+    recent_ids = [row.id for row in recent_rows]
+    recent_counts = dict(session.execute(
+        select(MangaItem.series_id, func.count(MangaItem.id))
+        .where(*active, MangaItem.series_id.in_(recent_ids))
+        .group_by(MangaItem.series_id)
+    ).all()) if recent_ids else {}
     return {
         "formats": [{"format": name, "count": n, "size": int(value)} for name, n, value in formats],
         "daily": [
@@ -391,6 +405,18 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
             {"id": sid, "title": title, "cover_url": f"/api/v1/manga/covers/{cover}" if cover else None,
              "count": n, "size": int(value)}
             for sid, title, cover, n, value in ranking
+        ],
+        "recent_series": [
+            {
+                "id": row.id,
+                "title": row.title_zh or row.title,
+                "cover_url": f"/api/v1/manga/covers/{row.cover_path}" if row.cover_path else None,
+                "status": row.status,
+                "item_count": int(recent_counts.get(row.id, 0)),
+                "updated_at": row.updated_at,
+                "created_at": row.created_at,
+            }
+            for row in recent_rows
         ],
     }
 
@@ -512,7 +538,7 @@ def list_series(
     sort: str = Query(default="updated_at"),
     page: int = Query(default=1, ge=1),
     count: int = Query(default=30, ge=1, le=200),
-    _: Any = Depends(get_current_active_superuser),
+    user: Any = Depends(get_current_active_superuser),
     publisher: str = "",
     language: str = "",
     metadata: str = "",
@@ -526,12 +552,17 @@ def list_series(
     added_days: int | None = None,
     no_cover: bool = False,
     collapse_versions: bool = False,
+    reading_status: Optional[str] = None,
+    storage: Optional[str] = None,
+    max_rating: float | None = None,
 ) -> _SchemaResponse[dict[str, Any]]:
     """
     组合筛选书架系列，按非缺失文件汇总数量和大小。
 
     :param q: 书名、简介、别名、作者、社团或标签关键词
     :param status: 连载状态，all 表示不限
+    :param reading_status: 阅读状态（reading/completed/dropped），all 表示不限
+    :param storage: 存储位置（local/cloud115），all 表示不限
     :param tag: 标签关键词
     :param author: 作者或社团关键词
     :param only_issues: 仅显示包含损坏或重复文件的系列
@@ -543,15 +574,16 @@ def list_series(
     :param year_from: 最早出版年份
     :param year_to: 最晚出版年份
     :param min_rating: 最低评分
+    :param max_rating: 最高评分
     :param min_mb: 系列最小容量（MiB）
     :param max_mb: 系列最大容量（MiB）
     :param added_days: 最近有新条目入库的天数窗口
     :param no_cover: 仅显示未设置封面的系列
     :param collapse_versions: 分组内只展示默认阅读版本
-    :param sort: 标题、年份、评分、容量、创建或更新时间
+    :param sort: 最近阅读、最近更新、最新收录、标题、年份、评分或容量
     :param page: 页码，从 1 开始
     :param count: 每页系列数
-    :param _: 管理员依赖
+    :param user: 当前管理员用户
     :return: 当前页的系列、文件统计及匹配总数
     """
     session = SessionFactory()
@@ -563,6 +595,8 @@ def list_series(
             stmt = stmt.where(MangaSeries.id.not_in(hidden_version_ids(session)))
         if status and status != "all":
             stmt = stmt.where(MangaSeries.status == status)
+        if reading_status and reading_status != "all":
+            stmt = stmt.where(MangaSeries.reading_status == reading_status)
 
         def array_contains(column, value: str):
             """
@@ -601,8 +635,25 @@ def list_series(
             stmt = stmt.where(MangaSeries.year >= year_from)
         if year_to is not None:
             stmt = stmt.where(MangaSeries.year <= year_to)
+        if min_rating is not None and max_rating is not None and min_rating > max_rating:
+            raise HTTPException(status_code=422, detail="最低评分不能大于最高评分")
         if min_rating is not None:
             stmt = stmt.where(MangaSeries.rating >= min_rating)
+        if max_rating is not None:
+            stmt = stmt.where(MangaSeries.rating <= max_rating)
+        if storage == "cloud115":
+            stmt = stmt.where(select(MangaItem.id).where(
+                MangaItem.series_id == MangaSeries.id,
+                MangaItem.removed_at.is_(None),
+                MangaItem.availability == "archived_115",
+            ).exists())
+        elif storage == "local":
+            stmt = stmt.where(select(MangaItem.id).where(
+                MangaItem.series_id == MangaSeries.id,
+                MangaItem.removed_at.is_(None),
+                MangaItem.missing.is_(False),
+                MangaItem.availability != "archived_115",
+            ).exists())
         if metadata in ("matched", "unmatched"):
             stmt = stmt.where((func.coalesce(MangaSeries.metadata_id, "") != "") == (metadata == "matched"))
         elif metadata == "locked":
@@ -644,6 +695,35 @@ def list_series(
             order = (size.desc(), recent)
         elif sort == "created_at":
             order = (MangaSeries.created_at.desc(),)
+        elif sort == "last_read":
+            from app.db.adapters import manga_reader as reader_store
+
+            uid = getattr(user, "id", None)
+            last_read_map: dict[int, float] = {}
+            if uid is not None:
+                rows = reader_store.recent(uid)
+                item_ids = [row["item"] for row in rows]
+                if item_ids:
+                    item_series = {
+                        item_id: (sid, created)
+                        for item_id, sid, created in session.execute(
+                            select(MangaItem.id, MangaItem.series_id, MangaItem.created_at).where(
+                                MangaItem.id.in_(item_ids), MangaItem.series_id.is_not(None)
+                            )
+                        )
+                    }
+                    for row in rows:
+                        meta = item_series.get(row["item"])
+                        if meta and meta[1] == row["created"] and meta[0] not in last_read_map:
+                            last_read_map[meta[0]] = float(row["updated"])
+            if last_read_map:
+                read_ts = case(
+                    *[(MangaSeries.id == sid, ts) for sid, ts in last_read_map.items()],
+                    else_=-1.0,
+                )
+                order = (read_ts.desc(), recent)
+            else:
+                order = (recent,)
         page_rows = list(session.scalars(stmt.order_by(*order, MangaSeries.id.desc()).offset((page - 1) * count).limit(count)))
         totals = (
             select(
@@ -765,14 +845,18 @@ def update_series(
         remember(session, series, "编辑元数据")
         data = payload.model_dump(exclude_unset=True)
         do_sync = bool(data.pop("sync_comicinfo", True))
+        only_reading_status = set(data.keys()) == {"reading_status"}
         for key, val in data.items():
             setattr(series, key, val)
-        series.scrape_error = series.next_retry_at = None
-        if "metadata_locked" not in data:
-            series.metadata_locked = True
-        series.metadata_source = series.metadata_source or "manual"
-        series.metadata_updated_at = time.time()
-        series.updated_at = time.time()
+        if only_reading_status:
+            do_sync = False
+        else:
+            series.scrape_error = series.next_retry_at = None
+            if "metadata_locked" not in data:
+                series.metadata_locked = True
+            series.metadata_source = series.metadata_source or "manual"
+            series.metadata_updated_at = time.time()
+            series.updated_at = time.time()
         session.commit()
         session.refresh(series)
         serialized = _serialize_series(series)
@@ -787,7 +871,7 @@ def update_series(
     )
 
 
-class LocalDeleteRequest(BaseModel):
+class LocalDeleteRequest(BaseModel, extra='forbid'):
     """
     系列或卷册二选一，默认仅预览删除本地索引。
     """
@@ -830,7 +914,6 @@ def local_delete(req: LocalDeleteRequest) -> _SchemaResponse[dict]:
         series, items = _local_selection(session, req)
         files = {}
         rows = []
-        libraries = quality_repo.roots(load_manga_settings()) if req.files else []
         protected = set(session.scalars(select(MangaItem.series_id).where(
             MangaItem.series_id.in_([s.id for s in series]),
             or_(MangaItem.removed_at.is_not(None), MangaItem.availability == 'archived_115'))))
@@ -839,8 +922,7 @@ def local_delete(req: LocalDeleteRequest) -> _SchemaResponse[dict]:
         try:
             for item in items:
                 if req.files and not item.missing:
-                    files.update(local_files(Path(item.file_path), item.file_format == 'folder', item.file_size,
-                                             item.mtime_ns, libraries))
+                    files.update(local_files(Path(item.file_path), item.file_format, item.file_size, item.mtime_ns))
                 rows.append({'id': item.id, 'path': item.file_path, 'missing': item.missing, 'created': item.created_at,
                              'series_id': item.series_id, 'format': item.file_format})
             titles = [(s.id, s.title_zh or s.title, s.created_at) for s in series]

@@ -199,27 +199,37 @@ def test_delete_volume_rechecks_and_rolls_back(shelf, monkeypatch):
         assert db.query(api.MangaItem).one().id == cloud_id
 
 
-def test_delete_image_volume_respects_local_boundary(shelf, tmp_path):
+@pytest.mark.parametrize('location', ['child', 'root', 'former'])
+def test_delete_image_volume_respects_local_boundary(shelf, tmp_path, location):
     """
-    图片卷只删除直接图片，保留非图片、子目录以及库外文件。
+    先索引图片卷再更改扫描目录，保留卷目录、非图片、子目录及同级未入选漫画。
     """
     from fastapi import HTTPException
 
     from app.application.manga import scanner
 
-    api, factory, root, _ = shelf
+    api, factory, root, cfg = shelf
     folder = root / 'Pages'
     folder.mkdir()
     (folder / 'keep.txt').touch()
     (folder / 'sub').mkdir()
     (folder / 'sub' / 'keep.txt').touch()
+    (folder / 'sub' / 'cover.jpg').touch()
     for i in range(12):
         (folder / f'{i}.png').write_bytes(b'page')
     assert scanner.run_shelf_scan()['added'] == 1
     with factory() as db:
         iid = db.query(api.MangaItem).one().id
+    if location == 'root':
+        cfg.library_dirs = [str(folder)]
+    elif location == 'former':
+        cfg.library_dirs = []
+    other = _book(root / 'Keep.cbz')
     req = api.LocalDeleteRequest(item_ids=[iid], files=True)
-    req.token = api.local_delete(req).data['token']
+    preview = api.local_delete(req).data
+    assert preview['count'] == 12
+    assert set(preview['paths']) == {str(folder / f'{i}.png') for i in range(12)}
+    req.token = preview['token']
     with factory.begin() as db:
         db.get(api.MangaItem, iid).file_path = str(tmp_path)
     with pytest.raises(HTTPException):
@@ -229,6 +239,55 @@ def test_delete_image_volume_respects_local_boundary(shelf, tmp_path):
     api.local_delete(req)
     assert not list(folder.glob('*.png'))
     assert (folder / 'keep.txt').exists() and (folder / 'sub' / 'keep.txt').exists()
+    assert (folder / 'sub' / 'cover.jpg').exists() and other.exists()
+
+
+def test_delete_former_library_book_requires_current_preview(shelf, tmp_path):
+    """
+    脱离当前扫描目录后，只可确认删除索引匹配的指定文件，拒绝自传路径、错误格式和过期快照。
+    """
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    from app.application.manga import scanner
+
+    api, factory, root, cfg = shelf
+    target = _book(root / 'Atlas Vol.01.cbz')
+    other = _book(root / 'Atlas Vol.02.cbz')
+    assert scanner.run_shelf_scan()['added'] == 2
+    cfg.library_dirs = [str(tmp_path / 'new-library')]
+    cfg.ingest_library_dir = ''
+    with factory() as db:
+        iid = db.query(api.MangaItem).filter_by(file_path=str(target)).one().id
+    with pytest.raises(ValidationError):
+        api.LocalDeleteRequest.model_validate({'item_ids': [iid], 'files': True, 'path': str(other)})
+    req = api.LocalDeleteRequest(item_ids=[iid], files=True)
+    with factory.begin() as db:
+        db.get(api.MangaItem, iid).file_format = 'pdf'
+    with pytest.raises(HTTPException) as wrong_type:
+        api.local_delete(req)
+    assert wrong_type.value.status_code == 409
+    with factory.begin() as db:
+        db.get(api.MangaItem, iid).file_format = 'cbz'
+    preview = api.local_delete(req).data
+    assert preview['paths'] == [str(target)] and target.is_file()
+    req.token = preview['token']
+    with target.open('ab') as stream:
+        stream.write(b'changed')
+    with pytest.raises(HTTPException) as stale:
+        api.local_delete(req)
+    assert stale.value.status_code == 409 and target.is_file() and other.is_file()
+    assert not scanner.index_paths({target: root}, force=True)['failures']
+    with pytest.raises(HTTPException) as old_preview:
+        api.local_delete(req)
+    assert old_preview.value.status_code == 409
+    req.token = ''
+    req.token = api.local_delete(req).data['token']
+    assert api.local_delete(req).data['pending'] == []
+    assert not target.exists() and other.is_file()
+    with factory() as db:
+        assert db.get(api.MangaItem, iid) is None
+        assert db.query(api.MangaItem).one().file_path == str(other)
 
 
 def test_quality_copy_and_isolation(shelf, monkeypatch, tmp_path):

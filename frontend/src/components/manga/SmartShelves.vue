@@ -24,6 +24,7 @@ const numberFields = [
   ['year_from', '出版年份从'],
   ['year_to', '出版年份至'],
   ['min_rating', '最低评分'],
+  ['max_rating', '最高评分'],
   ['min_mb', '最小容量 (MB)'],
   ['max_mb', '最大容量 (MB)'],
   ['added_days', '最近入库天数'],
@@ -47,6 +48,8 @@ const draft = ref<Filters>({})
 const allowed = new Set([
   'q',
   'status',
+  'reading_status',
+  'storage',
   'sort',
   'no_cover',
   'collapse_versions',
@@ -95,7 +98,9 @@ const current = computed(() => normalize(props.filters))
 const match = computed(() =>
   [...saved.value, ...presets].find(s => JSON.stringify(normalize(s.filters)) === JSON.stringify(current.value)),
 )
-const count = computed(() => Object.keys(current.value).filter(key => !['q', 'status', 'sort'].includes(key)).length)
+const count = computed(
+  () => Object.keys(current.value).filter(key => !['q', 'status', 'reading_status', 'storage', 'sort'].includes(key)).length,
+)
 function toggle() {
   draft.value = { ...current.value }
   name.value = ''
@@ -113,11 +118,13 @@ const error = computed(() => {
     if (
       !Number.isFinite(n) ||
       n < 0 ||
-      (key === 'min_rating' && n > 10) ||
+      ((key === 'min_rating' || key === 'max_rating') && n > 10) ||
       ((key.startsWith('year') || key === 'added_days') && (!Number.isInteger(n) || n < 1))
     )
       return `请检查${label}`
   }
+  if (f.min_rating != null && f.max_rating != null && Number(f.min_rating) > Number(f.max_rating))
+    return '最低评分大于最高评分'
   if (Number(f.year_from) > Number(f.year_to)) return '起始年份大于截止年份'
   if (Number(f.min_mb) > Number(f.max_mb)) return '最小容量大于最大容量'
   return ''
@@ -128,6 +135,8 @@ function submit(save: boolean) {
     ...draft.value,
     q: props.filters.q,
     status: props.filters.status,
+    reading_status: props.filters.reading_status,
+    storage: props.filters.storage,
     sort: props.filters.sort,
   })
   if (save) {
@@ -195,7 +204,7 @@ function submit(save: boolean) {
           v-model="draft[key]"
           type="number"
           min="0"
-          :step="key === 'min_rating' ? 0.1 : 1"
+          :step="key === 'min_rating' || key === 'max_rating' ? 0.1 : 1"
           :label="label"
           density="compact"
           hide-details

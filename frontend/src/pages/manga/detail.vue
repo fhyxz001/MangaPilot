@@ -9,6 +9,7 @@ import SeriesBinding from '@/components/manga/SeriesBinding.vue'
 import { mangaU115Api } from '@/api/mangaU115'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  MANGA_READING_STATUS_LABELS,
   MANGA_STATUS_LABELS,
   availabilityLabels,
   type SeriesChange,
@@ -65,6 +66,12 @@ function stopArchivePolling() {
     clearInterval(archiveTimer)
     archiveTimer = undefined
   }
+}
+
+async function updateReadingStatus(next: 'reading' | 'completed' | 'dropped') {
+  if (!series.value || series.value.reading_status === next) return
+  const res = await mangaApi.updateSeries(series.value.id, { reading_status: next, sync_comicinfo: false })
+  series.value.reading_status = res.series.reading_status || next
 }
 
 async function openArchiveDialog() {
@@ -419,8 +426,14 @@ watch(seriesId, loadDetail)
 
     <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
 
-    <VCard v-if="series" class="mb-4 pa-4">
-      <VRow>
+    <VCard v-if="series" class="mb-4 pa-4 detail-hero">
+      <div
+        v-if="series.cover_url"
+        class="detail-hero__backdrop"
+        :style="{ backgroundImage: `url(${series.cover_url})` }"
+        aria-hidden="true"
+      />
+      <VRow class="detail-hero__content">
         <VCol cols="12" sm="4" md="2" class="series-cover">
           <VImg v-if="series.cover_url" :src="series.cover_url" cover aspect-ratio="0.7" class="rounded" />
           <div v-else class="d-flex align-center justify-center rounded bg-surface-variant" style="aspect-ratio: 0.7">
@@ -485,6 +498,18 @@ watch(seriesId, loadDetail)
               :to="{ path: '/manga/reader', query: { id: firstBook.id } }"
               >开始阅读</VBtn
             >
+            <div class="reading-status-group" role="group" aria-label="阅读状态">
+              <button
+                v-for="(label, key) in MANGA_READING_STATUS_LABELS"
+                :key="key"
+                type="button"
+                class="reading-status-btn"
+                :class="{ 'is-active': (series.reading_status || 'reading') === key }"
+                @click="updateReadingStatus(key as 'reading' | 'completed' | 'dropped')"
+              >
+                {{ label }}
+              </button>
+            </div>
             <FavoriteButton :key="`favorite-${series.id}`" :series-id="series.id" />
             <MangaFollow :key="series.id" :series-id="series.id" />
             <MoreActions label="管理系列" wide>
@@ -1002,6 +1027,50 @@ watch(seriesId, loadDetail)
 </template>
 
 <style scoped>
+.detail-hero {
+  position: relative;
+  overflow: hidden;
+  border: var(--mp-frame-border, 2.5px solid #111) !important;
+}
+.detail-hero__backdrop {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+  filter: grayscale(1) contrast(1.25) brightness(1.05);
+  opacity: 0.14;
+  pointer-events: none;
+}
+.detail-hero__backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: var(--mp-tone);
+}
+.detail-hero__content {
+  position: relative;
+  z-index: 1;
+}
+.reading-status-group {
+  display: inline-flex;
+  border: 1.5px solid var(--mp-ink, #111);
+  background: var(--mp-surface);
+}
+.reading-status-btn {
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: inherit;
+  border-inline-start: 1px solid var(--mp-ink, #111);
+  cursor: pointer;
+}
+.reading-status-btn:first-child {
+  border-inline-start: 0;
+}
+.reading-status-btn.is-active {
+  background-image: var(--mp-tone-strong);
+  font-weight: 800;
+}
 .chapter-row {
   display: flex;
   align-items: center;

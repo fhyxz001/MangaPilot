@@ -3,7 +3,6 @@ import type { MangaSeries } from '@/api/manga'
 export type ShelfLayoutMode = 'gallery' | 'spine' | 'arc'
 export type StageMood = 'obsidian' | 'alabaster'
 export type WavePreset = 'gentle' | 'dramatic' | 'surge'
-export type ShelfSourceMode = 'auto' | 'library' | 'showcase'
 
 export type CoverArtKind =
   | 'eclipse'
@@ -22,22 +21,16 @@ export type CoverArtKind =
 
 export interface ShelfBookData {
   id: string
-  /** 若为真实书架系列则带后端 ID */
-  seriesId?: number
-  isShowcase: boolean
+  /** 后端系列 ID，用于点击后直达漫画详情。 */
+  seriesId: number
   title: string
   subtitle?: string
   volumeLabel: string
   volumeNumber: string
   author: string
   publisher: string
-  year?: number | null
   rating?: number | null
-  status: string
-  itemCountLabel: string
-  tags: string[]
   summary: string
-  obiTagline: string
   /** 书衣的局部套印色，不参与场景照明 */
   accent: string
   secondaryAccent: string
@@ -45,22 +38,12 @@ export interface ShelfBookData {
   bgSecondary: string
   /** 真实后端封面 URL（若有） */
   coverUrl?: string | null
-  /** 典藏示例的程序化插画类型 */
-  artKind?: CoverArtKind
-  /** 模拟章节列表（用于示例弹窗预览） */
-  sampleChapters?: string[]
+  /** 馆藏缺图时用于生成封面的插画类型。 */
+  artKind: CoverArtKind
 }
 
-export const MANGA_STATUS_TEXT: Record<string, { label: string; color: string }> = {
-  ongoing: { label: '连载中', color: '#38bdf8' },
-  completed: { label: '已完结', color: '#34d399' },
-  hiatus: { label: '休刊中', color: '#fbbf24' },
-  cancelled: { label: '已停刊', color: '#f87171' },
-  unknown: { label: '收藏版', color: '#a78bfa' },
-}
-
-/** 封面纸色、套印色及文字油墨。馆藏缺图时与典藏示例共用同一套色谱。 */
-export const PRINT_PALETTES: Record<
+/** 馆藏缺图时使用的封面纸色、套印色及文字油墨。 */
+const PRINT_PALETTES: Record<
   CoverArtKind,
   Pick<ShelfBookData, 'accent' | 'secondaryAccent' | 'bgPrimary' | 'bgSecondary'>
 > = {
@@ -85,25 +68,19 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
   const artKind = ART_KINDS[index % ART_KINDS.length]
   const displayTitle = series.title_zh || series.title
   const subtitle = series.title_ja || series.title_en || (series.title !== displayTitle ? series.title : undefined)
-  const count = Math.max(series.item_count || 0, 1)
+  const count = series.item_count || 0
 
   return {
     id: `series-${series.id}`,
     seriesId: series.id,
-    isShowcase: false,
     title: displayTitle,
     subtitle,
-    volumeLabel: series.item_count > 0 ? `${series.item_count} 卷/话` : '已入库',
+    volumeLabel: !count && series.archived_count ? '已归档 115' : `${count} 卷/话`,
     volumeNumber: String(count).padStart(2, '0'),
     author: series.authors?.length ? series.authors.join(' / ') : '未知作者',
     publisher: series.publisher || series.metadata_source || 'MangaPilot Library',
-    year: series.year,
     rating: series.rating,
-    status: series.status || 'unknown',
-    itemCountLabel: `${series.item_count || 0} 卷/话`,
-    tags: series.tags?.slice(0, 4) || [],
     summary: series.summary || '点击进入详情页，查看卷话清单、在线刮削元数据或编辑 ComicInfo.xml。',
-    obiTagline: series.metadata_locked ? '已锁定元数据 · 馆藏精装' : '本地书架 · 实时同步',
     ...PRINT_PALETTES[artKind],
     coverUrl: series.cover_url,
     artKind,

@@ -37,6 +37,10 @@ class MangaSeries(Base):
     tags: Mapped[Optional[list[str]]] = mapped_column(JSON, default=list)
     # ongoing / completed / hiatus / cancelled / unknown
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown", index=True)
+    # reading / completed / dropped
+    reading_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="reading", server_default="reading", index=True
+    )
     publisher: Mapped[Optional[str]] = mapped_column(String(256))
     year: Mapped[Optional[int]] = mapped_column(Integer)
     summary: Mapped[Optional[str]] = mapped_column(Text)
