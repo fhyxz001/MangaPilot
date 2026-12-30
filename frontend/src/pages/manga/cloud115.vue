@@ -293,21 +293,42 @@ async function saveConfig(syncAfter = false) {
   }
 }
 
-async function openSeriesDetail(entry: U115IndexSeries) {
-  detailSeries.value = entry
+let detailRequest = 0
+async function openSeriesDetail(entry: U115IndexSeries | number) {
+  const request = ++detailRequest
+  const id = typeof entry === 'number' ? entry : entry.id
+  detailSeries.value = typeof entry === 'number' ? null : entry
   detailItems.value = []
   detailDialog.value = true
   detailLoading.value = true
   try {
-    const res = await mangaU115Api.getIndexSeriesDetail(entry.id)
+    const res = await mangaU115Api.getIndexSeriesDetail(id)
+    if (request !== detailRequest) return
     detailSeries.value = res.series
     detailItems.value = res.items || []
   } catch (err) {
+    if (request !== detailRequest) return
+    detailDialog.value = false
     error.value = getErrorMessage(err, '读取索引详情失败')
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
+
+// 全局搜索直接打开索引记录，不依赖该记录是否在分页列表的当前页。
+watch([() => route.query.series, connected], ([series, ready]) => {
+  if (!ready || typeof series !== 'string' || !/^[1-9]\d*$/.test(series) || !Number.isSafeInteger(Number(series)))
+    return
+  activeTab.value = 'index'
+  void openSeriesDetail(Number(series))
+})
+watch(detailDialog, open => {
+  if (open) return
+  detailRequest++
+  if (route.path === '/manga/115' && route.query.series) {
+    void router.replace({ path: route.path, query: { ...route.query, series: undefined } })
+  }
+})
 
 function openIndexedReader(bookId: number | null, cid: string) {
   if (!bookId || !cid) return
@@ -1001,7 +1022,8 @@ onBeforeUnmount(() => {
 
     <!-- 索引系列选卷弹窗 -->
     <VDialog v-model="detailDialog" max-width="640" scrollable>
-      <VCard v-if="detailSeries">
+      <VCard v-if="detailLoading && !detailSeries" class="pa-8 text-center" role="status">正在读取 115 索引…</VCard>
+      <VCard v-else-if="detailSeries">
         <VCardTitle class="d-flex align-center justify-space-between">
           <span class="text-truncate">{{ detailSeries.title }}</span>
           <VBtn icon="mdi-close" variant="text" size="small" @click="detailDialog = false" />

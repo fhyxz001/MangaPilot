@@ -1035,6 +1035,8 @@ export default {
     },
   },
   menu: {
+    reading: 'Reading',
+    management: 'Manage',
     start: 'Start',
     discovery: 'Discovery',
     subscribe: 'Subscribe',
@@ -1044,13 +1046,19 @@ export default {
   navItems: {
     dashboard: 'Dashboard',
     mangaShelf: 'Manga Shelf',
+    readingHistory: 'Reading History',
+    libraryManager: 'Library Tools',
+    librarySettings: 'Library & Import',
+    readingPreferences: 'Reading Preferences',
+    readingPreferencesHint: 'Default reading direction, layout and background',
+    librarySettingsHint: 'Manga directories, scanning, metadata and import rules',
     mangaIngest: 'Auto Ingest',
     mangaSuwayomi: 'Suwayomi',
     mediaInfo: 'Media Library',
     recommend: 'Recommend',
     site: 'Sites',
     search: 'Search',
-    searchResult: 'Search Results',
+    searchResult: 'Resource Search',
     download: 'Download',
     movieSubscribe: 'Movie Subscription',
     tvSubscribe: 'TV Subscription',
@@ -1213,7 +1221,7 @@ export default {
     },
     site: {
       title: 'Sites',
-      description: 'Site synchronization, site data refresh, site reset',
+      description: 'Site data refresh, site reset',
     },
     rule: {
       title: 'Resource Rules',

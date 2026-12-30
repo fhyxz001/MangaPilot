@@ -37,6 +37,16 @@ const router = createRouter({
           meta: { keepAlive: true, permission: 'manage' },
         },
         {
+          path: '/manga/all',
+          component: () => import('../pages/manga/all.vue'),
+          meta: { keepAlive: true, permission: 'manage' },
+        },
+        {
+          path: '/manga/history',
+          component: () => import('../components/manga/ReadingHub.vue'),
+          meta: { keepAlive: true, permission: 'manage' },
+        },
+        {
           path: '/manga/115',
           component: () => import('../pages/manga/cloud115.vue'),
           meta: { keepAlive: false, permission: 'manage' },
@@ -69,6 +79,12 @@ const router = createRouter({
         {
           path: '/explore/detail',
           component: () => import('../pages/explore/detail.vue'),
+          meta: { keepAlive: false, permission: 'search' },
+        },
+        {
+          // 原生搜索以专用路由投影顶栏搜索面板；网页直接打开此路径时仍可搜索。
+          path: '/search',
+          component: () => import('../pages/search.vue'),
           meta: { keepAlive: false, permission: 'search' },
         },
         {
@@ -116,6 +132,11 @@ const router = createRouter({
 
 // 无认证守卫：仅保留后端不可达时转 service-status 的兜底。
 router.beforeEach(async (to, _from, next) => {
+  // 兼容收藏夹和旧客户端指向「漫画管理 → 我的阅读」的链接。
+  if (to.path === '/manga/manage' && to.query.tab === 'reading') {
+    next({ path: '/manga/history', query: { view: to.query.view }, replace: true })
+    return
+  }
   setRequestNavigatingState(true)
   if (to.path === '/service-status') {
     next()

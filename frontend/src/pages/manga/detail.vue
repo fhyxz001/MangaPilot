@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import MoreActions from '@/components/manga/MoreActions.vue'
-import MangaFollow from '@/components/manga/MangaFollow.vue'
-import FavoriteButton from '@/components/manga/FavoriteButton.vue'
 import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
 import SeriesRadarChart from '@/components/manga/SeriesRadarChart.vue'
 import { mangaU115Api } from '@/api/mangaU115'
+import { readerApi, type SeriesProgress } from '@/api/mangaReader'
+import { useUserStore } from '@/stores'
+import { buildUserPermissionContext, hasItemPermission, PERMISSION_FEATURE } from '@/utils/permission'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  MANGA_READING_STATUS_LABELS,
   MANGA_STATUS_LABELS,
   availabilityLabels,
   type SeriesChange,
@@ -23,6 +23,11 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+function backToShelf() {
+  const previous = router.options.history.state.back
+  if (typeof previous === 'string' && /^\/manga(?:\/all)?(?:\?|#|$)/.test(previous)) router.back()
+  else void router.push('/manga')
+}
 
 const seriesId = computed(() => Number(route.query.id || 0))
 const loading = ref(false)
@@ -36,7 +41,72 @@ const merge = ref<InstanceType<typeof SeriesBinding>>()
 function readable(item: MangaItem) {
   return !item.missing && !item.is_corrupt && item.availability === 'available'
 }
-const firstBook = computed(() => items.value.find(readable))
+const user = useUserStore()
+const canSearch = computed(() =>
+  hasItemPermission(
+    { permission: 'search', feature: PERMISSION_FEATURE.SEARCH_RESOURCE },
+    buildUserPermissionContext(user.superUser, user.permissions),
+  ),
+)
+const progress = shallowRef<SeriesProgress>()
+const progressLoading = ref(false)
+const progressFailed = ref(false)
+const byVolume = computed(() => new Map(progress.value?.volumes.map(volume => [volume.id, volume])))
+const readableBooks = computed(() => items.value.filter(readable))
+const latestBook = computed(() => readableBooks.value.find(item => item.id === progress.value?.latest.id))
+const descending = ref(false)
+const directory = computed(() => (descending.value ? [...items.value].reverse() : items.value))
+const directoryRoot = ref<HTMLElement>()
+const jumpQuery = ref('')
+const jumpMissed = ref(false)
+
+// 仅展示顺序可反转；续读始终按服务端的卷、话自然顺序选择可读文件。
+const readingAction = computed(() => {
+  const books = readableBooks.value
+  if (!books.length) return null
+  const last = latestBook.value
+  const unfinished = (item: MangaItem) => !byVolume.value.get(item.id)?.finished
+  if (!last) return { book: books[0], label: '开始阅读' }
+  if (unfinished(last)) return { book: last, label: '继续阅读' }
+  const next = books.slice(books.indexOf(last) + 1).find(unfinished)
+  if (next) return { book: next, label: next.chapter_no != null ? '阅读下一话' : '阅读下一卷' }
+  const earlier = books.find(unfinished)
+  if (earlier) return { book: earlier, label: '继续阅读' }
+  return { book: books[0], label: '重新阅读', restart: true }
+})
+
+function volumeName(item: MangaItem) {
+  return (
+    item.number_label ||
+    (item.chapter_no != null
+      ? `第 ${item.chapter_no} 话`
+      : item.volume_no != null
+        ? `第 ${item.volume_no} 卷`
+        : item.title)
+  )
+}
+
+function locate(id: number) {
+  const row = directoryRoot.value?.querySelector<HTMLElement>(`[data-volume="${id}"]`)
+  row?.focus({ preventScroll: true })
+  row?.scrollIntoView({ block: 'center' })
+}
+
+function jumpToVolume() {
+  const query = jumpQuery.value.trim().normalize('NFKC').toLowerCase()
+  if (!query) return
+  const number = query.match(/^(?:第\s*)?(\d+(?:\.\d+)?)\s*([卷话話])?$/)
+  const item = directory.value.find(book => {
+    if (!number)
+      return [book.number_label, book.title, book.file_name].some(text => text?.toLowerCase().includes(query))
+    const value = Number(number[1])
+    if (number[2] === '卷') return book.volume_no === value
+    if (number[2]) return book.chapter_no === value
+    return (book.chapter_no ?? book.volume_no) === value
+  })
+  jumpMissed.value = !item
+  if (item) locate(item.id)
+}
 const deleteDialog = ref<InstanceType<typeof LocalDeleteDialog>>()
 async function afterDelete(removed: number[]) {
   if (removed.includes(seriesId.value)) {
@@ -50,9 +120,7 @@ const historyDialog = ref(false)
 const gaps = ref<{ volumes: string[]; chapters: string[] }>({ volumes: [], chapters: [] })
 let detailSeq = 0
 
-const canArchive = computed(() =>
-  items.value.some(item => !item.missing && !item.is_corrupt && item.availability === 'available'),
-)
+const canArchive = computed(() => readableBooks.value.length > 0)
 const archiveDialog = ref(false)
 const archiveTarget = ref('/漫画归档')
 const archiveLoading = ref(false)
@@ -67,12 +135,6 @@ function stopArchivePolling() {
     clearInterval(archiveTimer)
     archiveTimer = undefined
   }
-}
-
-async function updateReadingStatus(next: 'reading' | 'completed' | 'dropped') {
-  if (!series.value || series.value.reading_status === next) return
-  const res = await mangaApi.updateSeries(series.value.id, { reading_status: next, sync_comicinfo: false })
-  series.value.reading_status = res.series.reading_status || next
 }
 
 async function openArchiveDialog() {
@@ -202,13 +264,48 @@ const ciItem = ref<MangaItem | null>(null)
 const ciJsonText = ref('')
 const ciError = ref('')
 
-async function loadDetail() {
-  if (!seriesId.value) return
-  const request = ++detailSeq
-  loading.value = true
+// 进度读取与详情并行，慢请求或失败不阻塞目录；切换系列、归档、重试时废弃旧响应。
+let progressSeq = 0
+async function refreshProgress() {
+  const id = seriesId.value
+  const seq = ++progressSeq
+  progressLoading.value = true
+  progressFailed.value = false
   try {
-    const res = await mangaApi.getSeriesDetail(seriesId.value)
-    if (request !== detailSeq) return
+    const result = await readerApi.progress([id])
+    if (seq === progressSeq && id === seriesId.value) progress.value = result[id]
+  } catch {
+    if (seq !== progressSeq || id !== seriesId.value) return
+    progress.value = undefined
+    progressFailed.value = true
+  } finally {
+    if (seq === progressSeq) progressLoading.value = false
+  }
+}
+
+async function loadDetail() {
+  const id = seriesId.value
+  const request = ++detailSeq
+  if (series.value?.id !== id) {
+    series.value = null
+    items.value = []
+    selected.value = []
+    gaps.value = { volumes: [], chapters: [] }
+    progress.value = undefined
+    descending.value = false
+    jumpQuery.value = ''
+    jumpMissed.value = false
+  }
+  if (!id) {
+    progressSeq++
+    loading.value = false
+    return
+  }
+  loading.value = true
+  void refreshProgress()
+  try {
+    const res = await mangaApi.getSeriesDetail(id)
+    if (request !== detailSeq || id !== seriesId.value) return
     gaps.value = res.gaps
     selected.value = []
     series.value = res.series
@@ -418,11 +515,20 @@ async function convertToCbz(item: MangaItem) {
 
 onMounted(loadDetail)
 watch(seriesId, loadDetail)
+function refreshWhenVisible() {
+  if (!document.hidden && series.value?.id === seriesId.value && !loading.value) void refreshProgress()
+}
+onMounted(() => document.addEventListener('visibilitychange', refreshWhenVisible))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', refreshWhenVisible)
+  detailSeq++
+  progressSeq++
+})
 </script>
 
 <template>
   <div class="pa-2 pa-md-4">
-    <VBtn variant="text" prepend-icon="mdi-arrow-left" class="mb-3" @click="router.push('/manga')"> 返回书架 </VBtn>
+    <VBtn variant="text" prepend-icon="mdi-arrow-left" class="mb-3" @click="backToShelf"> 返回书架 </VBtn>
     <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
 
     <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
@@ -489,28 +595,40 @@ watch(seriesId, loadDetail)
             </VChip>
           </div>
 
+          <div v-if="latestBook && progress" class="reading-position mb-3">
+            <span
+              >上次阅读：{{ volumeName(latestBook) }} · 第 {{ progress.latest.page }} /
+              {{ progress.latest.total }} 页</span
+            >
+            <span>已读完 {{ progress.finished_count }} / {{ progress.readable_count }} 个可读条目</span>
+          </div>
+          <div v-if="progressFailed && readingAction" class="mb-2 text-body-2" role="status">
+            未能获取阅读进度，可从目录选择卷话。<VBtn size="small" variant="text" @click="refreshProgress">重试</VBtn>
+          </div>
           <div class="d-flex flex-wrap gap-2 align-center">
             <VBtn
-              v-if="firstBook"
+              v-if="readingAction"
               color="primary"
               prepend-icon="mdi-book-open-page-variant"
-              :to="{ path: '/manga/reader', query: { id: firstBook.id } }"
-              >开始阅读</VBtn
+              class="reading-action"
+              :loading="progressLoading || loading"
+              :disabled="progressLoading || loading"
+              :to="{
+                path: '/manga/reader',
+                query: { id: readingAction.book.id, restart: readingAction.restart ? '1' : undefined },
+              }"
+              >{{ readingAction.label }} · {{ volumeName(readingAction.book) }}</VBtn
             >
-            <div class="reading-status-group" role="group" aria-label="阅读状态">
-              <button
-                v-for="(label, key) in MANGA_READING_STATUS_LABELS"
-                :key="key"
-                type="button"
-                class="reading-status-btn"
-                :class="{ 'is-active': (series.reading_status || 'reading') === key }"
-                @click="updateReadingStatus(key as 'reading' | 'completed' | 'dropped')"
+            <template v-else>
+              <span class="text-body-2">暂无可读的本地文件</span>
+              <VBtn
+                v-if="canSearch"
+                prepend-icon="mdi-magnify"
+                color="primary"
+                :to="{ path: '/resource', query: { keyword: series.title_zh || series.title } }"
+                >查找资源</VBtn
               >
-                {{ label }}
-              </button>
-            </div>
-            <FavoriteButton :key="`favorite-${series.id}`" :series-id="series.id" />
-            <MangaFollow :key="series.id" :series-id="series.id" />
+            </template>
             <MoreActions label="管理系列" wide>
               <VListSubheader>漫画资料</VListSubheader>
               <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />
@@ -664,6 +782,36 @@ watch(seriesId, loadDetail)
     <VCard v-if="series">
       <div class="chapter-heading d-flex flex-wrap align-center justify-space-between pa-3 gap-2">
         <strong>卷 / 话清单（{{ items.length }}）</strong>
+        <div v-if="items.length" class="d-flex flex-wrap align-center gap-2">
+          <VBtn
+            v-if="latestBook"
+            variant="outlined"
+            size="small"
+            prepend-icon="mdi-crosshairs-gps"
+            @click="locate(latestBook.id)"
+            >定位上次阅读</VBtn
+          >
+          <VBtn
+            v-if="items.length > 1"
+            variant="outlined"
+            size="small"
+            :prepend-icon="descending ? 'mdi-sort-descending' : 'mdi-sort-ascending'"
+            :aria-pressed="descending"
+            @click="descending = !descending"
+            >{{ descending ? '倒序' : '正序' }}</VBtn
+          >
+          <form v-if="items.length > 1" class="chapter-jump" @submit.prevent="jumpToVolume">
+            <input
+              v-model="jumpQuery"
+              type="search"
+              aria-label="卷号、话号或标题"
+              placeholder="卷号、话号或标题"
+              @input="jumpMissed = false"
+            />
+            <VBtn size="small" type="submit" variant="flat" :disabled="!jumpQuery.trim()">跳转</VBtn>
+          </form>
+          <small v-if="jumpMissed" role="status">未找到对应卷话</small>
+        </div>
         <VBtn
           v-if="selected.length"
           variant="tonal"
@@ -674,69 +822,89 @@ watch(seriesId, loadDetail)
         >
         <SeriesBinding v-if="selected.length" :item-ids="selected" @saved="afterBinding" />
       </div>
-      <div
-        v-for="item in items"
-        :key="item.id"
-        class="chapter-row"
-        :class="{ 'chapter-issue': item.missing || item.is_corrupt, 'chapter-selected': selected.includes(item.id) }"
-      >
-        <VCheckboxBtn
-          v-model="selected"
-          class="flex-grow-0"
-          :aria-label="`选择 ${item.file_name}`"
-          :value="item.id"
-          :disabled="item.availability === 'archived_115'"
-        />
-        <div class="chapter-name">
-          <div class="text-body-2 font-weight-medium text-truncate" :title="item.title">
-            <strong v-if="item.number_label" class="chapter-number">{{ item.number_label }}</strong
-            >{{ item.title }}
-          </div>
-          <div class="text-caption text-medium-emphasis text-truncate" :title="item.file_name">
-            {{ item.file_name }}
-          </div>
-          <div class="text-caption num text-medium-emphasis d-flex flex-wrap align-center gap-1">
-            <span
-              >{{ item.file_format.toUpperCase() }} · {{ item.page_count }} 页 · {{ formatBytes(item.file_size) }}</span
-            >
-            <VIcon
-              v-if="item.has_comicinfo"
-              icon="mdi-file-xml-box"
-              size="small"
-              title="含 ComicInfo"
-              aria-label="含 ComicInfo"
-            />
-            <span v-if="item.is_corrupt" class="text-error" :title="item.corrupt_reason || ''">坏包</span>
-            <span v-else-if="item.availability !== 'available'" class="text-warning">{{
-              availabilityLabels[item.availability]
-            }}</span>
-            <span v-else-if="item.is_duplicate" class="text-warning">重复</span>
-          </div>
-        </div>
-        <VBtn
-          v-if="readable(item)"
-          size="small"
-          variant="tonal"
-          color="primary"
-          :to="{ path: '/manga/reader', query: { id: item.id } }"
-          >阅读</VBtn
+      <div ref="directoryRoot">
+        <div
+          v-for="item in directory"
+          :key="item.id"
+          :data-volume="item.id"
+          tabindex="-1"
+          class="chapter-row"
+          :class="{
+            'chapter-issue': item.missing || item.is_corrupt,
+            'chapter-selected': selected.includes(item.id),
+            'chapter-latest': item.id === latestBook?.id,
+          }"
         >
-        <MoreActions compact :label="`${item.file_name} 的操作`">
-          <VListItem title="ComicInfo" prepend-icon="mdi-file-xml-box" @click="openComicInfo(item)" />
-          <VListItem
-            v-if="item.file_format !== 'cbz' && !item.missing"
-            title="转为 CBZ"
-            prepend-icon="mdi-file-convert-outline"
-            @click="convertToCbz(item)"
+          <VCheckboxBtn
+            v-model="selected"
+            class="flex-grow-0"
+            :aria-label="`选择 ${item.file_name}`"
+            :value="item.id"
+            :disabled="item.availability === 'archived_115'"
           />
-          <VListItem
-            v-if="item.availability !== 'archived_115'"
-            class="text-error"
-            title="删除本地卷册"
-            prepend-icon="mdi-delete-outline"
-            @click="deleteDialog?.open({ item_ids: [item.id] })"
-          />
-        </MoreActions>
+          <div class="chapter-name">
+            <div class="text-body-2 font-weight-medium text-truncate" :title="item.title">
+              <strong v-if="item.number_label" class="chapter-number">{{ item.number_label }}</strong
+              >{{ item.title }}
+            </div>
+            <div class="text-caption text-medium-emphasis text-truncate" :title="item.file_name">
+              {{ item.file_name }}
+            </div>
+            <div class="text-caption num text-medium-emphasis d-flex flex-wrap align-center gap-1">
+              <strong v-if="item.id === latestBook?.id" class="chapter-mark">上次阅读</strong>
+              <template v-if="readable(item) && !progressLoading && !progressFailed">
+                <span v-if="byVolume.get(item.id)?.finished">已读完</span>
+                <span v-else-if="byVolume.has(item.id)"
+                  >读至 {{ byVolume.get(item.id)?.page }} / {{ byVolume.get(item.id)?.total }} 页</span
+                >
+                <span v-else>未读</span>
+              </template>
+              <span
+                >{{ item.file_format.toUpperCase() }} · {{ item.page_count }} 页 ·
+                {{ formatBytes(item.file_size) }}</span
+              >
+              <VIcon
+                v-if="item.has_comicinfo"
+                icon="mdi-file-xml-box"
+                size="small"
+                title="含 ComicInfo"
+                aria-label="含 ComicInfo"
+              />
+              <span v-if="item.is_corrupt" class="text-error" :title="item.corrupt_reason || ''">坏包</span>
+              <span v-else-if="item.availability !== 'available'" class="text-warning">{{
+                availabilityLabels[item.availability]
+              }}</span>
+              <span v-else-if="item.is_duplicate" class="text-warning">重复</span>
+            </div>
+          </div>
+          <VBtn
+            v-if="readable(item)"
+            size="small"
+            variant="tonal"
+            color="primary"
+            :to="{
+              path: '/manga/reader',
+              query: { id: item.id, restart: byVolume.get(item.id)?.finished ? '1' : undefined },
+            }"
+            >{{ byVolume.get(item.id)?.finished ? '重读' : byVolume.has(item.id) ? '续读' : '阅读' }}</VBtn
+          >
+          <MoreActions compact :label="`${item.file_name} 的操作`">
+            <VListItem title="ComicInfo" prepend-icon="mdi-file-xml-box" @click="openComicInfo(item)" />
+            <VListItem
+              v-if="item.file_format !== 'cbz' && !item.missing"
+              title="转为 CBZ"
+              prepend-icon="mdi-file-convert-outline"
+              @click="convertToCbz(item)"
+            />
+            <VListItem
+              v-if="item.availability !== 'archived_115'"
+              class="text-error"
+              title="删除本地卷册"
+              prepend-icon="mdi-delete-outline"
+              @click="deleteDialog?.open({ item_ids: [item.id] })"
+            />
+          </MoreActions>
+        </div>
       </div>
     </VCard>
 
@@ -1072,6 +1240,47 @@ watch(seriesId, loadDetail)
 .series-info {
   overflow-wrap: anywhere;
 }
+.reading-position {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 10px;
+  font-size: var(--mp-font-body);
+}
+.reading-action {
+  max-inline-size: 100%;
+}
+.reading-action :deep(.v-btn__content) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chapter-jump {
+  display: flex;
+  min-width: 0;
+}
+.chapter-jump input {
+  width: 10rem;
+  min-width: 0;
+  padding-inline: 8px;
+  background: var(--mp-paper);
+  border: 1px solid currentColor;
+  font-size: var(--mp-font-body);
+}
+.chapter-mark {
+  padding-inline: 5px;
+  background: var(--mp-ink);
+  color: var(--mp-paper);
+}
+.chapter-latest {
+  box-shadow: inset 4px 0 var(--mp-ink);
+}
+.chapter-row:focus {
+  outline: 2px solid var(--mp-ink);
+  outline-offset: -2px;
+  background: var(--mp-tone);
+}
 .series-title {
   font-size: clamp(1.375rem, 2vw, 2rem);
   font-weight: 900;
@@ -1097,26 +1306,6 @@ watch(seriesId, loadDetail)
   padding-inline-end: 0.5rem;
   border-inline-end: var(--mp-frame-border);
   font-variant-numeric: tabular-nums;
-}
-.reading-status-group {
-  display: inline-flex;
-  border: 1.5px solid var(--mp-ink, #111);
-  background: var(--mp-surface);
-}
-.reading-status-btn {
-  padding: 5px 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: inherit;
-  border-inline-start: 1px solid var(--mp-ink, #111);
-  cursor: pointer;
-}
-.reading-status-btn:first-child {
-  border-inline-start: 0;
-}
-.reading-status-btn.is-active {
-  background-image: var(--mp-tone-strong);
-  font-weight: 800;
 }
 .chapter-row {
   display: flex;

@@ -40,11 +40,15 @@ useNativeGlobalAction({
 })
 
 onMounted(() => {
-  Mousetrap.bind(['command+k', 'ctrl+k'], openSearch)
+  Mousetrap.bind(['command+k', 'ctrl+k', '/'], event => {
+    if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
+    if (!searchOpen.value && document.querySelector('.v-dialog.v-overlay--active')) return
+    return openSearch()
+  })
 })
 
 onBeforeUnmount(() => {
-  Mousetrap.unbind(['command+k', 'ctrl+k'])
+  Mousetrap.unbind(['command+k', 'ctrl+k', '/'])
 })
 </script>
 

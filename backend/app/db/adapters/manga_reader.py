@@ -1,9 +1,10 @@
 """独立阅读记录库，按用户、条目和建档时间隔离，防止复用的条目 ID 串档。"""
 
+import json
 import sqlite3
 import time
-from contextlib import closing, contextmanager
 from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from typing import Any
 
 from app.application.manga.settings import get_manga_config_dir
@@ -68,3 +69,22 @@ def recent(owner: int) -> list[sqlite3.Row]:
     """取最近阅读的条目，调用方再核对主库中的文件状态。"""
     with _store() as db:
         return db.execute("SELECT * FROM progress WHERE owner=? ORDER BY updated DESC LIMIT 200", (owner,)).fetchall()
+
+
+def progress_for_items(owner: int, items: list[int]) -> list[sqlite3.Row]:
+    """
+    批量读取当前用户的指定卷进度，列表作为单个参数传递，避免超出 SQLite 绑定参数上限。
+
+    :param owner: 当前用户编号。
+    :param items: 主库确认可读的条目编号。
+    :return: 按更新时间倒序排列的记录，调用方仍需比对建档时间。
+    """
+    if not items:
+        return []
+    with _store() as db:
+        return db.execute(
+            """SELECT item, created, page, total, finished, updated FROM progress
+               WHERE owner = ? AND item IN (SELECT value FROM json_each(?))
+               ORDER BY updated DESC, item DESC""",
+            (owner, json.dumps(items)),
+        ).fetchall()

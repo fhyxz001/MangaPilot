@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { getApiErrorMessage } from '@/api'
 import {
   mangaSuwayomiApi as api,
@@ -11,6 +12,7 @@ import {
   type SuwayomiSource,
 } from '@/api/mangaSuwayomi'
 import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
+import MangaFollow from '@/components/manga/MangaFollow.vue'
 import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
 import SuwayomiQueue from '@/components/manga/SuwayomiQueue.vue'
 
@@ -245,8 +247,8 @@ function applySettings(data: SuwayomiSettings) {
   loadingLibrary.value = updating.value = loadingSources.value = false
   const reloadByCategory = category.value !== null
   category.value = null
-  if (!data.enabled) tab.value = 'settings'
-  else {
+  if (!data.enabled || route?.query.tab === 'settings') tab.value = 'settings'
+  if (data.enabled) {
     if (!reloadByCategory) void loadLibrary()
     void loadSources()
   }
@@ -286,6 +288,14 @@ async function testConnection() {
     testing.value = false
   }
 }
+// 从全局搜索进入时预填关键词；选择来源并点击检索后才发起在线查询。
+const route = useRoute()
+watch([() => route?.query.q, enabled], ([q, ready]) => {
+  if (!ready || typeof q !== 'string' || !q.trim()) return
+  tab.value = 'search'
+  mode.value = 'search'
+  query.value = q.trim()
+})
 onMounted(loadSettings)
 </script>
 
@@ -294,6 +304,7 @@ onMounted(loadSettings)
     <VCard class="mb-4">
       <div class="d-flex align-center justify-space-between flex-wrap gap-2 pa-4">
         <h1 class="text-h5 font-weight-bold">Suwayomi 追更中心</h1>
+        <MangaFollow />
         <VChip
           v-if="settings"
           size="small"

@@ -2,7 +2,7 @@
 import { getSharedConfiguration } from '@/api/configuration'
 import { useToast } from 'vue-toastification'
 import api from '@/api'
-import { requestCookieCloudSync, resetSiteData } from '@/api/site'
+import { resetSiteData } from '@/api/site'
 import { useI18n } from 'vue-i18n'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { useExploreSettings } from '@/composables/useExploreSettings'
@@ -67,24 +67,8 @@ onMounted(() => {
   void loadExploreCookieConfig()
 })
 
-// CookieCloud 手工同步状态
-const syncingCookieCloud = ref(false)
-
-const isPasswordVisible = ref(false)
-
-const isCookieCloudAuthHeaderVisible = ref(false)
-
 // 站点设置默认值
 interface SiteSettingState {
-  CookieCloud: {
-    COOKIECLOUD_HOST: string
-    COOKIECLOUD_KEY: string
-    COOKIECLOUD_PASSWORD: string
-    COOKIECLOUD_AUTH_HEADER: string
-    COOKIECLOUD_INTERVAL: number
-    COOKIECLOUD_ENABLE_LOCAL: boolean
-    COOKIECLOUD_BLACKLIST: string
-  }
   Site: {
     SITEDATA_REFRESH_INTERVAL: number
     SITE_MESSAGE: boolean
@@ -98,15 +82,6 @@ interface SiteSettingState {
 }
 
 const siteSetting = ref<SiteSettingState>({
-  CookieCloud: {
-    COOKIECLOUD_HOST: '',
-    COOKIECLOUD_KEY: '',
-    COOKIECLOUD_PASSWORD: '',
-    COOKIECLOUD_AUTH_HEADER: '',
-    COOKIECLOUD_INTERVAL: 0,
-    COOKIECLOUD_ENABLE_LOCAL: false,
-    COOKIECLOUD_BLACKLIST: '',
-  },
   Site: {
     SITEDATA_REFRESH_INTERVAL: 0,
     SITE_MESSAGE: false,
@@ -117,17 +92,6 @@ const siteSetting = ref<SiteSettingState>({
     SITE_USER_AGENT: '',
   },
 })
-
-// 同步间隔下拉框
-const CookieCloudIntervalItems = [
-  { title: t('setting.site.syncInterval.hourly'), value: 60 },
-  { title: t('setting.site.syncInterval.every6Hours'), value: 360 },
-  { title: t('setting.site.syncInterval.every12Hours'), value: 720 },
-  { title: t('setting.site.syncInterval.daily'), value: 1440 },
-  { title: t('setting.site.syncInterval.weekly'), value: 10080 },
-  { title: t('setting.site.syncInterval.monthly'), value: 43200 },
-  { title: t('setting.site.syncInterval.never'), value: 0 },
-]
 
 // 站点数据刷新间隔
 const SiteDataRefreshIntervalItems = [
@@ -160,21 +124,6 @@ async function resetSites() {
   } finally {
     resetSitesDisabled.value = false
     resetSitesText.value = t('setting.site.resetSites')
-  }
-}
-
-/** 使用已保存的 CookieCloud 配置触发一次手工同步。 */
-async function syncCookieCloud() {
-  if (syncingCookieCloud.value) return
-  syncingCookieCloud.value = true
-  try {
-    await requestCookieCloudSync()
-    $toast.success(t('setting.site.syncSuccess'))
-  } catch (error) {
-    console.log(error)
-    $toast.error(t('setting.site.syncFailed'))
-  } finally {
-    syncingCookieCloud.value = false
   }
 }
 
@@ -224,121 +173,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
 </script>
 
 <template>
-  <VRow>
-    <VCol cols="12">
-      <VCard>
-        <VCardItem>
-          <VCardTitle>{{ t('setting.site.siteSync') }}</VCardTitle>
-          <VCardSubtitle>{{ t('setting.site.siteSyncDesc') }}</VCardSubtitle>
-        </VCardItem>
-        <VCardText>
-          <VForm>
-            <VRow>
-              <VCol cols="12" md="6">
-                <VCheckbox
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_ENABLE_LOCAL"
-                  :label="t('setting.site.enableLocalCookieCloud')"
-                  :hint="t('setting.site.enableLocalCookieCloudHint')"
-                  persistent-hint
-                />
-              </VCol>
-            </VRow>
-            <VRow>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_HOST"
-                  :label="t('setting.site.serviceAddress')"
-                  :placeholder="t('setting.site.serviceAddressPlaceholder')"
-                  :disabled="siteSetting.CookieCloud.COOKIECLOUD_ENABLE_LOCAL"
-                  :hint="t('setting.site.serviceAddressHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-server"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_KEY"
-                  :label="t('setting.site.userKey')"
-                  :hint="t('setting.site.userKeyHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-key"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_PASSWORD"
-                  :type="isPasswordVisible ? 'text' : 'password'"
-                  :append-inner-icon="isPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-                  @click:append-inner="isPasswordVisible = !isPasswordVisible"
-                  :label="t('setting.site.e2ePassword')"
-                  :hint="t('setting.site.e2ePasswordHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-lock"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_AUTH_HEADER"
-                  :type="isCookieCloudAuthHeaderVisible ? 'text' : 'password'"
-                  :append-inner-icon="isCookieCloudAuthHeaderVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-                  @click:append-inner="isCookieCloudAuthHeaderVisible = !isCookieCloudAuthHeaderVisible"
-                  :label="t('setting.site.cookieCloudAuthHeader')"
-                  :hint="t('setting.site.cookieCloudAuthHeaderHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-shield-key"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VSelect
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_INTERVAL"
-                  :label="t('setting.site.autoSyncInterval')"
-                  :items="CookieCloudIntervalItems"
-                  :hint="t('setting.site.autoSyncIntervalHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-timer"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.CookieCloud.COOKIECLOUD_BLACKLIST"
-                  :label="t('setting.site.syncBlacklist')"
-                  :placeholder="t('setting.site.syncBlacklistPlaceholder')"
-                  :hint="t('setting.site.syncBlacklistHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-block-helper"
-                />
-              </VCol>
-            </VRow>
-          </VForm>
-        </VCardText>
-        <div class="mp-setting-card-footer">
-          <VForm @submit.prevent="() => {}">
-            <div class="mp-setting-toolbar">
-              <div class="mp-setting-toolbar__group mp-setting-toolbar__group--stack">
-                <VBtn
-                  type="submit"
-                  class="mp-setting-toolbar__primary"
-                  prepend-icon="mdi-content-save"
-                  @click="saveSiteSetting(siteSetting.CookieCloud)"
-                >
-                  {{ t('common.save') }}
-                </VBtn>
-                <VBtn
-                  variant="tonal"
-                  prepend-icon="mdi-cloud-sync-outline"
-                  :loading="syncingCookieCloud"
-                  :disabled="syncingCookieCloud"
-                  @click="syncCookieCloud"
-                >
-                  {{ t('setting.site.syncNow') }}
-                </VBtn>
-              </div>
-            </div>
-          </VForm>
-        </div>
-      </VCard>
-    </VCol>
-  </VRow>
   <VRow>
     <VCol cols="12">
       <VCard>

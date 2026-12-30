@@ -9,9 +9,8 @@ import ShortcutBar from './ShortcutBar.vue'
 import UserProfile from './UserProfile.vue'
 import HeaderTab from './HeaderTab.vue'
 import ThemeCustomizer from '@/components/theme/ThemeCustomizer.vue'
-import { useGlobalSettingsStore, useUserStore } from '@/stores'
+import { useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
-import { getModuleCatalog } from '@/composables/useModuleCatalog'
 import { NavMenu } from '@/@layouts/types'
 import { useDisplay } from 'vuetify'
 import { useI18n } from 'vue-i18n'
@@ -37,7 +36,6 @@ import {
   THEME_CUSTOMIZER_OPEN_EVENT,
   type ThemeCustomizerSettings,
 } from '@/composables/useThemeCustomizer'
-import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
 import { nativeHeaderRegistration } from '@/native/registry'
 import { nativeChromeActive } from '@/native/layout'
 import type {
@@ -71,23 +69,15 @@ function closeGlobalShelf() {
 
 // 用户 Store
 const userStore = useUserStore()
-const globalSettingsStore = useGlobalSettingsStore()
-const moduleCatalog = getModuleCatalog()
 
 // 获取用户权限信息
 const userPermissions = computed(() => buildUserPermissionContext(userStore.superUser, userStore.permissions))
 const canAdmin = computed(() => hasPermission(userPermissions.value, 'admin'))
-const showAgentAssistant = computed(
-  () =>
-    globalSettingsStore.get('AI_AGENT_ENABLE') === true &&
-    globalSettingsStore.get('AI_AGENT_HIDE_ENTRY') !== true &&
-    hasPermission(userPermissions.value, 'agent'),
-)
 
-// App 底部主导航对应的主页面路径；位于这些主页面时不展示返回按钮，进入子级后逐级返回至此。
+// 侧栏、水平菜单和底部导航使用同一份授权结果。
+const authorizedMenus = computed(() => filterMenusByPermission(getNavMenus(t), userPermissions.value))
 const appRootPaths = computed(() => {
-  const authorizedMenus = filterMenusByPermission(getNavMenus(t), userPermissions.value)
-  const paths = buildFooterMenus(authorizedMenus)
+  const paths = buildFooterMenus(authorizedMenus.value)
     .map(menu => normalizeAppRoutePath(menu.to))
     .filter(Boolean)
 
@@ -100,15 +90,6 @@ const { canGoBack: showAppBackButton, goBack } = useAppBackNavigation({
   rootPaths: appRootPaths,
   enabled: computed(() => appMode.value && !nativeChromeActive.value),
 })
-
-// 开始菜单项
-const startMenus = ref<NavMenu[]>([])
-
-// 整理菜单项
-const organizeMenus = ref<NavMenu[]>([])
-
-// 系统菜单项
-const systemMenus = ref<NavMenu[]>([])
 
 // 主题定制器的水平布局只在桌面 UI 中启用，App 模式始终保留移动端导航。
 const showHorizontalThemeNav = computed(() => {
@@ -194,12 +175,16 @@ watch(
   },
 )
 
-const horizontalNavGroups = computed(() =>
+const navGroups = computed(() =>
   [
-    { title: t('menu.start'), icon: 'mdi-home-outline', items: startMenus.value },
-    { title: t('menu.organize'), icon: 'mdi-folder-play-outline', items: organizeMenus.value },
-    { title: t('menu.system'), icon: 'mdi-cog-outline', items: systemMenus.value },
-  ].filter(group => group.items.length > 0),
+    { key: 'start', title: t('menu.start'), icon: 'mdi-home-outline' },
+    { key: 'reading', title: t('menu.reading'), icon: 'mdi-book-open-outline' },
+    { key: 'discovery', title: t('menu.discovery'), icon: 'mdi-compass-outline' },
+    { key: 'management', title: t('menu.management'), icon: 'mdi-folder-play-outline' },
+    { key: 'system', title: t('menu.system'), icon: 'mdi-cog-outline' },
+  ]
+    .map(group => ({ ...group, items: authorizedMenus.value.filter(item => item.header === group.title) }))
+    .filter(group => group.items.length > 0),
 )
 
 const navbarExtraHeight = computed(() => {
@@ -324,14 +309,6 @@ onUnmounted(() => {
   }
 })
 
-/** 根据菜单分组标题获取当前用户可见的菜单项。 */
-const getMenuList = (header: string) => {
-  // 使用国际化菜单
-  const menus = getNavMenus(t)
-  const filteredMenus = filterMenusByPermission(menus, userPermissions.value)
-  return filteredMenus.filter((item: NavMenu) => item.header === header)
-}
-
 /** 将菜单标题与目标一起用于本地渲染标识。 */
 const getMenuIdentity = (item: NavMenu) => `${item.title}-${JSON.stringify(item.to ?? null)}`
 
@@ -345,19 +322,20 @@ function handleThemeCustomizerOpen() {
   showThemeCustomizer.value = true
 }
 
-/** 判断水平导航菜单项是否匹配当前路由。 */
-function isHorizontalNavActive(item: NavMenu) {
+/** 只有书架来源与作品详情继承书架高亮，管理、历史和追更独立高亮。 */
+function isMenuActive(item: NavMenu) {
   const targetPath = normalizeMenuPath(item.to)
   if (!targetPath) return false
 
   const currentPath = normalizeMenuPath(route.path)
 
+  if (targetPath === '/manga') return ['/manga', '/manga/all', '/manga/115', '/manga/detail'].includes(currentPath)
   return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`)
 }
 
 /** 判断水平导航分组内是否存在当前路由激活项。 */
 function isHorizontalNavGroupActive(group: { items: NavMenu[] }) {
-  return group.items.some(isHorizontalNavActive)
+  return group.items.some(isMenuActive)
 }
 
 /** 判断菜单项是否存在可在水平导航中展示的动态标签。 */
@@ -445,7 +423,7 @@ function normalizeMenuPath(value: unknown) {
 function getHorizontalNavTabs(item: NavMenu): DynamicHeaderTabItem[] {
   const targetPath = normalizeMenuPath(item.to)
 
-  if (targetPath && isHorizontalNavActive(item) && hasDynamicHeaderTab.value) {
+  if (targetPath && isMenuActive(item) && hasDynamicHeaderTab.value) {
     return visibleDynamicHeaderTabItems.value
   }
 
@@ -474,35 +452,12 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleNavbarActionsKeydown)
 })
 
-/** 从当前内置菜单与权限上下文重建所有侧栏分组。 */
-function rebuildSidebarMenus() {
-  startMenus.value = getMenuList(t('menu.start'))
-  organizeMenus.value = getMenuList(t('menu.organize'))
-  systemMenus.value = getMenuList(t('menu.system'))
-}
-
-let sidebarMenusMounted = false
-watch([userPermissions], () => {
-  if (sidebarMenusMounted) rebuildSidebarMenus()
-})
-
-watch(
-  moduleCatalog,
-  () => {
-    if (sidebarMenusMounted) rebuildSidebarMenus()
-  },
-  { deep: true },
-)
-
 onMounted(() => {
   // 主题定制器由布局统一承载，监听需要尽早注册，避免异步加载菜单期间丢失打开事件。
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeCustomizerChange)
   window.addEventListener(THEME_CUSTOMIZER_OPEN_EVENT, handleThemeCustomizerOpen)
   document.addEventListener('pointerdown', handleNavbarActionsOutsidePointerDown, true)
   document.addEventListener('keydown', handleNavbarActionsKeydown)
-
-  rebuildSidebarMenus()
-  sidebarMenusMounted = true
 })
 </script>
 
@@ -519,7 +474,6 @@ onMounted(() => {
       >
         <RouterLink v-if="showHorizontalThemeNav" :to="'/dashboard'" class="theme-horizontal-logo">
           <span class="theme-horizontal-logo__text mangapilot-wordmark manga-brand-text">MangaPilot</span>
-          <ThemeLogoMark class="theme-horizontal-logo__mark" />
         </RouterLink>
         <!-- 👉 Vertical Nav Toggle -->
         <IconBtn v-if="!appMode && display.mdAndDown.value" class="ms-n2" @click="toggleVerticalOverlayNavActive(true)">
@@ -611,7 +565,7 @@ onMounted(() => {
       <div v-if="showHorizontalThemeNav" class="theme-horizontal-nav">
         <div class="theme-horizontal-nav__menu-items">
           <VMenu
-            v-for="group in horizontalNavGroups"
+            v-for="group in navGroups"
             :key="group.title"
             :model-value="openHorizontalNavGroup === group.title"
             location="bottom start"
@@ -650,7 +604,7 @@ onMounted(() => {
                   <template #activator="{ props: subMenuProps }">
                     <VListItem
                       v-bind="subMenuProps"
-                      :active="isHorizontalNavActive(item)"
+                      :active="isMenuActive(item)"
                       class="theme-horizontal-nav__submenu-activator"
                     >
                       <template #prepend>
@@ -681,7 +635,7 @@ onMounted(() => {
                 <VListItem
                   v-else
                   :to="item.to || undefined"
-                  :active="isHorizontalNavActive(item)"
+                  :active="isMenuActive(item)"
                   @click="closeHorizontalNavGroup"
                 >
                   <template #prepend>
@@ -712,23 +666,15 @@ onMounted(() => {
     </template>
 
     <template #vertical-nav-content>
-      <VerticalNavLink v-for="item in startMenus" :key="`start-${getMenuIdentity(item)}`" :item="item" />
-      <!-- 👉 整理 -->
-      <VerticalNavSectionTitle
-        v-if="organizeMenus.length > 0"
-        :item="{
-          heading: t('menu.organize'),
-        }"
-      />
-      <VerticalNavLink v-for="item in organizeMenus" :key="`organize-${getMenuIdentity(item)}`" :item="item" />
-      <!-- 👉 系统 -->
-      <VerticalNavSectionTitle
-        v-if="systemMenus.length > 0"
-        :item="{
-          heading: t('menu.system'),
-        }"
-      />
-      <VerticalNavLink v-for="item in systemMenus" :key="`system-${getMenuIdentity(item)}`" :item="item" />
+      <template v-for="group in navGroups" :key="group.key">
+        <VerticalNavSectionTitle v-if="group.key !== 'start'" :item="{ heading: group.title }" />
+        <VerticalNavLink
+          v-for="item in group.items"
+          :key="getMenuIdentity(item)"
+          :item="item"
+          :active="isMenuActive(item)"
+        />
+      </template>
     </template>
 
     <template #after-vertical-nav-items />
@@ -804,7 +750,9 @@ onMounted(() => {
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 2px 2px 0 var(--mp-ink, #111);
-  transition: background-image 0.15s ease, transform 0.15s ease;
+  transition:
+    background-image 0.15s ease,
+    transform 0.15s ease;
 }
 
 .topbar-shelf-btn:hover {

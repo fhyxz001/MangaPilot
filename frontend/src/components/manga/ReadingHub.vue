@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { social, type ShelfEntry, type HistoryEntry } from '@/api/mangaSocial'
-import FavoriteButton from './FavoriteButton.vue'
-import ContinueReading from './ContinueReading.vue'
+import { useRoute, useRouter } from 'vue-router'
 
 const views = [
+  ['history', '阅读历史'],
   ['recommend', '为你推荐'],
-  ['favorite', '我的收藏'],
   ['want', '想读'],
   ['reading', '在读'],
   ['read', '已读'],
@@ -14,10 +13,12 @@ const views = [
   ['reread', '重读'],
   ['dropped', '弃读'],
   ['all', '全部标记'],
-  ['history', '阅读历史'],
   ['opds', 'OPDS'],
 ]
-const view = ref('recommend')
+const route = useRoute()
+const router = useRouter()
+const requestedView = () => views.find(([key]) => key === route.query.view)?.[0] ?? 'history'
+const view = ref(requestedView())
 const page = ref(1)
 const size = 24
 const total = ref(0)
@@ -29,7 +30,6 @@ const entries = ref<(ShelfEntry | HistoryEntry)[]>([])
 const enabled = ref(false)
 const url = `${window.location.origin}/api/v1/manga/social/opds`
 const copied = ref('')
-const recent = ref<InstanceType<typeof ContinueReading>>()
 let sequence = 0
 let active = false
 async function load(next = page.value) {
@@ -54,24 +54,27 @@ async function load(next = page.value) {
   }
 }
 function switchView(value: unknown) {
-  view.value = String(value)
+  if (view.value === value) return
+  void router.replace({ query: { view: value === 'history' ? undefined : String(value) } })
+}
+function syncView() {
+  if (!active || route.path !== '/manga/history' || requestedView() === view.value) return
+  view.value = requestedView()
   entries.value = []
   total.value = 0
   void load(1)
 }
+watch(() => route.query.view, syncView)
 async function clear(item?: HistoryEntry) {
   if (
     clearing.value ||
-    !window.confirm(
-      `${item ? `移除《${item.title}》的` : '清空全部'}阅读历史和页码进度？保留书签、收藏、评分及原文件。`,
-    )
+    !window.confirm(`${item ? `移除《${item.title}》的` : '清空全部'}阅读历史和页码进度？保留书签、评分及原文件。`)
   )
     return
   clearing.value = true
   try {
     await social.clear(item)
-    void recent.value?.refresh()
-    await load()
+    window.dispatchEvent(new Event('manga-social-change'))
   } catch {
     error.value = '清除阅读记录失败，请重试。'
   } finally {
@@ -81,15 +84,12 @@ async function clear(item?: HistoryEntry) {
 function reload() {
   if (active) void load()
 }
-function refresh() {
-  reload()
-  void recent.value?.refresh()
-}
 function start() {
   if (active) return
   active = true
   window.addEventListener('manga-social-change', reload)
-  reload()
+  if (view.value === requestedView()) reload()
+  else syncView()
 }
 function stop() {
   active = false
@@ -112,12 +112,11 @@ async function copyAddress() {
 <template>
   <section class="reading-hub">
     <div class="d-flex align-center flex-wrap gap-2">
-      <h2 class="text-h5 font-weight-bold">我的阅读</h2>
+      <h1 class="text-h5 font-weight-bold">我的阅读</h1>
       <VSpacer />
-      <VBtn variant="text" icon="mdi-refresh" aria-label="刷新阅读面板" :loading="loading" @click="refresh" />
+      <VBtn variant="text" icon="mdi-refresh" aria-label="刷新阅读面板" :loading="loading" @click="reload" />
       <VBtn to="/manga" variant="tonal" prepend-icon="mdi-bookshelf">浏览书库</VBtn>
     </div>
-    <ContinueReading ref="recent" />
     <VCard>
       <VTabs :model-value="view" color="primary" show-arrows @update:model-value="switchView">
         <VTab v-for="[key, title] in views" :key="key" :value="key">{{ title }}</VTab>
@@ -143,7 +142,7 @@ async function copyAddress() {
             :hint="copied"
             persistent-hint
           />
-          <p>验证类型：HTTP Basic　用户名：<code>manga</code>　密码：独立 OPDS 令牌。也支持 Bearer 认证。</p>
+          <p>验证类型：HTTP Basic；用户名：<code>manga</code>；密码：独立 OPDS 令牌。也支持 Bearer 认证。</p>
           <p>
             部署时设置环境变量 <code>MANGAPILOT_OPDS_TOKEN</code> 为 32 至 256 位随机可打印 ASCII
             字符（无空格），重启后端生效。移除变量并重启即可关闭。
@@ -155,10 +154,10 @@ async function copyAddress() {
         <template v-else>
           <div class="d-flex gap-2 flex-wrap align-center mb-4 text-medium-emphasis">
             <span v-if="view === 'recommend'"
-              >根据阅读足迹、收藏、作者、标签和个人评分推荐未读漫画。偏好不足时按书库评分与更新时间排序。</span
+              >根据阅读足迹、作者、标签和个人评分推荐未读漫画。偏好不足时按书库评分与更新时间排序。</span
             >
-            <span v-else-if="view === 'history'">每卷仅保留最近一次阅读位置。</span>
-            <span v-else>在漫画详情中收藏或添加阅读标记，记录会在这里同步。</span>
+            <span v-else-if="view === 'history'">本地书架 · 每卷保留最近一次阅读位置。</span>
+            <span v-else>阅读标记记录会在这里同步。</span>
             <VSpacer />
             <span>{{ total }} {{ view === 'history' ? '条' : '部' }}</span>
             <VBtn
@@ -195,7 +194,11 @@ async function copyAddress() {
                   <b class="text-truncate">{{ item.series || item.title }}</b>
                   <span v-if="item.series" class="text-truncate">{{ item.title }}</span>
                   <small>{{ new Date(item.updated * 1000).toLocaleString() }}</small>
-                  <VProgressLinear :model-value="(100 * item.page) / item.total" color="primary" rounded />
+                  <VProgressLinear
+                    :model-value="(100 * item.page) / Math.max(1, item.total)"
+                    color="primary"
+                    :aria-label="`${item.title} 阅读进度`"
+                  />
                   <small>{{ item.finished ? '已读完 · ' : '' }}{{ item.page }} / {{ item.total }} 页</small>
                   <div class="d-flex align-center">
                     <VBtn
@@ -203,9 +206,10 @@ async function copyAddress() {
                       color="primary"
                       variant="tonal"
                       size="small"
-                      :to="{ path: '/manga/reader', query: { id: item.id } }"
+                      :to="{ path: '/manga/reader', query: { id: item.id, restart: item.finished ? '1' : undefined } }"
                       >{{ item.finished ? '再次阅读' : '继续阅读' }}</VBtn
                     >
+                    <small v-else>文件暂不可读</small>
                     <VSpacer /><VBtn
                       size="small"
                       variant="text"
@@ -223,7 +227,6 @@ async function copyAddress() {
                   <small class="text-truncate">{{ item.authors.join(' / ') || '未知作者' }}</small>
                   <span v-if="item.reason" class="reason">{{ item.reason }}</span>
                   <span v-if="item.note" class="note">{{ item.note }}</span>
-                  <FavoriteButton class="mt-auto" :series-id="item.id" :initial="item" />
                 </template>
               </div>
             </article>

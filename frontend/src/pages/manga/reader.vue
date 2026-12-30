@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defaults, prefKey, readPreferences } from '@/components/manga/readerPreferences'
 import { useRoute, useRouter } from 'vue-router'
 import { readerApi, type ReaderBook, type ReaderPosition, type ReaderSource } from '@/api/mangaReader'
 
@@ -13,6 +14,8 @@ const error = ref('')
 const tip = ref('')
 const tools = ref(true)
 const settings = ref(false)
+const endPanel = ref<HTMLDialogElement>()
+const finishing = ref(false)
 const active = ref(false)
 const saving = ref(false)
 const dirty = ref(false)
@@ -23,31 +26,55 @@ const failed = ref(new Set<number>())
 const attempts = ref<Record<number, number>>({})
 const landscape = ref(new Set<number>())
 const loaded = ref(new Set<number>())
-const mode = ref<'single' | 'double' | 'scroll'>('single')
-const fit = ref<'screen' | 'width' | 'original'>('screen')
-const rtl = ref(false)
-const zoom = ref(100)
-const tone = ref('night')
-const prefKey = 'mp-reader-settings-v1'
-try {
-  const pref = JSON.parse(localStorage.getItem(prefKey) || '{}')
-  if (['single', 'double', 'scroll'].includes(pref.mode)) mode.value = pref.mode
-  if (['screen', 'width', 'original'].includes(pref.fit)) fit.value = pref.fit
-  if (['night', 'paper', 'gray'].includes(pref.tone)) tone.value = pref.tone
-  rtl.value = pref.rtl === true
-} catch {
-  /* 浏览器隐私模式使用默认值 */
+const preferences = reactive({ ...defaults })
+const { mode, fit, rtl, zoom, tone } = toRefs(preferences)
+const custom = ref(false)
+let bookKey = ''
+let restoring = false
+
+function loadPreferences(target: ReaderBook) {
+  // 115 没有系列 ID，卷目录是服务端返回的同组边界。
+  const scope = cloudSource.value
+    ? `115:${cloudSource.value.cid}`
+    : target.series_id
+      ? `series:${target.series_id}`
+      : `item:${target.id}`
+  bookKey = `${prefKey}:${scope}`
+  const override = readPreferences(bookKey)
+  custom.value = !!override
+  restoring = true
+  Object.assign(preferences, override ?? readPreferences(prefKey) ?? defaults)
+  restoring = false
 }
-watch([mode, fit, rtl, tone], () => {
+
+function savePreferences() {
+  if (restoring || !bookKey) return
   try {
     localStorage.setItem(
-      prefKey,
-      JSON.stringify({ mode: mode.value, fit: fit.value, rtl: rtl.value, tone: tone.value }),
+      custom.value ? bookKey : prefKey,
+      JSON.stringify({ ...preferences, zoom: custom.value ? zoom.value : undefined }),
     )
   } catch {
-    /* 仅保存设备偏好 */
+    notify('无法保存偏好，设置仅在本次阅读生效')
   }
-})
+}
+// 同步监听避免切卷加载偏好时把上一卷的设置写入新系列。
+watch(preferences, savePreferences, { flush: 'sync' })
+
+function toggleCustom() {
+  if (!book.value) return
+  if (!custom.value) {
+    custom.value = true
+    savePreferences()
+    return
+  }
+  try {
+    localStorage.removeItem(bookKey)
+    loadPreferences(book.value)
+  } catch {
+    notify('无法恢复全局偏好，请检查浏览器存储权限')
+  }
+}
 const itemId = computed(() => Number(route.query.id))
 const cloudSource = computed<ReaderSource | undefined>(() => {
   const source = route.query.source
@@ -150,6 +177,7 @@ async function open() {
   loading.value = true
   error.value = ''
   settings.value = false
+  endPanel.value?.close()
   tools.value = true
   clearTimeout(timer)
   await persist()
@@ -165,10 +193,18 @@ async function open() {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请从漫画详情页选择有效的卷或话')
     const data = await readerApi.book(id, cloudSource.value)
     if (seq !== generation) return
+    loadPreferences(data)
     book.value = data
-    page.value = data.page
-    zoom.value = 100
-    if (!data.revision) scheduleSave()
+    if (route.query.restart === '1') {
+      page.value = 1
+      data.finished = false
+      scheduleSave()
+      // 消费一次性重读标记，刷新页面时从新进度继续。
+      await router.replace({ path: route.path, query: { ...route.query, restart: undefined } })
+    } else {
+      page.value = data.page
+      if (!data.revision) scheduleSave()
+    }
   } catch (e) {
     if (seq === generation) error.value = e instanceof Error ? e.message : '读取漫画失败'
   } finally {
@@ -187,6 +223,7 @@ async function sync() {
     if (target !== book.value || dirty.value || saving.value || remote.revision < target.revision) return
     target.bookmarks = remote.bookmarks
     if (remote.revision > target.revision) {
+      endPanel.value?.close()
       book.value = remote
       page.value = remote.page
       await align()
@@ -209,40 +246,62 @@ async function toggleMark() {
     marking.value = false
   }
 }
-async function changePart(id?: number, finish = false) {
-  if (!book.value || loading.value) return
-  if (finish) {
-    book.value.finished = true
-    dirty.value = true
-  }
-  await persist()
-  if (dirty.value || conflict.value) return
-  if (id) {
-    const query: Record<string, string> = { id: String(id) }
-    if (cloudSource.value?.source === '115' && cloudSource.value.cid) {
-      query.source = '115'
-      query.cid = cloudSource.value.cid
+async function finishVolume() {
+  const target = book.value
+  if (!target || finishing.value || conflict.value || !atEnd.value) return
+  finishing.value = true
+  try {
+    if (!target.finished) {
+      target.finished = true
+      dirty.value = true
     }
-    await router.replace({ path: '/manga/reader', query })
-  } else {
+    await persist()
+    // 只有读完状态写入成功才展示下一卷，避免盖住冲突和重试提示。
+    if (target !== book.value || !target.finished || dirty.value || conflict.value || !active.value || loading.value)
+      return
+    settings.value = false
     tools.value = true
-    notify('已读完本卷')
+    endPanel.value?.showModal()
+  } finally {
+    finishing.value = false
   }
 }
-async function leave() {
+
+function showContents() {
+  endPanel.value?.close()
+  settings.value = true
+  nextTick(() => root.value?.querySelector<HTMLSelectElement>('aside select')?.focus())
+}
+
+async function changePart(id?: number) {
+  if (!book.value || loading.value || !id || finishing.value) return
+  endPanel.value?.close()
+  await persist()
+  if (dirty.value || conflict.value) return
+  const query: Record<string, string> = { id: String(id) }
+  if (cloudSource.value?.source === '115' && cloudSource.value.cid) {
+    query.source = '115'
+    query.cid = cloudSource.value.cid
+  }
+  await router.replace({ path: '/manga/reader', query })
+}
+async function leave(toShelf = false) {
+  endPanel.value?.close()
   await persist()
   if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
-  if (router.options.history.state.back) router.back()
+  if (!toShelf && router.options.history.state.back) router.back()
   else if (cloudSource.value?.source === '115') {
     await router.replace({
       path: '/manga/115',
       query: cloudSource.value.cid ? { cid: cloudSource.value.cid } : undefined,
     })
-  } else if (book.value?.series_id) await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
+  } else if (!toShelf && book.value?.series_id)
+    await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
   else await router.replace('/manga')
 }
 function jump(n: number) {
   if (!book.value || !Number.isFinite(n)) return
+  endPanel.value?.close()
   page.value = Math.max(1, Math.min(total.value, Math.round(n)))
   book.value.finished = false
   settings.value = false
@@ -250,9 +309,9 @@ function jump(n: number) {
   void align()
 }
 function turn(direction: number) {
-  if (!book.value) return
+  if (!book.value || finishing.value || endPanel.value?.open) return
   if (direction > 0 && atEnd.value) {
-    void changePart(next.value?.id, true)
+    void finishVolume()
     return
   }
   if (direction < 0 && page.value === 1) {
@@ -372,6 +431,14 @@ async function fullscreen() {
   }
 }
 function keydown(e: KeyboardEvent) {
+  if (endPanel.value?.open) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      endPanel.value.close()
+    }
+    if (e.repeat) e.preventDefault()
+    return
+  }
   if (
     !active.value ||
     e.altKey ||
@@ -455,7 +522,7 @@ onBeforeUnmount(stop)
   <Teleport to="body">
     <section v-if="active" ref="root" class="mp-reader" :class="tone" aria-label="漫画阅读器">
       <header v-show="tools || settings || !book" class="chrome top">
-        <button title="返回" @click="leave"><VIcon icon="mdi-arrow-left" /></button>
+        <button title="返回" @click="leave()"><VIcon icon="mdi-arrow-left" /></button>
         <div class="heading">
           <strong>{{ book?.series || '漫画阅读' }}</strong
           ><small>{{ book?.title }}</small>
@@ -511,10 +578,24 @@ onBeforeUnmount(stop)
             @input="jump(Number(($event.target as HTMLInputElement).value))"
           />
           <span>{{ page }}{{ spread ? `–${page + 1}` : '' }} / {{ total }}</span>
-          <button :title="atEnd ? '读完本卷' : '下一页'" @click="turn(1)">
-            {{ atEnd ? (next ? '下一卷' : '读完') : '' }}<VIcon icon="mdi-chevron-right" />
+          <button :disabled="finishing" :title="atEnd ? '读完本卷' : '下一页'" @click="turn(1)">
+            {{ atEnd ? (finishing ? '同步中' : '读完') : '' }}<VIcon icon="mdi-chevron-right" />
           </button>
         </footer>
+        <dialog ref="endPanel" class="volume-end" aria-labelledby="volume-end-title">
+          <h2 id="volume-end-title">本卷读完！</h2>
+          <p>{{ book.title }} · 共 {{ total }} 页</p>
+          <button v-if="next" class="end-primary" @click="changePart(next.id)">继续阅读 · {{ next.title }}</button>
+          <template v-else>
+            <p>已读至当前目录最后一卷</p>
+            <button class="end-primary" @click="jump(1)">重新阅读本卷</button>
+          </template>
+          <div class="end-actions">
+            <button @click="showContents">查看目录</button>
+            <button @click="leave(true)">{{ cloudSource ? '返回云书架' : '返回书架' }}</button>
+            <button @click="endPanel?.close()">返回末页</button>
+          </div>
+        </dialog>
         <aside v-if="settings">
           <div class="line">
             <strong>阅读设置</strong
@@ -528,6 +609,13 @@ onBeforeUnmount(stop)
           <div class="line">
             <button :disabled="!previous" @click="changePart(previous?.id)">上一卷</button
             ><button :disabled="!next" @click="changePart(next?.id)">下一卷</button>
+          </div>
+          <div class="pref-scope">
+            <label
+              >{{ cloudSource ? '为此云目录单独保存设置' : '为这部漫画单独保存设置'
+              }}<input type="checkbox" :checked="custom" @change="toggleCustom"
+            /></label>
+            <small>{{ custom ? '关闭后恢复全局设置。' : '正在使用全局设置，缩放仅本次有效。' }}</small>
           </div>
           <label
             >布局<select v-model="mode">
@@ -721,6 +809,66 @@ aside,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pref-scope {
+  padding: 0 10px 10px;
+  border: 1px solid #777;
+}
+.pref-scope label {
+  min-height: 44px;
+  cursor: pointer;
+}
+.pref-scope input {
+  width: 20px;
+  height: 20px;
+}
+.volume-end {
+  width: min(25rem, calc(100% - 36px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  margin: auto;
+  padding: 0 16px 16px;
+  background: #fff;
+  color: #111;
+  border: 3px solid #111;
+  box-shadow: 4px 4px #fff;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.volume-end::backdrop {
+  background: #000a;
+}
+.volume-end h2 {
+  margin: 0 -16px 16px;
+  padding: 12px;
+  border-bottom: 2px solid;
+  background: radial-gradient(#1112 1px, transparent 1.2px) 0 0 / 5px 5px;
+  color: #111;
+  font-weight: 900;
+}
+.volume-end p {
+  margin-bottom: 12px;
+}
+.end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.volume-end button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  border: 1px solid #111;
+  font-weight: 700;
+}
+.volume-end .end-primary {
+  width: 100%;
+  margin-bottom: 10px;
+  background: #111;
+  color: #fff;
+}
+.volume-end button:is(:hover, :focus-visible) {
+  outline: 2px solid #111;
+  outline-offset: 1px;
 }
 small {
   color: #ccc;

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
-import MangaFollow from '@/components/manga/MangaFollow.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 
 const route = useRoute()
@@ -14,10 +13,10 @@ const sections = [
     view: defineAsyncComponent(() => import('@/components/manga/LibraryHealth.vue')),
   },
   {
-    id: 'reading',
-    icon: 'mdi-book-heart-outline',
-    name: '阅读与收藏',
-    view: defineAsyncComponent(() => import('@/components/manga/ReadingHub.vue')),
+    id: 'stats',
+    icon: 'mdi-chart-line',
+    name: '书库统计',
+    view: defineAsyncComponent(() => import('@/views/dashboard/LibraryStats.vue')),
   },
   {
     id: 'collection',
@@ -60,9 +59,8 @@ const panelProps = computed(() =>
 <template>
   <section class="management">
     <header class="d-flex flex-wrap align-center gap-2">
-      <h1 class="text-h5 font-weight-bold">漫画管理</h1>
+      <h1 class="text-h5 font-weight-bold">书库管理</h1>
       <VSpacer />
-      <MangaFollow />
       <BatchRename v-if="ids === undefined || ids.length" :series-ids="ids" />
       <VBtn color="primary" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
     </header>

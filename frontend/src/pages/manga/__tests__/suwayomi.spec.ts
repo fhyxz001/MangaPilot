@@ -2,7 +2,14 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { mangaSuwayomiApi, type SuwayomiManga, type SuwayomiSettings } from '@/api/mangaSuwayomi'
 import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
+import MangaFollow from '@/components/manga/MangaFollow.vue'
 import Suwayomi from '../suwayomi.vue'
+
+const route = vi.hoisted(() => ({ query: { q: '' } }))
+vi.mock('vue-router', async importOriginal => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRoute: () => route,
+}))
 
 vi.mock('@/api/mangaSuwayomi', () => ({
   mangaSuwayomiApi: {
@@ -48,6 +55,7 @@ function mountPage() {
 }
 
 beforeEach(() => {
+  route.query.q = ''
   vi.clearAllMocks()
   vi.mocked(mangaSuwayomiApi.getSettings).mockResolvedValue(settings)
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValue([])
@@ -71,9 +79,25 @@ it('未启用时只展示配置，不访问漫画服务', async () => {
   try {
     await flushPromises()
     expect(wrapper.get('[aria-current="page"]').text()).toBe('连接设置')
+    expect(wrapper.findComponent(MangaFollow).exists()).toBe(true)
     expect(mangaSuwayomiApi.listLibrary).not.toHaveBeenCalled()
     expect(mangaSuwayomiApi.listSources).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('检查更新')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('全局搜索进入在线检索时只填入关键词，不自动检索', async () => {
+  route.query.q = '  星海  '
+  const wrapper = mountPage()
+  try {
+    await flushPromises()
+    expect(wrapper.get('[aria-current="page"]').text()).toBe('在线检索')
+    expect(wrapper.findAllComponents({ name: 'VTextField' }).some(field => field.props('modelValue') === '星海')).toBe(
+      true,
+    )
+    expect(mangaSuwayomiApi.search).not.toHaveBeenCalled()
   } finally {
     wrapper.unmount()
   }

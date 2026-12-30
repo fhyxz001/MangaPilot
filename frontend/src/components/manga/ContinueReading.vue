@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { readerApi, type ReadingEntry } from '@/api/mangaReader'
 
+/** 历史页复用此组件时不需要指向自身的链接。 */
+defineProps<{ showHistoryLink?: boolean }>()
+
 const entries = ref<ReadingEntry[]>([])
 const loading = ref(false)
 const failed = ref(false)
@@ -47,6 +50,7 @@ defineExpose({ refresh })
     <div class="standing-head">
       <h2>继续阅读</h2>
       <span aria-hidden="true">つづきから</span>
+      <RouterLink v-if="showHistoryLink" class="history-link" to="/manga/history">阅读历史 →</RouterLink>
       <VBtn
         icon="mdi-refresh"
         variant="text"
@@ -159,8 +163,23 @@ defineExpose({ refresh })
   font: 900 0.75rem serif;
   letter-spacing: 0.12em;
 }
-.standing-head :deep(.v-btn) {
+.standing-head :deep(.v-btn),
+.history-link {
   margin-inline-start: auto;
+}
+.history-link {
+  padding: 8px 4px;
+  font-size: var(--mp-font-meta);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+  background: var(--mp-paper);
+}
+.history-link:hover {
+  text-decoration: underline;
+}
+.history-link + :deep(.v-btn) {
+  margin-inline-start: 0;
 }
 .standing-grid {
   flex: 1;
@@ -388,10 +407,20 @@ defineExpose({ refresh })
     width: min(95%, 132px);
   }
 }
-@container (max-width: 360px) {
+@container (max-width: 430px) {
   .standing-head span {
     display: none;
   }
+  .standing-head {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .standing-head h2 {
+    font-size: 1.125rem;
+    padding-inline: 10px 24px;
+  }
+}
+@container (max-width: 360px) {
   .speech-empty {
     padding: 12px;
     font-size: 0.85rem;

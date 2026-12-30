@@ -628,6 +628,86 @@ def event_context(target, name, handler):
         event.remove(target, name, handler)
 
 
+def test_reader_series_progress(shelf, monkeypatch, tmp_path):
+    """
+    HTTP 验证批量读取、可读卷口径、用户和建档隔离，以及非法编号拒绝。
+    """
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.endpoints import manga_reader as reader
+
+    api, factory, _, _ = shelf
+    monkeypatch.setattr(reader, "SessionFactory", factory)
+    monkeypatch.setattr(reader.store, "get_manga_config_dir", lambda: tmp_path)
+    user = SimpleNamespace(id=1)
+    app = FastAPI()
+    app.include_router(reader.router)
+    app.dependency_overrides[reader.get_current_active_superuser] = lambda: user
+    with factory.begin() as db:
+        db.add_all(api.MangaSeries(id=n, title=str(n)) for n in (1, 2, 3))
+        db.flush()
+        flags = {4: {"missing": True}, 5: {"is_corrupt": True}, 6: {"removed_at": 1.0},
+                 7: {"availability": "archived_115"}}
+        for n in range(1, 10):
+            db.add(api.MangaItem(
+                id=n, series_id={8: 2, 9: 3}.get(n, 1), created_at=10.0, title=str(n),
+                file_name=f"{n}.zip", file_path=f"/books/{n}.zip", file_format="zip", **flags.get(n, {}),
+            ))
+    for n in (1, 2, 4, 5, 6, 7, 9):
+        assert reader.store.save((1, n, 10.0), n, 20, n == 2, 0)
+    assert reader.store.save((1, 8, 9.0), 2, 20, False, 0)
+    assert reader.store.save((2, 8, 10.0), 7, 20, False, 0)
+    with reader.store._store() as store:
+        store.execute("UPDATE progress SET updated=item * 10")
+    statements = []
+    with TestClient(app) as client:
+        with event_context(factory.kw["bind"], "before_cursor_execute", lambda *args: statements.append(args[2])):
+            response = client.get("/reader/progress", params={"ids": ",".join(map(str, range(1, 201)))})
+        assert response.status_code == 200 and response.json()["success"]
+        assert len(statements) == 1
+        data = response.json()["data"]
+        assert set(data) == {"1", "3"}
+        assert data["3"]["latest"]["id"] == 9
+        current = data["1"]
+        assert current["readable_count"] == 3 and current["finished_count"] == 1
+        assert [v["id"] for v in current["volumes"]] == [2, 1]
+        assert current["latest"] == current["volumes"][0] == {
+            "id": 2, "page": 2, "total": 20, "finished": True, "updated": 20.0,
+        }
+        assert client.get("/reader/progress?ids=2,2").json()["data"] == {}
+        user.id = 2
+        assert set(client.get("/reader/progress?ids=1,2,3").json()["data"]) == {"2"}
+        for invalid in ("", "0", "1,,2", "1,-2", "1.5", "a", str(2**63), "1," * 200 + "1"):
+            assert client.get("/reader/progress", params={"ids": invalid}).status_code == 422
+
+
+def test_dashboard_new_series(shelf):
+    """
+    看板新入库和最近更新排序独立，限定十二部并保留中文名、封面与有效条目数。
+    """
+    api, factory, _, _ = shelf
+    with factory.begin() as db:
+        db.add_all(api.MangaSeries(
+            id=n, title=str(n), title_zh=f"作品{n}", cover_path=f"{n}.jpg", created_at=n // 2, updated_at=20 - n,
+        ) for n in range(1, 14))
+        db.flush()
+        for n in range(3):
+            db.add(api.MangaItem(
+                series_id=13, title=str(n), file_name=f"{n}.zip", file_path=f"/books/{n}.zip", file_format="zip",
+                missing=n == 1, removed_at=1.0 if n == 2 else None,
+            ))
+    assert "new_series" not in api.get_stats(dashboard=False).data
+    data = api.get_stats(dashboard=True).data
+    assert [s["id"] for s in data["recent_series"]] == list(range(1, 13))
+    assert [s["id"] for s in data["new_series"]] == list(range(13, 1, -1))
+    new = data["new_series"][0]
+    assert new.keys() == data["recent_series"][0].keys()
+    assert new["item_count"] == 1 and new["title"] == "作品13" and new["cover_url"] == "/api/v1/manga/covers/13.jpg"
+
+
 def test_shelf_sql_page_budget(shelf):
     """
     万级数据下仅实例化当前页，同时确认搜索转义、总数和分页边界。

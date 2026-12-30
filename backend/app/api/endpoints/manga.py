@@ -76,6 +76,7 @@ from app.application.manga.settings import (
 )
 from app.db.adapters.manga import METADATA_FIELDS, duplicate_keys, recompute_duplicates, recycle_missing, remember
 from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
+from app.db.oper.manga import dashboard_series
 from app.db.session import SessionFactory
 from app.schemas.response import Response as _SchemaResponse
 from app.startup.composition.manga import _gate, control, submit, task_status
@@ -383,18 +384,6 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
         select(MangaSeries.id, MangaSeries.title, MangaSeries.cover_path, top.c["count"], top.c.size)
         .join(top, MangaSeries.id == top.c.series_id).order_by(top.c.size.desc(), MangaSeries.id)
     )
-    recent_rows = session.execute(
-        select(MangaSeries.id, MangaSeries.title, MangaSeries.title_zh, MangaSeries.cover_path,
-               MangaSeries.status, MangaSeries.updated_at, MangaSeries.created_at)
-        .order_by(MangaSeries.updated_at.desc(), MangaSeries.id.desc())
-        .limit(12)
-    ).all()
-    recent_ids = [row.id for row in recent_rows]
-    recent_counts = dict(session.execute(
-        select(MangaItem.series_id, func.count(MangaItem.id))
-        .where(*active, MangaItem.series_id.in_(recent_ids))
-        .group_by(MangaItem.series_id)
-    ).all()) if recent_ids else {}
     return {
         "formats": [{"format": name, "count": n, "size": int(value)} for name, n, value in formats],
         "daily": [
@@ -406,18 +395,7 @@ def _dashboard_stats(session: Session) -> dict[str, Any]:
              "count": n, "size": int(value)}
             for sid, title, cover, n, value in ranking
         ],
-        "recent_series": [
-            {
-                "id": row.id,
-                "title": row.title_zh or row.title,
-                "cover_url": f"/api/v1/manga/covers/{row.cover_path}" if row.cover_path else None,
-                "status": row.status,
-                "item_count": int(recent_counts.get(row.id, 0)),
-                "updated_at": row.updated_at,
-                "created_at": row.created_at,
-            }
-            for row in recent_rows
-        ],
+        **dashboard_series(session),
     }
 
 

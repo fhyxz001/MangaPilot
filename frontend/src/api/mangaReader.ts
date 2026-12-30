@@ -29,6 +29,22 @@ export interface ReadingEntry extends ReaderPart {
   cover: string | null
 }
 
+/** 当前用户在可读卷上的真实进度，更新时间为 Unix 秒。 */
+export interface VolumeProgress {
+  id: number
+  page: number
+  total: number
+  finished: boolean
+  updated: number
+}
+/** 按最近阅读时间倒序；没有任何有效记录的系列不返回。 */
+export interface SeriesProgress {
+  latest: VolumeProgress
+  volumes: VolumeProgress[]
+  finished_count: number
+  readable_count: number
+}
+
 /** 阅读来源：本地书库或 115 云书架。 */
 export interface ReaderSource {
   source?: '115'
@@ -55,6 +71,14 @@ export const readerApi = {
       params: resolveParams(cloud),
     }),
   recent: () => api.get<ReadingEntry[]>(`${localRoot}/recent`, quiet),
+  progress: (seriesIds: number[]): Promise<Record<number, SeriesProgress>> => {
+    const ids = [...new Set(seriesIds)]
+    if (!ids.length) return Promise.resolve({})
+    return api.get<Record<number, SeriesProgress>>(`${localRoot}/progress`, {
+      ...quiet,
+      params: { ids: ids.join(',') },
+    })
+  },
   page: (book: ReaderBook, page: number, cloud?: ReaderSource) => {
     const query = new URLSearchParams({ v: book.version })
     if (cloud?.source === '115' && cloud.cid) query.set('cid', cloud.cid)

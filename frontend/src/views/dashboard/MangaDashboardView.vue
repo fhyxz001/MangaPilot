@@ -1,41 +1,68 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
-import { useTheme } from 'vuetify'
+import api from '@/api'
+import { formatBytes, type MangaDashboard } from '@/api/manga'
+import { social } from '@/api/mangaSocial'
 import ContinueReading from '@/components/manga/ContinueReading.vue'
-import { formatBytes, mangaApi, type MangaDashboard } from '@/api/manga'
+import { useLibraryDashboard, useMangaPanel } from './useMangaPanel'
 
-/** 首页四块聚合：继续阅读 / 书库概况（近 7 天曲线）/ 最近更新 / 本地漫画库大小排行。 */
-defineEmits<{ shelf: [] }>()
-const theme = useTheme()
-const stats = shallowRef<MangaDashboard>()
-const loading = ref(false)
-const failed = ref(false)
-
-async function refresh() {
-  if (loading.value) return
-  loading.value = true
-  failed.value = false
-  try {
-    const data = await mangaApi.getDashboard()
-    if (!data?.daily || !data.ranking) throw new Error('漫画统计数据不完整')
-    stats.value = data
-  } catch {
-    failed.value = true
-  } finally {
-    loading.value = false
-  }
+/** 仅查询本地已保存的追更规则与上次检查结果，不向来源站发起检查。 */
+interface FollowActivity {
+  id: number
+  title: string
+  removed?: boolean
+  last?: number
+  missing_count: number
+  added?: number
+  task?: string
+  error?: string
+  rule: { enabled: boolean; kind: 'volume' | 'chapter' }
 }
 
-onMounted(refresh)
-onActivated(refresh)
+defineEmits<{ shelf: [] }>()
+const reading = ref<InstanceType<typeof ContinueReading>>()
+const { data: stats, failed, loading, refresh: refreshStats } = useLibraryDashboard()
+const {
+  data: follows,
+  failed: followFailed,
+  loading: followLoading,
+  refresh: refreshFollow,
+} = useMangaPanel(async () => {
+  const rows = await api.get<FollowActivity[]>('manga/follow/list', { feedback: 'silent' })
+  return rows.filter(row => !row.removed).sort((a, b) => (b.last ?? 0) - (a.last ?? 0))
+})
+const {
+  data: picks,
+  failed: picksFailed,
+  loading: picksLoading,
+  refresh: refreshPicks,
+} = useMangaPanel(async () => {
+  const { items } = await social.list('recommend', 1, 6)
+  return items
+    .filter(item => 'reason' in item)
+    .map(item => ({ id: item.id, title: item.title, cover: item.cover, caption: item.reason, dateLabel: '' }))
+})
+function refresh() {
+  void reading.value?.refresh()
+  void refreshStats()
+  void refreshFollow()
+  void refreshPicks()
+}
 
-const daily7 = computed(() => stats.value?.daily.slice(-7) ?? [])
-const added7 = computed(() => daily7.value.reduce((sum, row) => sum + row.count, 0))
-const recentSeries = computed(
-  () => stats.value?.recent_series?.map(item => ({ ...item, dateLabel: formatUpdatedDate(item.updated_at) })) ?? [],
-)
-const isDark = computed(() => theme.current.value.dark)
-const ink = computed(() => (isDark.value ? '#e5e4df' : '#1e1e1c'))
+const taskNames: Record<string, string> = {
+  queued: '排队中',
+  running: '检查中',
+  pausing: '暂停中',
+  paused: '已暂停',
+  cancelling: '取消中',
+}
+function followStatus(row: FollowActivity) {
+  if (row.task) return taskNames[row.task] ?? '处理中'
+  if (row.error) return '检查失败'
+  if (row.added) return `上次提交 ${row.added} 项`
+  if (row.missing_count) return `缺 ${row.missing_count} ${row.rule.kind === 'volume' ? '卷' : '话'}`
+  if (!row.rule.enabled) return '手动检查'
+  return row.last ? '已检查' : '等待检查'
+}
 
 function formatUpdatedDate(ts?: number) {
   if (!ts) return ''
@@ -52,73 +79,42 @@ function formatUpdatedDate(ts?: number) {
   return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
 }
 
-const chartOptions = computed(() => ({
-  chart: {
-    type: 'line',
-    toolbar: { show: false },
-    zoom: { enabled: false },
-    fontFamily: 'inherit',
-    foreColor: ink.value,
-    animations: { enabled: false },
-    sparkline: { enabled: false },
+/** 更新按修改时间标注，入库仅依据首次建档时间，不以修改时间代替。 */
+function shelfCards(rows: MangaDashboard['recent_series'], field: 'updated_at' | 'created_at') {
+  return (rows ?? []).map(item => ({
+    id: item.id,
+    title: item.title,
+    cover: item.cover_url,
+    caption: item.item_count ? `共 ${item.item_count} 卷/话` : '暂无条目',
+    dateLabel: formatUpdatedDate(item[field]),
+  }))
+}
+const shelves = computed(() => [
+  {
+    title: '最近更新',
+    tag: 'UPDATE',
+    to: '/manga',
+    items: shelfCards(stats.value?.recent_series, 'updated_at'),
+    busy: loading.value,
+    unavailable: failed.value && !stats.value,
   },
-  colors: [ink.value],
-  stroke: {
-    show: true,
-    curve: 'straight',
-    width: 2.2,
+  {
+    title: '最近入库',
+    tag: 'NEW',
+    to: '/manga',
+    items: shelfCards(stats.value?.new_series, 'created_at'),
+    busy: loading.value,
+    unavailable: failed.value && !stats.value,
   },
-  markers: {
-    size: 3.5,
-    colors: [isDark.value ? '#222226' : '#faf9f5'],
-    strokeColors: ink.value,
-    strokeWidth: 2,
-    hover: { size: 5.5 },
+  {
+    title: '为你推荐',
+    tag: 'PICK',
+    to: '/manga/history?view=recommend',
+    items: picks.value ?? [],
+    busy: picksLoading.value,
+    unavailable: picksFailed.value && !picks.value,
   },
-  dataLabels: { enabled: false },
-  grid: {
-    borderColor: isDark.value ? 'rgba(229,228,223,0.12)' : 'rgba(30,30,28,0.1)',
-    strokeDashArray: 3,
-    padding: { top: 4, right: 6, bottom: -6, left: 4 },
-    yaxis: { lines: { show: true } },
-    xaxis: { lines: { show: false } },
-  },
-  xaxis: {
-    categories: daily7.value.map(row => row.date.slice(5).replace('-', '/')),
-    axisBorder: { show: true, color: isDark.value ? 'rgba(229,228,223,0.24)' : 'rgba(30,30,28,0.22)' },
-    axisTicks: { show: false },
-    labels: {
-      rotate: 0,
-      style: { fontSize: '11px', colors: ink.value },
-    },
-  },
-  yaxis: {
-    min: 0,
-    tickAmount: 2,
-    forceNiceScale: true,
-    decimalsInFloat: 0,
-    max: (n: number) => Math.max(4, n),
-    labels: {
-      style: { fontSize: '11px', colors: isDark.value ? '#a6a5a0' : '#575652' },
-    },
-  },
-  tooltip: {
-    theme: isDark.value ? 'dark' : 'light',
-    y: { formatter: (val: number) => `${val} 项` },
-  },
-}))
-
-const metrics = computed(() => {
-  const s = stats.value
-  if (!s) return []
-  return [
-    ['占用空间', formatBytes(s.total_size)],
-    ['系列数', s.series_count.toLocaleString()],
-    ['卷 / 话', s.item_count.toLocaleString()],
-    ['近 7 日入库', added7.value.toLocaleString()],
-  ]
-})
-const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum + row.size, 0) ?? 0)
+])
 </script>
 
 <template>
@@ -131,10 +127,10 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
       <div class="board-actions">
         <VBtn
           icon="mdi-refresh"
-          aria-label="刷新统计"
+          aria-label="刷新首页"
           variant="text"
           size="small"
-          :loading="loading"
+          :loading="loading || followLoading || picksLoading"
           @click="refresh"
         />
         <VBtn size="small" variant="outlined" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
@@ -142,41 +138,46 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
     </header>
 
     <VAlert v-if="failed" type="error" variant="tonal" role="alert">
-      {{ stats ? '刷新失败，当前显示上次统计。' : '漫画库统计加载失败。' }}
-      <VBtn variant="text" size="small" @click="refresh">重试</VBtn>
+      {{ stats ? '刷新失败，当前显示上次统计。' : '更新、入库与书库概况加载失败。' }}
+      <VBtn variant="text" size="small" @click="refreshStats">重试</VBtn>
     </VAlert>
 
     <!-- 斜切线只画在画格间的留白里，内容和点击区域保持矩形。 -->
     <div class="board-grid top-row">
-      <ContinueReading class="top-row__book" />
+      <ContinueReading ref="reading" class="top-row__book" show-history-link />
 
-      <section v-if="stats" class="mag-panel top-row__overview" aria-label="书库概况">
+      <section class="mag-panel top-row__overview" aria-label="追更动态">
         <div class="section-head">
           <div class="section-title-wrap">
-            <h2>书库概况</h2>
-            <span class="edition" aria-hidden="true">DATA</span>
+            <h2>追更动态</h2>
+            <span class="edition" aria-hidden="true">FOLLOW</span>
           </div>
+          <RouterLink to="/manga/suwayomi" class="section-link">追更中心 →</RouterLink>
         </div>
-
-        <dl class="metrics-row">
-          <div v-for="[label, value] in metrics" :key="label" class="metric-cell">
-            <dt class="meta-label">{{ label }}</dt>
-            <dd class="metric-value">{{ value }}</dd>
-          </div>
-        </dl>
-
-        <div class="chart-wrap">
-          <h3>近 7 日入库趋势 <small>单位：项</small></h3>
-          <VApexChart
-            type="line"
-            height="156"
-            :options="chartOptions"
-            :series="[{ name: '入库条目', data: daily7.map(row => row.count) }]"
-          />
+        <div v-if="followFailed" class="empty-line" role="alert">
+          {{ follows ? '刷新失败，显示上次追更动态。' : '追更动态加载失败。' }}
+          <VBtn size="small" variant="outlined" @click="refreshFollow">重试</VBtn>
+        </div>
+        <div v-if="follows?.length" class="follow-feed">
+          <div class="follow-total">本地追更 · {{ follows.length }} 部</div>
+          <RouterLink
+            v-for="row in follows.slice(0, 4)"
+            :key="row.id"
+            class="follow-item"
+            :to="{ path: '/manga/detail', query: { id: row.id } }"
+          >
+            <strong class="recent-title">{{ row.title }}</strong>
+            <small class="meta-label">{{ row.last ? `上次检查：${formatUpdatedDate(row.last)}` : '尚未检查' }}</small>
+            <b>{{ followStatus(row) }}</b>
+          </RouterLink>
+        </div>
+        <div v-else-if="followLoading" class="board-skeleton" aria-label="加载追更动态" />
+        <div v-else-if="!followFailed" class="follow-empty">
+          <span class="mp-empty-bubble">暂无本地追更动态</span>
+          <p>在线漫画的未读章节可在追更中心查看。</p>
         </div>
       </section>
-      <div v-else-if="loading" class="mag-panel board-skeleton" aria-label="加载漫画库统计" />
-      <svg v-if="stats || loading" class="panel-cut" viewBox="0 0 64 100" preserveAspectRatio="none" aria-hidden="true">
+      <svg class="panel-cut" viewBox="0 0 64 100" preserveAspectRatio="none" aria-hidden="true">
         <path d="M49 0H63L15 100H1Z" />
         <path
           d="M0 0H49L1 100H0M64 0H63L15 100H64"
@@ -188,8 +189,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
       </svg>
     </div>
 
-    <!-- 下半区：最近更新（封面主视觉） + 本地漫画库大小排行 -->
-    <div v-if="stats" class="board-grid lower-grid">
+    <div class="board-grid lower-grid">
       <svg class="page-cut" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 19L100 1V13L0 31Z" />
         <path
@@ -200,24 +200,36 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
           vector-effect="non-scaling-stroke"
         />
       </svg>
-      <section class="mag-panel" aria-label="最近更新">
+
+      <section v-for="shelf in shelves" :key="shelf.tag" class="mag-panel" :aria-label="shelf.title">
         <div class="section-head">
           <div class="section-title-wrap">
-            <h2>最近更新</h2>
-            <span class="edition" aria-hidden="true">UPDATE</span>
+            <h2>{{ shelf.title }}</h2>
+            <span class="edition" aria-hidden="true">{{ shelf.tag }}</span>
           </div>
-          <RouterLink to="/manga" class="section-link">查看全部 →</RouterLink>
+          <RouterLink :to="shelf.to" class="section-link"
+            >{{ shelf.tag === 'PICK' ? '更多推荐' : '我的书架' }} →</RouterLink
+          >
         </div>
-
-        <div v-if="recentSeries.length" class="recent-grid">
+        <div v-if="shelf.tag === 'PICK' && picksFailed" class="empty-line" role="alert">
+          {{ picks ? '刷新失败，显示上次推荐。' : '推荐加载失败。' }}
+          <VBtn size="small" variant="outlined" @click="refreshPicks">重试</VBtn>
+        </div>
+        <div
+          v-if="shelf.items.length"
+          class="recent-grid"
+          tabindex="0"
+          role="group"
+          :aria-label="`${shelf.title}，可横向滚动`"
+        >
           <RouterLink
-            v-for="item in recentSeries"
+            v-for="item in shelf.items"
             :key="item.id"
             class="recent-card"
             :to="{ path: '/manga/detail', query: { id: item.id } }"
           >
             <div class="recent-cover">
-              <VImg v-if="item.cover_url" :src="item.cover_url" cover height="100%" />
+              <VImg v-if="item.cover" :src="item.cover" cover height="100%" />
               <div v-else class="recent-cover-empty">
                 <VIcon icon="mdi-book-outline" size="28" />
               </div>
@@ -226,66 +238,32 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
             <div class="recent-meta">
               <strong class="recent-title" :title="item.title">{{ item.title }}</strong>
               <span class="recent-sub num">
-                <span>{{ item.item_count ? `共 ${item.item_count} 卷/话` : '暂无条目' }}</span>
+                <span :title="item.caption">{{ item.caption }}</span>
                 <span v-if="item.dateLabel">{{ item.dateLabel }}</span>
               </span>
             </div>
           </RouterLink>
         </div>
-        <div v-else class="empty-line">
-          <span>暂无最近更新</span>
-          <VBtn size="small" variant="outlined" to="/manga">前往书架扫描</VBtn>
-        </div>
-      </section>
 
-      <section class="mag-panel" aria-label="本地漫画库大小排行">
-        <div class="section-head">
-          <div class="section-title-wrap">
-            <h2>本地漫画库大小排行</h2>
-            <span class="edition" aria-hidden="true">RANK</span>
-          </div>
-          <span v-if="stats.ranking.length" class="meta-label num">
-            共 {{ formatBytes(rankedSize) }} · {{ ((100 * rankedSize) / (stats.total_size || 1)).toFixed(1) }}%
-          </span>
+        <div v-else-if="shelf.busy" class="board-skeleton" :aria-label="`加载${shelf.title}`" />
+        <div v-else-if="!shelf.unavailable" class="empty-line">
+          {{ shelf.tag === 'PICK' ? '暂无可推荐的未读漫画' : `暂无${shelf.title}` }}
         </div>
-
-        <div v-if="stats.ranking.length" class="rank-list">
-          <RouterLink
-            v-for="(row, index) in stats.ranking"
-            :key="row.id"
-            class="rank-row"
-            :to="{ path: '/manga/detail', query: { id: row.id } }"
-          >
-            <b
-              class="rank-pos num"
-              :class="{ 'rank-pos--first': index === 0, 'rank-pos--top': index === 1 || index === 2 }"
-            >
-              {{ index + 1 }}
-            </b>
-            <div class="rank-cover">
-              <VImg v-if="row.cover_url" :src="row.cover_url" width="40" height="56" cover />
-              <VIcon v-else icon="mdi-book-outline" size="18" />
-            </div>
-            <div class="rank-meta">
-              <strong class="rank-title" :title="row.title">{{ row.title }}</strong>
-              <small class="meta-label num">{{ row.count }} 卷/话</small>
-            </div>
-            <div class="rank-bar-track" aria-hidden="true">
-              <span class="rank-bar-fill" :style="{ width: `${(100 * row.size) / (stats.ranking[0].size || 1)}%` }" />
-            </div>
-            <b class="rank-size num">{{ formatBytes(row.size) }}</b>
-          </RouterLink>
-        </div>
-        <div v-else class="empty-line">
-          <span>暂无本地系列</span>
-          <VBtn size="small" variant="outlined" to="/manga">前往书架扫描</VBtn>
-        </div>
+        <div v-else-if="shelf.tag !== 'PICK'" class="empty-line">暂时无法读取书库</div>
       </section>
     </div>
+    <RouterLink v-if="stats" class="library-summary" to="/manga/manage?tab=stats">
+      <strong>书库概况</strong>
+      <span>{{ stats.series_count.toLocaleString() }} 部漫画</span>
+      <span>{{ stats.item_count.toLocaleString() }} 卷/话</span>
+      <span>{{ formatBytes(stats.total_size) }}</span>
+      <b>详细统计 →</b>
+    </RouterLink>
   </main>
 </template>
 
 <style scoped lang="scss">
+@use './manga-panel';
 .library-board {
   --row-cut: clamp(22px, 2.6vw, 38px);
   color: var(--mp-ink);
@@ -363,9 +341,6 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 .top-row__book.standing-book-panel {
   box-shadow: none;
 }
-.top-row__book:only-child {
-  grid-column: 1 / -1;
-}
 .lower-grid {
   margin-top: calc(var(--row-cut) - 12px);
 }
@@ -391,21 +366,16 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 .top-row__overview {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   container-type: inline-size;
 }
-.mag-panel {
-  min-width: 0;
-  padding: 0 14px 14px;
-  border: 2px solid currentColor;
-  background: var(--mp-paper);
-}
+
 .lower-grid > .mag-panel {
-  border-top: 0;
-  border-bottom-width: 3px;
+  container-type: inline-size;
 }
 .lower-grid > .mag-panel:first-of-type {
-  border-inline-end-width: 3px;
+  grid-column: 1/-1;
+  border-top: 0;
+  border-bottom-width: 3px;
 }
 @container (min-width: 961px) {
   .top-row {
@@ -432,130 +402,95 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
       var(--mp-hatch-soft),
       var(--mp-tone-strong) var(--mp-paper-alt);
   }
-  .lower-grid > .mag-panel {
-    container-type: inline-size;
-  }
 }
+
 .board-skeleton {
-  min-height: 240px;
+  min-height: 140px;
   background: var(--mp-tone-soft);
 }
-
-/* 统一模块标题栏 */
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 6px 14px;
-  margin: 0 -14px 14px;
-  min-height: 45px;
-  border-bottom: 1px solid;
-  background: var(--mp-tone);
+.follow-feed {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto;
+  grid-auto-rows: minmax(60px, 1fr);
 }
-.section-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.section-head h2 {
-  font-size: 1.15rem;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  line-height: 1.3;
-  margin: 0;
-  color: var(--mp-ink);
-}
-.edition {
-  order: -1;
-  padding: 1px 7px;
-  background: var(--mp-ink);
-  color: var(--mp-paper);
-  font-size: 0.68rem;
+.follow-total {
   font-weight: 800;
-  font-style: italic;
-  letter-spacing: 0.04em;
-  line-height: 1.5;
-  transform: skew(-10deg);
-  display: inline-block;
-  user-select: none;
+  font-size: 0.85rem;
+  padding-bottom: 8px;
 }
-.section-link {
-  font-size: var(--mp-font-meta, 0.78125rem);
-  font-weight: 600;
-  padding: 6px 10px;
-  border: 1px solid;
-  background: var(--mp-paper);
-  color: var(--mp-ink);
+.follow-item {
+  display: grid;
+  align-content: center;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  border-top: var(--mp-thin-border);
   text-decoration: none;
-  transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease;
+  padding-block: 6px;
 }
-.section-link:is(:hover, :focus-visible, :active) {
-  background: var(--mp-ink);
-  color: var(--mp-paper);
+.follow-item:hover {
+  background: var(--mp-tone-soft);
 }
-.meta-label {
-  font-size: var(--mp-font-meta, 0.78125rem);
-  color: var(--mp-ink-muted);
-  line-height: 1.35;
+.follow-item strong {
+  overflow-wrap: anywhere;
 }
-
-/* 书库概况：紧凑四格指标 + 压缩曲线图高度 */
-.metrics-row {
+.follow-item b {
+  grid-column: 2;
+  grid-row: 1/3;
+  border: 1px solid;
+  padding: 3px 6px;
+  font-size: 0.8rem;
+  background: var(--mp-tone-soft);
+}
+.follow-empty {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
-  border-block: 1px solid;
-  margin-bottom: 16px;
-}
-.metric-cell {
-  display: grid;
-  gap: 4px;
-  padding: 10px 6px;
+  justify-items: center;
+  align-content: center;
   text-align: center;
-  min-width: 0;
+  padding: 24px 12px;
+  flex: 1;
+  gap: 18px;
+  background: var(--mp-tone-soft);
 }
-.metric-cell:first-child {
+.follow-empty p {
+  font-size: var(--mp-font-body);
+  color: var(--mp-ink-muted);
+}
+.library-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 10px 14px;
+  border-block: var(--mp-frame-border);
+  background: var(--mp-tone-soft);
+  text-decoration: none;
+  font-size: var(--mp-font-body);
+}
+.library-summary strong {
+  font-size: 1rem;
+}
+.library-summary b {
+  margin-inline-start: auto;
+}
+.library-summary:hover {
   background: var(--mp-tone);
 }
-.metric-cell:not(:first-child) {
-  border-inline-start: 1px solid var(--mp-ink-soft);
-}
-.metric-value {
-  font-size: clamp(1.125rem, 4.7cqi, 1.75rem);
-  letter-spacing: -0.045em;
-  font-weight: 900;
-  line-height: 1.25;
-  color: var(--mp-ink);
-  overflow-wrap: anywhere;
-  margin: 0;
-}
-.chart-wrap {
-  min-width: 0;
-  margin-top: 2px;
-}
-.chart-wrap h3 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.88rem;
-  border-inline-start: 5px solid;
-  padding-inline-start: 8px;
-}
-.chart-wrap small {
-  color: var(--mp-ink-muted);
-  font-weight: 500;
-}
-
-/* 最近更新：封面作为主视觉，适当增大封面尺寸并完整展示信息 */
 .recent-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
-  gap: 16px;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(105px, 23%, 146px);
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 8px 6px;
+  margin: -8px -6px;
+  scrollbar-width: thin;
 }
 .recent-card {
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -567,7 +502,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   position: relative;
   border: 1px solid var(--mp-ink);
   background: var(--mp-tone), var(--mp-paper-alt);
-  aspect-ratio: 0.7;
+  aspect-ratio: 2 / 3;
   width: 100%;
   transition:
     transform 0.16s ease,
@@ -636,134 +571,20 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   white-space: nowrap;
 }
 
-/* 本地漫画库大小排行：协调排名、封面、标题、容量条、体积比例 */
-.rank-list {
-  display: grid;
-}
-.rank-row {
-  display: grid;
-  grid-template-columns: 32px 40px minmax(0, 1fr) auto;
-  grid-template-areas: 'pos cover meta size' 'pos cover track track';
-  align-items: center;
-  gap: 4px 12px;
-  padding: 8px 0;
-  color: inherit;
-  text-decoration: none;
-  border-bottom: 1px solid var(--mp-border-line);
-  transition: background-color 0.14s ease;
-}
-.rank-row:last-child {
-  border-bottom: 0;
-}
-.rank-row:hover,
-.rank-row:focus-visible,
-.rank-row:active {
-  background: var(--mp-tone);
-}
-.rank-pos {
-  grid-area: pos;
-  display: grid;
-  place-items: center;
-  font:
-    italic 900 1.4rem/1.25 Georgia,
-    serif;
-}
-.rank-pos--first {
-  background: var(--mp-ink);
-  font-size: 1.85rem;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 87%, 0 100%);
-  padding-bottom: 7px;
-  color: var(--mp-paper);
-}
-.rank-pos--top {
-  background: var(--mp-tone-strong);
-  border-block: 1px solid;
-}
-.rank-cover {
-  grid-area: cover;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 56px;
-  border: 1px solid var(--mp-ink-soft);
-  overflow: hidden;
-  background: var(--mp-paper-alt);
-  color: var(--mp-ink-muted);
-}
-.rank-meta {
-  grid-area: meta;
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.rank-title {
-  display: block;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--mp-ink);
-  white-space: nowrap;
-  overflow: hidden;
+.recent-sub > span {
   text-overflow: ellipsis;
-}
-.rank-bar-track {
-  grid-area: track;
-  height: 8px;
-  border: 1px solid var(--mp-ink-soft);
-  background: var(--mp-paper-alt);
   overflow: hidden;
 }
-.rank-bar-fill {
-  display: block;
-  height: 100%;
-  background: var(--mp-hatch-bar);
-}
-.rank-size {
-  grid-area: size;
-  text-align: end;
-  font-size: 0.94rem;
-  font-weight: 800;
-  color: var(--mp-ink);
-  white-space: nowrap;
-}
-
-.empty-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 76px;
-  padding: 12px 16px;
-  border: 1px dashed var(--mp-ink-soft);
-  background: var(--mp-tone-soft);
-  font-size: var(--mp-font-body, 0.875rem);
-  color: var(--mp-ink-muted);
-}
-
 @container (max-width: 960px) {
   .board-grid {
     grid-template-columns: 100%;
     gap: 9px;
-  }
-  .lower-grid > .mag-panel:last-child {
-    border-top: 3px solid currentColor;
   }
   .top-row > .mag-panel {
     border-block-width: 3px;
   }
 }
 @container (max-width: 400px) {
-  .metrics-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .metric-cell:nth-child(3) {
-    border-inline-start: 0;
-  }
-  .metric-cell:nth-child(n + 3) {
-    border-top: 1px solid var(--mp-border-line);
-    padding-top: 8px;
-  }
   .board-head__tag,
   .board-head::after {
     display: none;
@@ -782,21 +603,20 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
     min-height: 36px;
   }
 }
-@container (max-width: 540px) {
+
+@container (max-width: 400px) {
   .recent-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(120px, 45%), 1fr));
-    gap: 12px;
+    gap: 10px;
+    grid-auto-columns: 44%;
   }
-  .rank-row {
-    grid-template-columns: 25px 36px minmax(0, 1fr) auto;
-    column-gap: 7px;
+  .section-head .edition {
+    display: none;
   }
-  .rank-cover {
-    width: 36px;
-    height: 50px;
+  .library-summary {
+    gap: 8px;
   }
-  .rank-size {
-    font-size: 0.82rem;
+  .library-summary strong {
+    flex-basis: 100%;
   }
 }
 </style>

@@ -1400,6 +1400,9 @@ REST 调用示例：
 
 以下均以 `/api/v1/manga` 为前缀，沿用管理员依赖和标准响应外壳，不自动暴露为 MCP 工具。存储策略与升级步骤见仓库根目录 `MANGA_UPGRADE.md`。
 
+- `GET /reader/progress?ids=1,2,3`：传入最多 200 个逗号分隔的正整数系列编号，非法输入返回 422。`data` 按系列编号字符串索引，省略当前用户没有有效进度的系列。`volumes` 只含有记录的本地可读卷，按 `updated`（Unix 秒）倒序，每项包含 `id`、`page`、`total`、`finished` 和 `updated`。`latest` 为首项；`finished_count` 为读完的可读卷数，`readable_count` 包含尚未阅读的可读卷。
+- `GET /stats?dashboard=true`：`new_series` 与 `recent_series` 字段结构一致，分别按首次建档时间、最近更新时间倒序，各取最多 12 部，时间相同按系列编号倒序。普通统计不返回这两个列表。
+
 - `POST /scan`：可提交 `roots` 进行局部目录扫描，`force` 只强制检查，不允许覆盖。进度用 `GET /scan/status`、`GET /ingest/status`、`GET /metadata/scrape/status` 分别获取。异常路径在 `failures` 中。
 - `POST /ingest/run`：手动 `source_path` 默认去重，`force` 重新检查，`create_copy` 明确要求新副本。非漫画返回 `skipped_unsupported`。`GET /ingest/records` 含阶段与结果。`POST /items/{id}/convert-cbz` 返回实际发布的 `dest`、`page_count`。
 - `GET /review?view=review|recycle&page=1&count=30` 查看问题与索引回收站。`DELETE /missing` 重新核实后只软删除；`POST /items/{id}/restore` 恢复为待核验。`GET /series/{id}` 返回 `gaps.volumes` 和 `gaps.chapters` 区间。`GET /duplicates` 的 `hash`、`slot`、`mixed` 前缀分别表示完全重复、同卷版本、混合分组。

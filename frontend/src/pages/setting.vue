@@ -10,24 +10,25 @@ const settingTabs = computed(() => getSettingTabs(t))
 
 // 设置页的每个大类都很重，按标签页拆包，避免进入设置时一次性下载全部配置面板。
 const AccountSettingSystem = defineAsyncComponent(() => import('@/views/setting/AccountSettingSystem.vue'))
+const LibrarySettings = defineAsyncComponent(() => import('@/views/setting/LibrarySettings.vue'))
+const ReadingSettings = defineAsyncComponent(() => import('@/views/setting/ReadingSettings.vue'))
 const AccountSettingSite = defineAsyncComponent(() => import('@/views/setting/AccountSettingSite.vue'))
 const AccountSettingSearch = defineAsyncComponent(() => import('@/views/setting/AccountSettingSearch.vue'))
-const AccountSettingMessaging = defineAsyncComponent(() => import('@/views/setting/AccountSettingMessaging.vue'))
 
 const visitedTabs = ref(new Set<string>())
 
 const settingTabComponents = [
   { value: 'system', component: AccountSettingSystem },
+  { value: 'library', component: LibrarySettings },
+  { value: 'reading', component: ReadingSettings },
   { value: 'site', component: AccountSettingSite },
   { value: 'search', component: AccountSettingSearch },
-  { value: 'messaging', component: AccountSettingMessaging },
 ]
 const settingTabValues = new Set(settingTabComponents.map(item => item.value))
 
 /** 从路由查询参数提取一个存在于当前设置页的标签值。 */
 function validRouteTab(value: unknown): string | null {
   const tab = Array.isArray(value) ? value[0] : value
-  if (tab === 'notification' || tab === 'interaction') return 'messaging'
   return typeof tab === 'string' && settingTabValues.has(tab) ? tab : null
 }
 
@@ -61,8 +62,14 @@ onMounted(() => {
 })
 
 watch(activeTab, markTabVisited, { immediate: true })
+const router = useRouter()
+watch(activeTab, tab => {
+  if (route.path === '/setting' && route.query.tab !== tab) {
+    void router.replace({ query: { ...route.query, tab } })
+  }
+})
 watch(
-  () => route.query.tab,
+  () => (route.path === '/setting' ? route.query.tab : undefined),
   value => {
     const nextTab = validRouteTab(value)
     if (nextTab && nextTab !== activeTab.value) activeTab.value = nextTab

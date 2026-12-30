@@ -48,7 +48,6 @@ const draft = ref<Filters>({})
 const allowed = new Set([
   'q',
   'status',
-  'reading_status',
   'storage',
   'sort',
   'no_cover',
@@ -99,7 +98,7 @@ const match = computed(() =>
   [...saved.value, ...presets].find(s => JSON.stringify(normalize(s.filters)) === JSON.stringify(current.value)),
 )
 const count = computed(
-  () => Object.keys(current.value).filter(key => !['q', 'status', 'reading_status', 'storage', 'sort'].includes(key)).length,
+  () => Object.keys(current.value).filter(key => !['q', 'status', 'storage', 'sort'].includes(key)).length,
 )
 function toggle() {
   draft.value = { ...current.value }
@@ -135,7 +134,6 @@ function submit(save: boolean) {
     ...draft.value,
     q: props.filters.q,
     status: props.filters.status,
-    reading_status: props.filters.reading_status,
     storage: props.filters.storage,
     sort: props.filters.sort,
   })

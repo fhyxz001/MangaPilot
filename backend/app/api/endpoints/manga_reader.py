@@ -1,8 +1,9 @@
 """挂载于漫画路由下的按页阅读、书签和跨端进度接口。"""
 
-from typing import Any
+from collections import Counter
+from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from app.application.manga.parser import natural_sort_key
 from app.application.manga.reader import ReaderError, read_book
 from app.db.adapters import manga_reader as store
 from app.db.models.manga import MangaItem, MangaSeries
+from app.db.oper.manga import readable_items
 from app.db.session import SessionFactory
 from app.schemas.response import Response as Envelope
 
@@ -102,6 +104,68 @@ def recent(user: Any = Depends(get_current_active_superuser)) -> Envelope[list[d
                 if len(result) >= 12:
                     break
     return Envelope(success=True, data=result)
+
+
+class VolumeProgress(BaseModel):
+    """
+    当前用户在一个可读卷上的最近阅读位置。
+    """
+
+    id: int = Field(description="漫画条目编号")
+    page: int = Field(description="保存时的页码，从 1 开始")
+    total: int = Field(description="保存时的卷内总页数")
+    finished: bool = Field(description="是否已读完本卷")
+    updated: float = Field(description="最近保存时间，Unix 秒")
+
+
+class SeriesProgress(BaseModel):
+    """
+    系列的阅读位置和完成情况，未开始的卷只计入可读卷数。
+    """
+
+    latest: VolumeProgress = Field(description="最近阅读的一卷，含已读完的卷")
+    volumes: list[VolumeProgress] = Field(description="有进度的可读卷，按最近保存时间倒序")
+    finished_count: int = Field(description="已读完的可读卷数")
+    readable_count: int = Field(description="本系列全部可读卷数")
+
+
+@router.get("/progress", summary="批量获取本地系列阅读进度")
+def series_progress(
+    ids: Annotated[str, Query(min_length=1, max_length=3999, description="逗号分隔的正整数系列编号，最多 200 个")],
+    user: Any = Depends(get_current_active_superuser),
+) -> Envelope[dict[str, SeriesProgress]]:
+    """
+    仅返回当前用户有有效阅读记录的系列，不受首页最近阅读的数量上限影响。
+
+    :param ids: 逗号分隔的系列编号。
+    :param user: 当前登录用户。
+    :return: 以系列编号字符串为键的阅读进度。
+    :raises HTTPException: 编号格式、范围或数量无效。
+    """
+    parts = ids.split(",")
+    if len(parts) > 200 or any(not (p.isascii() and p.isdecimal() and len(p) <= 19) for p in parts):
+        raise HTTPException(422, "请传入最多 200 个以逗号分隔的正整数系列编号")
+    series_ids = {int(part) for part in parts}
+    if min(series_ids) < 1 or max(series_ids) > 2**63 - 1:
+        raise HTTPException(422, "系列编号超出有效范围")
+    with SessionFactory() as db:
+        items = readable_items(db, series_ids)
+    counts = Counter(series for series, _ in items.values())
+    groups: dict[int, list[VolumeProgress]] = {}
+    for row in store.progress_for_items(user.id, list(items)):
+        series, created = items[row["item"]]
+        if created != row["created"]:
+            continue
+        groups.setdefault(series, []).append(VolumeProgress(
+            id=row["item"], page=row["page"], total=row["total"], finished=bool(row["finished"]), updated=row["updated"],
+        ))
+    return Envelope(success=True, data={
+        str(series): SeriesProgress(
+            latest=volumes[0], volumes=volumes, finished_count=sum(v.finished for v in volumes),
+            readable_count=counts[series],
+        )
+        for series, volumes in groups.items()
+    })
 
 
 @router.get("/{item_id}", summary="阅读器目录与进度")

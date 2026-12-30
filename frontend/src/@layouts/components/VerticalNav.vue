@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import type { Component } from 'vue'
 import { useDisplay } from 'vuetify'
-import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
 
 interface Props {
   tag?: string | Component
@@ -54,7 +53,6 @@ function handleNavScroll(evt: Event) {
           <h1 class="leading-normal text-xl m-0">
             <span class="mangapilot-wordmark manga-brand-text">MangaPilot</span>
           </h1>
-          <ThemeLogoMark />
         </RouterLink>
       </slot>
     </div>
