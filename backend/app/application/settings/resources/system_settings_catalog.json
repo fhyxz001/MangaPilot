@@ -1583,6 +1583,16 @@
       "enum_name": "IndexerSites",
       "source_file": "app/schemas/types.py"
     },
+    "KzzExploreSettings": {
+      "description": "kzz.moe 探索模块配置；包含用户浏览器 Cookie，不向普通调用方下发",
+      "enum_name": "KzzExploreSettings",
+      "source_file": "app/schemas/types.py"
+    },
+    "MangaSettings": {
+      "description": "漫画书架扫描、元数据刮削与下载整理入库配置；包含可选 Bangumi Token 等敏感信息",
+      "enum_name": "MangaSettings",
+      "source_file": "app/schemas/types.py"
+    },
     "MediaClassificationPolicy": {
       "description": "多媒体自动分类策略及其有界历史",
       "enum_name": "MediaClassificationPolicy",

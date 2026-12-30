@@ -353,7 +353,9 @@ class SystemConfigKey(Enum):
     系统配置持久化键。
     """
 
+    # 漫画书架扫描、元数据刮削与下载整理入库配置；包含可选 Bangumi Token 等敏感信息
     MangaSettings = "MangaSettings"
+    # kzz.moe 探索模块配置；包含用户浏览器 Cookie，不向普通调用方下发
     KzzExploreSettings = "KzzExploreSettings"
     # 下载器配置
     Downloaders = "Downloaders"

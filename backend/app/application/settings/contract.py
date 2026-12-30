@@ -513,6 +513,12 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
     SystemConfigKey.MediaClassificationPolicy: _internal_contract(
         "legacy", Optional[dict[str, JsonData]]
     ),
+    SystemConfigKey.MangaSettings: _internal_contract(
+        "manga", Optional[dict[str, JsonData]], sensitive=True
+    ),
+    SystemConfigKey.KzzExploreSettings: _internal_contract(
+        "manga", Optional[dict[str, JsonData]], sensitive=True
+    ),
 }
 
 _RESTART_REQUIRED_GROUPS = {
