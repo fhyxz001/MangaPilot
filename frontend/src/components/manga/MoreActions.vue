@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 文字工具菜单和紧凑行菜单共享键盘、焦点和无障碍名称。 */
-defineProps<{ label: string; compact?: boolean }>()
+defineProps<{ label: string; compact?: boolean; wide?: boolean }>()
 </script>
 
 <template>
@@ -18,6 +18,25 @@ defineProps<{ label: string; compact?: boolean }>()
       />
       <VBtn v-else v-bind="props" variant="tonal" append-icon="mdi-chevron-down">{{ label }}</VBtn>
     </template>
-    <VList density="compact" min-width="210" :aria-label="label"><slot /></VList>
+    <VList density="compact" :min-width="wide ? undefined : 210" :class="{ 'wide-actions': wide }" :aria-label="label"
+      ><slot
+    /></VList>
   </VMenu>
 </template>
+
+<style scoped>
+.wide-actions {
+  inline-size: min(20rem, 100vw - 2rem);
+  max-inline-size: 100%;
+  /* 覆盖全局菜单的横向留白，把间距留给可点击的整行。 */
+  padding-inline: 0 !important;
+}
+.wide-actions :deep(.v-list-item) {
+  inline-size: 100%;
+  padding-inline: 1.25rem;
+}
+.wide-actions :deep(.v-list-item-title) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

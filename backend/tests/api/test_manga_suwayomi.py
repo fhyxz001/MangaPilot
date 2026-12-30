@@ -156,6 +156,33 @@ def test_graphql_operations_and_auth_header():
     assert len(calls) == 4
 
 
+@pytest.mark.parametrize(('category', 'running'), [(None, True), (0, False), (7, True)])
+def test_library_update_jobs_info(category, running):
+    """
+    全库及指定分类均从任务信息读取真实状态，不重复发送更新请求。
+    """
+    payload = {'updateLibrary': {'updateStatus': {'jobsInfo': {'isRunning': running}}}}
+    with patch.object(suwayomi.SuwayomiClient, '_graphql', return_value=payload) as graphql:
+        with suwayomi.SuwayomiClient(_make_settings()) as client:
+            assert client.trigger_library_update(category_id=category) == {'is_running': running}
+    graphql.assert_called_once()
+    query, variables = graphql.call_args.args
+    assert 'updateStatus { jobsInfo { isRunning } }' in ' '.join(query.split())
+    assert variables == ({} if category is None else {'categoryIds': [category]})
+
+
+@pytest.mark.parametrize('jobs', [None, {}, {'isRunning': 'false'}])
+def test_library_update_rejects_unknown_status(jobs):
+    """
+    拒绝把状态缺失或类型错误当成更新正在运行。
+    """
+    payload = {'updateLibrary': {'updateStatus': {'jobsInfo': jobs}}}
+    with patch.object(suwayomi.SuwayomiClient, '_graphql', return_value=payload):
+        with suwayomi.SuwayomiClient(_make_settings()) as client:
+            with pytest.raises(suwayomi.SuwayomiError, match='书架更新状态'):
+                client.trigger_library_update()
+
+
 def test_image_proxy_blocks_cross_origin_and_redirect():
     real_client = httpx.Client
 

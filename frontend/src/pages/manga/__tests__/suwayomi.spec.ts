@@ -87,6 +87,24 @@ it('保存配置后显示成功提示并刷新启用状态', async () => {
   }
 })
 
+it.each([
+  [true, '书架更新正在运行'],
+  [false, '当前没有运行中的更新任务'],
+] as const)('检查更新只发一次请求并显示服务端状态 %s', async (running, message) => {
+  vi.mocked(mangaSuwayomiApi.updateLibrary).mockResolvedValue({ is_running: running })
+  const wrapper = mountPage()
+  try {
+    await flushPromises()
+    const button = wrapper.findAllComponents({ name: 'VBtn' }).find(btn => btn.text() === '检查更新')!
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    await flushPromises()
+    expect(mangaSuwayomiApi.updateLibrary).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain(message)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it('测试连接成功后显示服务名和版本', async () => {
   vi.mocked(mangaSuwayomiApi.testConnection).mockResolvedValue({ name: 'Suwayomi', version: 'v2.0' })
   const wrapper = mountPage()

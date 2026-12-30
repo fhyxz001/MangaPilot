@@ -45,6 +45,7 @@ const categories = ref<SuwayomiCategory[]>([])
 const selectedCategory = ref<number | null>(null)
 const libraryItems = ref<SuwayomiManga[]>([])
 const loadingLibrary = ref(false)
+const updatingLibrary = ref(false)
 
 // 下载队列
 const downloadStatus = ref<SuwayomiDownloadStatus>({ state: 'STOPPED', queue: [] })
@@ -170,11 +171,18 @@ async function loadLibrary() {
 }
 
 async function triggerLibraryUpdate() {
+  if (updatingLibrary.value) return
+  updatingLibrary.value = true
   try {
-    await mangaSuwayomiApi.updateLibrary(selectedCategory.value)
-    showNotice('已触发书架更新', 'success')
+    const result = await mangaSuwayomiApi.updateLibrary(selectedCategory.value)
+    showNotice(
+      result.is_running ? '已提交检查，书架更新正在运行' : '已提交检查，当前没有运行中的更新任务',
+      result.is_running ? 'success' : 'info',
+    )
   } catch (err) {
     showNotice(errorMessage(err, '触发书架更新失败'), 'error')
+  } finally {
+    updatingLibrary.value = false
   }
 }
 
@@ -333,7 +341,14 @@ onMounted(async () => {
           <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loadingLibrary" @click="loadLibrary">
             刷新书架
           </VBtn>
-          <VBtn color="primary" prepend-icon="mdi-cloud-sync-outline" @click="triggerLibraryUpdate"> 检查更新 </VBtn>
+          <VBtn
+            color="primary"
+            prepend-icon="mdi-cloud-sync-outline"
+            :loading="updatingLibrary"
+            @click="triggerLibraryUpdate"
+          >
+            检查更新
+          </VBtn>
         </div>
 
         <VRow v-if="libraryItems.length">

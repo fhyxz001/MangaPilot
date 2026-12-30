@@ -463,7 +463,7 @@ _UPDATE_LIBRARY_MUTATION = """
 mutation UpdateLibrary($categoryIds: [Int!]) {
   updateLibrary(input: { categories: $categoryIds }) {
     updateStatus {
-      isRunning
+      jobsInfo { isRunning }
     }
   }
 }
@@ -725,10 +725,20 @@ class SuwayomiClient:
         return self.download_status()
 
     def trigger_library_update(self, *, category_id: Optional[int] = None) -> dict[str, Any]:
+        """
+        触发书库更新，返回服务端接收请求时的任务状态。
+
+        :param category_id: 指定分类，留空时更新全部分类
+        :raises SuwayomiError: 服务端没有返回有效的任务状态
+        """
         variables = {"categoryIds": [int(category_id)]} if category_id is not None else {}
         data = self._graphql(_UPDATE_LIBRARY_MUTATION, variables)
-        status = ((data.get("updateLibrary") or {}).get("updateStatus") or {})
-        return {"is_running": bool(status.get("isRunning", True))}
+        payload = data.get("updateLibrary")
+        status = payload.get("updateStatus") if isinstance(payload, dict) else None
+        jobs = status.get("jobsInfo") if isinstance(status, dict) else None
+        if not isinstance(jobs, dict) or not isinstance(jobs.get("isRunning"), bool):
+            raise SuwayomiError("Suwayomi 未返回有效的书架更新状态，请在服务端核对任务")
+        return {"is_running": jobs["isRunning"]}
 
     def fetch_image(self, path_or_url: str) -> tuple[bytes, str]:
         """仅代理与已配置 Suwayomi base_url 同源的图片资源，防止 SSRF。"""

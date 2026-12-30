@@ -487,7 +487,7 @@ watch(seriesId, loadDetail)
             >
             <FavoriteButton :key="`favorite-${series.id}`" :series-id="series.id" />
             <MangaFollow :key="series.id" :series-id="series.id" />
-            <MoreActions label="管理系列">
+            <MoreActions label="管理系列" wide>
               <VListSubheader>漫画资料</VListSubheader>
               <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />
               <VListItem title="多源刮削 / 手动纠错" prepend-icon="mdi-magnify-scan" @click="openScrape" />
