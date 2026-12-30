@@ -1,32 +1,16 @@
 <script setup lang="ts">
-import logoSvg from '@images/logo.svg?raw'
-import HolidayLogoAccessory from '@/components/misc/HolidayLogoAccessory.vue'
-import { useHolidayEffect } from '@/composables/useHolidayEffect'
-import { applyThemeLogoPalette, createThemeLogoPalette } from '@/utils/themeLogo'
-import { computed } from 'vue'
-import { useTheme } from 'vuetify'
-
 const props = withDefaults(
   defineProps<{
     /** 装饰模式不重复暴露图像语义，适用于已有外层可访问名称的复合标识。 */
     decorative?: boolean
-    /** 是否显示节日 Logo 挂件。 */
+    /** 兼容旧属性，黑白漫画风不渲染彩色节日挂件。 */
     showHolidayAccessory?: boolean
   }>(),
   {
     decorative: false,
-    showHolidayAccessory: true,
+    showHolidayAccessory: false,
   },
 )
-
-const theme = useTheme()
-const { logoAccessory } = useHolidayEffect()
-
-/** 保留品牌 SVG 的分面与高光结构，只将原始紫色色阶映射到当前主题色家族。 */
-const themedLogoSvg = computed(() =>
-  applyThemeLogoPalette(logoSvg, createThemeLogoPalette(theme.current.value.colors.primary)),
-)
-const activeAccessory = computed(() => (props.showHolidayAccessory ? logoAccessory.value : null))
 </script>
 
 <template>
@@ -36,8 +20,12 @@ const activeAccessory = computed(() => (props.showHolidayAccessory ? logoAccesso
     :aria-label="props.decorative ? undefined : 'MangaPilot'"
     :aria-hidden="props.decorative || undefined"
   >
-    <span class="theme-logo-mark__svg" v-html="themedLogoSvg" />
-    <HolidayLogoAccessory v-if="activeAccessory" :accessory="activeAccessory" />
+    <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M58 8L6 29.5L26.5 36.5L58 8Z" class="plane-light" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+      <path d="M58 8L37 56L26.5 36.5L58 8Z" class="plane-shade" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+      <path d="M26.5 36.5L24.5 52L35.5 41.5" fill="currentColor" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" />
+      <path d="M26.5 36.5L58 8" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+    </svg>
   </span>
 </template>
 
@@ -47,14 +35,22 @@ const activeAccessory = computed(() => (props.showHolidayAccessory ? logoAccesso
   display: inline-block;
   flex: none;
   overflow: visible;
-  block-size: 3em;
-  inline-size: 3em;
+  block-size: 1.9rem;
+  inline-size: 1.9rem;
+  color: var(--mp-ink, #111111);
 }
 
-.theme-logo-mark__svg,
-.theme-logo-mark__svg :deep(svg) {
+.theme-logo-mark svg {
   display: block;
   block-size: 100%;
   inline-size: 100%;
+}
+
+.plane-light {
+  fill: var(--mp-paper, #ffffff);
+}
+
+.plane-shade {
+  fill: rgba(128, 128, 128, 0.25);
 }
 </style>

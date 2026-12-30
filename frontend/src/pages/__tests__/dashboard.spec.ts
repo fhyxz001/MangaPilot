@@ -6,7 +6,7 @@ import Dashboard from '../dashboard.vue'
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/utils/loadingStateManager', () => ({ globalLoadingStateManager: { setLoadingState: vi.fn() } }))
-vi.mock('@/api/manga', () => ({ mangaApi: { listSeries: vi.fn() } }))
+vi.mock('@/api/manga', () => ({ mangaApi: { listSeries: vi.fn(), getSeriesDetail: vi.fn() } }))
 
 function mountDashboard() {
   const wrapper = shallowMount(Dashboard, {
@@ -45,6 +45,11 @@ it('加载失败后可重试，仅一部漫画也只展示该系列并跳转到�
   vi.mocked(mangaApi.listSeries)
     .mockRejectedValueOnce(new Error('离线'))
     .mockResolvedValueOnce({ items: [series], page: 1, count: 24, total: 1 })
+  vi.mocked(mangaApi.getSeriesDetail).mockResolvedValueOnce({
+    series,
+    items: [{ id: 99, missing: false, is_corrupt: false, availability: 'available' }] as never,
+    gaps: { volumes: [], chapters: [] },
+  })
   const wrapper = mountDashboard()
   try {
     await wrapper.get('button').trigger('click')
@@ -58,7 +63,8 @@ it('加载失败后可重试，仅一部漫画也只展示该系列并跳转到�
     const shelf = wrapper.getComponent({ name: 'MangaShelf3D' })
     expect(shelf.props('books')).toEqual([expect.objectContaining({ seriesId: 38, title: '测试系列' })])
     shelf.vm.$emit('select', shelf.props('books')[0])
-    expect(push).toHaveBeenCalledWith({ path: '/manga/detail', query: { id: '38' } })
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '99' } })
   } finally {
     wrapper.unmount()
   }

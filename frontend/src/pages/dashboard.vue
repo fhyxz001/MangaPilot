@@ -94,8 +94,18 @@ function handleHoverChange(book: ShelfBookData | null) {
   hoveredBook.value = book
 }
 
-function handleSelectBook(book: ShelfBookData) {
-  router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
+async function handleSelectBook(book: ShelfBookData) {
+  try {
+    const detail = await mangaApi.getSeriesDetail(book.seriesId)
+    const readable = detail.items.find(item => !item.missing && !item.is_corrupt && item.availability === 'available')
+    if (readable) {
+      await router.push({ path: '/manga/reader', query: { id: String(readable.id) } })
+      return
+    }
+  } catch {
+    // 无详情或无可读卷时回退到详情页
+  }
+  await router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
 }
 
 function toggleMood() {

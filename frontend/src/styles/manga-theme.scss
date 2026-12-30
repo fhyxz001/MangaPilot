@@ -1,13 +1,18 @@
 /* ==========================================================================
    MangaPilot 黑白日本漫画分镜风设计系统
-   - 纯黑白 + 灰阶网点纸（screentone），不引入彩色（漫画封面图本身除外）
-   - 仅主视觉区块、弹窗使用粗分镜框；普通区块靠留白与网点纸下划线分隔
-   - 选中态：网点纸填充；悬停态：排线阴影/描边加粗；徽标与提示：对话框造型
+   - 纯黑白 + 灰阶网点纸（screentone），不引入任何彩色 UI（漫画封面图本身除外）
+   - 锁定 Vuetify 全部语义主题变量，杜绝 localStorage 旧主题色/旧样式残留
+   - 下拉菜单自适应高度，仅在条目过多时出现滚动条
    ========================================================================== */
 
-:root {
+:root,
+html,
+body,
+.v-application,
+.v-theme--plain,
+.v-theme--glass {
   --mp-ink: #111111;
-  --mp-ink-soft: rgba(17, 17, 17, 0.2);
+  --mp-ink-soft: rgba(17, 17, 17, 0.22);
   --mp-paper: #ffffff;
   --mp-paper-alt: #f7f7f7;
   --mp-frame-border: 2.5px solid var(--mp-ink);
@@ -16,20 +21,154 @@
   --mp-tone-soft: radial-gradient(circle, rgba(17, 17, 17, 0.085) 1px, transparent 1.1px) 0 0 / 6px 6px;
   --mp-tone-strong: radial-gradient(circle, rgba(17, 17, 17, 0.24) 1.25px, transparent 1.35px) 0 0 / 5px 5px;
   --mp-tone-line: radial-gradient(circle, var(--mp-ink) 1.1px, transparent 1.2px);
-  --mp-hatch-soft: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(17, 17, 17, 0.07) 5px 6px);
-  --mp-hatch-bar: repeating-linear-gradient(-45deg, #111111 0 4px, #666666 4px 6px);
+  --mp-hatch-soft: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(17, 17, 17, 0.075) 5px 6px);
+  --mp-hatch-bar: repeating-linear-gradient(-45deg, #111111 0 3px, #777777 3px 5px);
+
+  /* 强制覆写全部 Vuetify 语义色与旧版紫色 token */
+  --v-theme-primary: 17, 17, 17 !important;
+  --v-theme-on-primary: 255, 255, 255 !important;
+  --v-theme-secondary: 68, 68, 68 !important;
+  --v-theme-on-secondary: 255, 255, 255 !important;
+  --v-theme-success: 34, 34, 34 !important;
+  --v-theme-on-success: 255, 255, 255 !important;
+  --v-theme-info: 51, 51, 51 !important;
+  --v-theme-on-info: 255, 255, 255 !important;
+  --v-theme-warning: 68, 68, 68 !important;
+  --v-theme-on-warning: 255, 255, 255 !important;
+  --v-theme-error: 17, 17, 17 !important;
+  --v-theme-on-error: 255, 255, 255 !important;
+  --v-theme-background: 247, 247, 247 !important;
+  --v-theme-on-background: 17, 17, 17 !important;
+  --v-theme-surface: 255, 255, 255 !important;
+  --v-theme-on-surface: 17, 17, 17 !important;
+  --v-theme-surface-variant: 235, 235, 235 !important;
+  --mp-primary-rgb: 17, 17, 17 !important;
+  --mp-success-rgb: 34, 34, 34 !important;
+  --mp-warning-rgb: 68, 68, 68 !important;
+  --mp-info-rgb: 51, 51, 51 !important;
+  --mp-destructive-rgb: 17, 17, 17 !important;
+  --mp-primary-fg: #111111 !important;
+  --mp-success-fg: #222222 !important;
+  --mp-warning-fg: #333333 !important;
+  --mp-info-fg: #222222 !important;
+  --mp-destructive-fg: #111111 !important;
+  --mp-primary-soft: rgba(17, 17, 17, 0.08) !important;
+  --mp-success-soft: rgba(17, 17, 17, 0.08) !important;
+  --mp-warning-soft: rgba(17, 17, 17, 0.08) !important;
+  --mp-info-soft: rgba(17, 17, 17, 0.08) !important;
+  --mp-destructive-soft: rgba(17, 17, 17, 0.08) !important;
+  --app-card-accent-rgb: 17, 17, 17 !important;
+  --app-surface-radius: 0px !important;
 }
 
-html[data-glass-color-scheme='dark'] {
+html[data-glass-color-scheme='dark'],
+html[data-glass-color-scheme='dark'] .v-application,
+html[data-glass-color-scheme='dark'] .v-theme--plain,
+html[data-glass-color-scheme='dark'] .v-theme--glass {
   --mp-ink: #f2f2f2;
-  --mp-ink-soft: rgba(242, 242, 242, 0.22);
+  --mp-ink-soft: rgba(242, 242, 242, 0.24);
   --mp-paper: #121212;
   --mp-paper-alt: #1b1b1b;
   --mp-tone: radial-gradient(circle, rgba(242, 242, 242, 0.18) 1px, transparent 1.1px) 0 0 / 6px 6px;
   --mp-tone-soft: radial-gradient(circle, rgba(242, 242, 242, 0.09) 1px, transparent 1.1px) 0 0 / 6px 6px;
   --mp-tone-strong: radial-gradient(circle, rgba(242, 242, 242, 0.28) 1.25px, transparent 1.35px) 0 0 / 5px 5px;
   --mp-hatch-soft: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(242, 242, 242, 0.09) 5px 6px);
-  --mp-hatch-bar: repeating-linear-gradient(-45deg, #f2f2f2 0 4px, #888888 4px 6px);
+  --mp-hatch-bar: repeating-linear-gradient(-45deg, #f2f2f2 0 3px, #888888 3px 5px);
+
+  --v-theme-primary: 242, 242, 242 !important;
+  --v-theme-on-primary: 17, 17, 17 !important;
+  --v-theme-secondary: 180, 180, 180 !important;
+  --v-theme-on-secondary: 17, 17, 17 !important;
+  --v-theme-success: 225, 225, 225 !important;
+  --v-theme-on-success: 17, 17, 17 !important;
+  --v-theme-info: 215, 215, 215 !important;
+  --v-theme-on-info: 17, 17, 17 !important;
+  --v-theme-warning: 200, 200, 200 !important;
+  --v-theme-on-warning: 17, 17, 17 !important;
+  --v-theme-error: 242, 242, 242 !important;
+  --v-theme-on-error: 17, 17, 17 !important;
+  --v-theme-background: 18, 18, 18 !important;
+  --v-theme-on-background: 242, 242, 242 !important;
+  --v-theme-surface: 22, 22, 22 !important;
+  --v-theme-on-surface: 242, 242, 242 !important;
+  --v-theme-surface-variant: 38, 38, 38 !important;
+  --mp-primary-rgb: 242, 242, 242 !important;
+  --mp-success-rgb: 225, 225, 225 !important;
+  --mp-warning-rgb: 200, 200, 200 !important;
+  --mp-info-rgb: 215, 215, 215 !important;
+  --mp-destructive-rgb: 242, 242, 242 !important;
+  --mp-primary-fg: #f2f2f2 !important;
+  --mp-success-fg: #e5e5e5 !important;
+  --mp-warning-fg: #d4d4d4 !important;
+  --mp-info-fg: #dcdcdc !important;
+  --mp-destructive-fg: #f2f2f2 !important;
+  --app-card-accent-rgb: 242, 242, 242 !important;
+}
+
+/* 漫画品牌字标：粗斜体墨字 */
+.manga-brand-text {
+  font-style: italic !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.03em !important;
+  color: var(--mp-ink) !important;
+  font-size: 1.45rem !important;
+  line-height: 1 !important;
+  text-transform: none !important;
+}
+
+/* 彻底清除全站彩色工具类（封面图片除外） */
+.text-primary,
+.text-secondary,
+.text-success,
+.text-info,
+.text-warning,
+.text-error,
+.text-amber-darken-2,
+.text-amber,
+.text-blue,
+.text-green,
+.text-red,
+.text-purple,
+.text-cyan,
+.text-teal,
+.text-orange,
+.text-indigo,
+.text-pink {
+  color: var(--mp-ink) !important;
+}
+
+.bg-primary,
+.bg-secondary,
+.bg-success,
+.bg-info,
+.bg-warning,
+.bg-error {
+  background-color: var(--mp-ink) !important;
+  color: var(--mp-paper) !important;
+}
+
+.app-card-colorful,
+.app-card-colorful:hover {
+  background: var(--mp-paper) !important;
+  border: 1.5px solid var(--mp-ink) !important;
+  box-shadow: none !important;
+  --app-card-accent-start-opacity: 0 !important;
+  --app-card-accent-end-opacity: 0 !important;
+}
+.app-card-colorful:hover {
+  box-shadow: 3px 3px 0 var(--mp-ink) !important;
+}
+.mp-setting-card__icon--tinted {
+  border-color: var(--mp-ink) !important;
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+}
+
+#nprogress .bar {
+  background: var(--mp-ink) !important;
+}
+#nprogress .peg {
+  box-shadow: 0 0 8px var(--mp-ink) !important;
 }
 
 /* 对话框造型徽标 */
@@ -49,10 +188,13 @@ html[data-glass-color-scheme='dark'] {
   white-space: nowrap;
 }
 
-/* 去彩色化：强制 Vuetify 语义颜色回到黑白灰阶（封面图本身不受影响） */
 .v-application {
   background: var(--mp-paper-alt) !important;
   color: var(--mp-ink) !important;
+}
+
+.v-application a:not(.v-btn):not(.reading-entry):not(.recent-card):not(.rank-row) {
+  color: var(--mp-ink);
 }
 
 /* 左侧菜单 */
@@ -95,7 +237,7 @@ html[data-glass-color-scheme='dark'] {
   backdrop-filter: none !important;
 }
 
-/* 卡片去圆角彩色阴影，改为简洁平面 */
+/* 卡片 */
 .v-card {
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -119,25 +261,56 @@ html[data-glass-color-scheme='dark'] {
   font-weight: 800;
 }
 
-/* 下拉菜单 / 右键菜单：细描边白底，悬停网点纸 */
+/* 全项目下拉框 / 菜单自适应高度：完整展示选项，仅在超出最大高度时滚动（#19） */
+.mp-dropdown-menu,
+.v-select__content,
+.v-autocomplete__content,
+.v-combobox__content,
+.v-menu > .v-overlay__content {
+  height: auto !important;
+  max-height: min(70vh, 560px) !important;
+  overflow-y: auto !important;
+  background-color: var(--mp-paper) !important;
+  opacity: 1 !important;
+}
+.mp-dropdown-menu > .v-list,
+.v-select__content > .v-list,
+.v-autocomplete__content > .v-list,
+.v-combobox__content > .v-list,
 .v-menu > .v-overlay__content > .v-list {
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: visible !important;
   border: 1.5px solid var(--mp-ink) !important;
   border-radius: 0 !important;
-  background: var(--mp-paper) !important;
+  background-color: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+  opacity: 1 !important;
   box-shadow: 3px 3px 0 var(--mp-ink) !important;
 }
+.v-list-item,
+.v-list-item-title,
+.v-list-item__content {
+  color: var(--mp-ink) !important;
+  opacity: 1 !important;
+}
 .v-list-item:hover {
-  background-image: var(--mp-tone-soft);
+  background-image: var(--mp-tone-soft) !important;
 }
 .v-list-item--active {
   background-image: var(--mp-tone-strong) !important;
+  color: var(--mp-ink) !important;
   font-weight: 700;
 }
 
-/* 按钮：主按钮对话框造型，次按钮细描边 */
+/* 按钮：彻底去除旧 UI 色彩，统一黑白漫画风 */
 .v-btn {
-  border-radius: 0;
+  border-radius: 0 !important;
   letter-spacing: 0.02em;
+  color: var(--mp-ink) !important;
+}
+.v-btn .v-btn__overlay {
+  display: none !important;
 }
 .v-btn--variant-flat,
 .v-btn--variant-elevated {
@@ -146,21 +319,42 @@ html[data-glass-color-scheme='dark'] {
   border: 1.5px solid var(--mp-ink) !important;
   box-shadow: 2px 2px 0 var(--mp-ink-soft) !important;
 }
+.v-btn--variant-flat .v-icon,
+.v-btn--variant-elevated .v-icon {
+  color: var(--mp-paper) !important;
+}
 .v-btn--variant-outlined,
 .v-btn--variant-tonal {
   background: var(--mp-paper) !important;
   color: var(--mp-ink) !important;
   border: 1.5px solid var(--mp-ink) !important;
+  box-shadow: none !important;
+}
+.v-btn--variant-outlined .v-icon,
+.v-btn--variant-tonal .v-icon {
+  color: var(--mp-ink) !important;
 }
 .v-btn--variant-outlined:hover,
 .v-btn--variant-tonal:hover {
   background-image: var(--mp-hatch-soft) !important;
+  box-shadow: 2px 2px 0 var(--mp-ink) !important;
+}
+.v-btn--variant-text,
+.v-btn--variant-plain {
+  background: transparent !important;
+  color: var(--mp-ink) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.v-btn--variant-text:hover {
+  background-image: var(--mp-tone-soft) !important;
 }
 
-/* 输入框：细描边，聚焦网点纸底 */
+/* 输入框 */
 .v-field {
   border-radius: 0 !important;
   background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
 }
 .v-field__outline {
   --v-field-border-opacity: 0.9 !important;
@@ -186,7 +380,7 @@ html[data-glass-color-scheme='dark'] {
   background: var(--mp-paper) !important;
 }
 
-/* 标签页：选中态网点纸填充 */
+/* 标签页 */
 .v-tab {
   border-radius: 0 !important;
   color: var(--mp-ink) !important;
@@ -207,14 +401,17 @@ html[data-glass-color-scheme='dark'] {
   background: var(--mp-paper) !important;
   color: var(--mp-ink) !important;
 }
+.v-chip .v-chip__underlay {
+  display: none !important;
+}
 .v-badge__badge {
   border: 1.5px solid var(--mp-ink) !important;
-  background: var(--mp-paper) !important;
-  color: var(--mp-ink) !important;
+  background: var(--mp-ink) !important;
+  color: var(--mp-paper) !important;
   font-weight: 800;
 }
 
-/* 表格：粗黑下划线表头、行分隔细线、选中/悬停网点纸 */
+/* 表格 */
 .v-table {
   background: transparent !important;
   color: var(--mp-ink) !important;
@@ -243,7 +440,7 @@ html[data-glass-color-scheme='dark'] {
   background: var(--mp-hatch-bar) !important;
 }
 
-/* 提示框：无彩色底，细描边 + 排线左饰条 */
+/* 提示框 */
 .v-alert {
   border-radius: 0 !important;
   border: 1.5px solid var(--mp-ink) !important;
@@ -252,8 +449,11 @@ html[data-glass-color-scheme='dark'] {
   background-image: var(--mp-hatch-soft) !important;
   color: var(--mp-ink) !important;
 }
+.v-alert__underlay {
+  display: none !important;
+}
 
-/* 骨架屏：网点纸底纹 */
+/* 骨架屏 */
 .v-skeleton-loader,
 .v-skeleton-loader__bone {
   background: var(--mp-paper) !important;
@@ -282,4 +482,9 @@ html[data-glass-color-scheme='dark'] {
   background-image: var(--mp-tone-strong) !important;
   color: var(--mp-ink) !important;
   font-weight: 800;
+}
+
+/* 图标默认随墨色，防止旧色彩残留 */
+.v-icon:not(.cover-icon) {
+  color: inherit;
 }

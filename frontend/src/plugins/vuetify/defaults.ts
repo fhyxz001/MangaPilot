@@ -34,6 +34,7 @@ export default {
   },
   VMenu: {
     elevation: 0,
+    maxHeight: 'min(70vh, 560px)',
     transition: 'mp-popover-transition',
   },
   VChip: {
@@ -94,7 +95,7 @@ export default {
     variant: 'outlined',
     color: 'primary',
     hideDetails: 'auto',
-    menuProps: { elevation: 0 },
+    menuProps: { elevation: 0, maxHeight: 'min(70vh, 560px)', contentClass: 'mp-dropdown-menu' },
   },
   VRangeSlider: {
     // set v-range-slider default color to primary
@@ -127,12 +128,13 @@ export default {
     variant: 'outlined',
     color: 'primary',
     hideDetails: 'auto',
+    menuProps: { elevation: 0, maxHeight: 'min(70vh, 560px)', contentClass: 'mp-dropdown-menu' },
   },
   VCombobox: {
     variant: 'outlined',
     color: 'primary',
     hideDetails: 'auto',
-    menuProps: { elevation: 0 },
+    menuProps: { elevation: 0, maxHeight: 'min(70vh, 560px)', contentClass: 'mp-dropdown-menu' },
   },
   VFileInput: {
     variant: 'outlined',

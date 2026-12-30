@@ -5,6 +5,12 @@ const entries = ref<ReadingEntry[]>([])
 const loading = ref(false)
 const failed = ref(false)
 
+/** 首页左上角仅立式陈列上一次阅读的那一本书（#18）。 */
+const latest = computed(() => entries.value[0])
+const percent = computed(() =>
+  latest.value ? Math.min(100, Math.round((100 * latest.value.page) / Math.max(1, latest.value.total))) : 0,
+)
+
 async function refresh() {
   if (loading.value) return
   loading.value = true
@@ -37,180 +43,197 @@ defineExpose({ refresh })
 </script>
 
 <template>
-  <section class="continue-panel" aria-label="继续阅读">
-    <div class="continue-head">
+  <aside class="standing-book-panel" aria-label="继续阅读">
+    <div class="standing-head">
       <h2>继续阅读</h2>
-      <div class="continue-actions">
-        <span v-if="entries.length" class="continue-count num">{{ entries.length }} 部进行中</span>
-        <VBtn icon="mdi-refresh" variant="text" size="small" aria-label="同步阅读进度" :loading="loading" @click="refresh" />
+      <VBtn icon="mdi-refresh" variant="text" size="x-small" aria-label="同步阅读进度" :loading="loading" @click="refresh" />
+    </div>
+
+    <div v-if="failed" role="status" class="standing-empty">
+      <span>阅读记录同步失败</span>
+      <VBtn size="small" variant="outlined" @click="refresh">重试</VBtn>
+    </div>
+
+    <RouterLink
+      v-else-if="latest"
+      :to="{ path: '/manga/reader', query: { id: latest.id } }"
+      class="standing-book"
+    >
+      <div class="standing-cover">
+        <VImg v-if="latest.cover" :src="latest.cover" cover aspect-ratio="0.68" />
+        <div v-else class="standing-cover-empty">
+          <VIcon icon="mdi-book-open-page-variant-outline" size="42" />
+        </div>
+        <span class="standing-badge num">{{ percent }}%</span>
       </div>
-    </div>
-    <p v-if="failed" role="status" class="continue-tip">阅读记录同步失败，请刷新重试。</p>
-    <div v-else-if="entries.length" class="reading-strip">
-      <RouterLink
-        v-for="(item, idx) in entries"
-        :key="item.id"
-        :to="{ path: '/manga/reader', query: { id: item.id } }"
-        class="reading-entry"
-        :class="{ 'reading-entry--lead': idx === 0 }"
-      >
-        <div class="reading-cover">
-          <VImg v-if="item.cover" :src="item.cover" cover aspect-ratio="0.72" />
-          <div v-else class="reading-cover-empty">
-            <VIcon icon="mdi-book-open-page-variant-outline" size="28" />
-          </div>
-          <span class="reading-badge num">{{ Math.round((100 * item.page) / Math.max(1, item.total)) }}%</span>
+
+      <div class="standing-meta">
+        <strong class="standing-title" :title="latest.series || latest.title">
+          {{ latest.series || latest.title }}
+        </strong>
+        <span v-if="latest.series" class="standing-chapter" :title="latest.title">{{ latest.title }}</span>
+        <div class="standing-track" role="progressbar" :aria-valuenow="latest.page" :aria-valuemax="latest.total">
+          <span class="standing-fill" :style="{ width: `${percent}%` }" />
         </div>
-        <div class="reading-meta">
-          <strong class="reading-title">{{ item.series || item.title }}</strong>
-          <div v-if="item.series" class="reading-chapter">{{ item.title }}</div>
-          <div class="reading-track" role="progressbar" :aria-valuenow="item.page" :aria-valuemax="item.total">
-            <span class="reading-fill" :style="{ width: `${Math.min(100, (100 * item.page) / Math.max(1, item.total))}%` }" />
-          </div>
-          <div class="reading-page num">第 {{ item.page }} / {{ item.total }} 页</div>
-        </div>
-      </RouterLink>
-    </div>
-    <div v-else-if="!loading" class="continue-empty">
+        <span class="standing-page num">第 {{ latest.page }} / {{ latest.total }} 页</span>
+        <span class="standing-cta">继续阅读 →</span>
+      </div>
+    </RouterLink>
+
+    <div v-else-if="!loading" class="standing-empty">
+      <div class="standing-cover-placeholder">
+        <VIcon icon="mdi-book-outline" size="36" />
+      </div>
       <span>暂无在读记录</span>
       <VBtn size="small" variant="outlined" to="/manga">前往书架</VBtn>
     </div>
-    <div v-else class="reading-skeleton" aria-label="加载阅读记录" />
-  </section>
+
+    <div v-else class="standing-skeleton" aria-label="加载阅读记录" />
+  </aside>
 </template>
 
 <style scoped>
-.continue-panel {
+.standing-book-panel {
+  display: flex;
+  flex-direction: column;
   border: var(--mp-frame-border, 2.5px solid #111);
-  background: var(--mp-surface);
-  padding: 16px 18px;
+  background: var(--mp-paper, #fff);
+  padding: 14px;
+  box-shadow: 4px 4px 0 var(--mp-ink, #111);
+  height: 100%;
+  min-width: 0;
 }
-.continue-head {
+.standing-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 14px;
+  gap: 6px;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
   border-bottom: 2px solid var(--mp-ink, #111);
 }
-.continue-head h2 {
-  font-size: 1.05rem;
+.standing-head h2 {
+  font-size: 1rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   margin: 0;
 }
-.continue-actions {
+.standing-book {
   display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.continue-count {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border: 1.5px solid var(--mp-ink, #111);
-  background: var(--mp-surface);
-  font-size: 0.72rem;
-  font-weight: 700;
-  border-radius: 999px;
-}
-.continue-tip,
-.continue-empty {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  flex: 1;
   gap: 12px;
-  min-height: 88px;
-  font-size: 0.88rem;
-  color: var(--mp-muted-fg);
-}
-.reading-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
-  gap: 12px;
-}
-.reading-entry {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 10px;
-  border: 1.5px solid var(--mp-ink, #111);
-  background: var(--mp-surface);
   color: inherit;
   text-decoration: none;
-  transition: background-image 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  min-width: 0;
 }
-.reading-entry--lead {
-  background-image: var(--mp-tone-soft);
-}
-.reading-entry:hover,
-.reading-entry:focus-visible {
-  background-image: var(--mp-hatch-soft);
-  box-shadow: 3px 3px 0 var(--mp-ink, #111);
-  transform: translate(-1px, -1px);
-  outline: none;
-}
-.reading-cover {
+.standing-cover {
   position: relative;
-  border: 1px solid var(--mp-ink, #111);
+  border: 2px solid var(--mp-ink, #111);
+  background: var(--mp-paper-alt, #f7f7f7);
   overflow: hidden;
-  background: var(--mp-muted);
-  aspect-ratio: 0.72;
+  aspect-ratio: 0.68;
+  width: 100%;
+  box-shadow: 4px 4px 0 var(--mp-ink, #111);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
-.reading-cover-empty {
+.standing-book:hover .standing-cover,
+.standing-book:focus-visible .standing-cover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 var(--mp-ink, #111);
+}
+.standing-cover-empty,
+.standing-cover-placeholder {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
+  background-image: var(--mp-tone-soft);
 }
-.reading-badge {
+.standing-cover-placeholder {
+  aspect-ratio: 0.68;
+  border: 1.5px dashed var(--mp-ink, #111);
+}
+.standing-badge {
   position: absolute;
-  inset-block-end: 3px;
-  inset-inline-end: 3px;
-  padding: 1px 5px;
-  border: 1px solid var(--mp-ink, #111);
-  background: var(--mp-surface);
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
+  padding: 2px 7px;
+  border: 1.5px solid var(--mp-ink, #111);
+  border-radius: 999px;
+  background: var(--mp-paper, #fff);
   color: var(--mp-ink, #111);
-  font-size: 0.65rem;
+  font-size: 0.72rem;
   font-weight: 800;
-  line-height: 1.2;
+  box-shadow: 1.5px 1.5px 0 var(--mp-ink, #111);
 }
-.reading-meta {
-  min-width: 0;
+.standing-meta {
   display: grid;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
 }
-.reading-title {
-  font-size: 0.92rem;
-  font-weight: 700;
-  white-space: nowrap;
+.standing-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.reading-chapter,
-.reading-page {
+.standing-chapter,
+.standing-page {
   font-size: 0.76rem;
   color: var(--mp-muted-fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.reading-track {
+.standing-track {
   height: 8px;
-  border: 1px solid var(--mp-ink, #111);
-  background: var(--mp-surface);
+  border: 1.5px solid var(--mp-ink, #111);
+  background: var(--mp-paper, #fff);
   overflow: hidden;
 }
-.reading-fill {
+.standing-fill {
   display: block;
   height: 100%;
-  background: var(--mp-hatch-bar, repeating-linear-gradient(-45deg, #111 0 4px, #555 4px 6px));
+  background: var(--mp-hatch-bar, repeating-linear-gradient(-45deg, #111 0 3px, #777 3px 5px));
 }
-.reading-skeleton {
-  height: 104px;
+.standing-cta {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border: 2px solid var(--mp-ink, #111);
+  border-radius: 999px;
+  background: var(--mp-ink, #111);
+  color: var(--mp-paper, #fff);
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: center;
+}
+.standing-book:hover .standing-cta {
+  background: var(--mp-paper, #fff);
+  color: var(--mp-ink, #111);
+  box-shadow: 2px 2px 0 var(--mp-ink, #111);
+}
+.standing-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: var(--mp-muted-fg);
+  text-align: center;
+}
+.standing-skeleton {
+  flex: 1;
+  min-height: 280px;
   background-image: var(--mp-tone);
-  border: 1px dashed var(--mp-border);
+  border: 1px dashed var(--mp-ink-soft);
 }
 </style>

@@ -1,13 +1,40 @@
 <script setup lang="ts">
 import { mangaApi, type MangaSeries } from '@/api/manga'
-import { mapSeriesToShelfBook, type ShelfBookData } from '@/components/manga3d/types'
+import { mapSeriesToShelfBook, type ShelfBookData, type ShelfLayoutMode } from '@/components/manga3d/types'
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
 
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 
+const LAYOUT_MODE_KEY = 'mp-3d-layout-mode'
+const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string }> = [
+  { value: 'gallery', label: '展廊', icon: 'mdi-view-carousel-outline' },
+  { value: 'spine', label: '书脊', icon: 'mdi-bookshelf' },
+  { value: 'arc', label: '弧形', icon: 'mdi-panorama-horizontal-outline' },
+]
+
+function readStoredLayout(): ShelfLayoutMode {
+  try {
+    const val = localStorage.getItem(LAYOUT_MODE_KEY)
+    if (val === 'gallery' || val === 'spine' || val === 'arc') return val
+  } catch {
+    // 忽略隐私模式读取失败
+  }
+  return 'gallery'
+}
+
+const layoutMode = ref<ShelfLayoutMode>(readStoredLayout())
+watch(layoutMode, val => {
+  try {
+    localStorage.setItem(LAYOUT_MODE_KEY, val)
+  } catch {
+    // 忽略隐私模式写入失败
+  }
+})
+
 const loading = ref(false)
+const opening = ref(false)
 const failed = ref(false)
 const series = ref<MangaSeries[]>([])
 const books = computed(() => series.value.map(mapSeriesToShelfBook))
@@ -29,9 +56,25 @@ async function load() {
   }
 }
 
-function handleSelect(book: ShelfBookData) {
-  emit('close')
-  void router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
+/** 选书后直达阅读模式（若无可读本地卷则回退到系列详情）。 */
+async function handleSelect(book: ShelfBookData) {
+  if (opening.value) return
+  opening.value = true
+  try {
+    const detail = await mangaApi.getSeriesDetail(book.seriesId)
+    const readable = detail.items.find(item => !item.missing && !item.is_corrupt && item.availability === 'available')
+    emit('close')
+    if (readable) {
+      await router.push({ path: '/manga/reader', query: { id: String(readable.id) } })
+    } else {
+      await router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
+    }
+  } catch {
+    emit('close')
+    await router.push({ path: '/manga/detail', query: { id: String(book.seriesId) } })
+  } finally {
+    opening.value = false
+  }
 }
 
 function openSearch() {
@@ -59,34 +102,51 @@ onBeforeUnmount(() => {
       <div v-if="loading || failed || !books.length" class="overlay-state">
         <p>{{ loading ? '正在加载书架…' : failed ? '书架加载失败' : '书架暂无漫画' }}</p>
         <div class="overlay-state-actions">
-          <VBtn variant="outlined" @click="emit('close')">退出</VBtn>
-          <VBtn v-if="failed" variant="flat" @click="load">重试</VBtn>
+          <button type="button" class="overlay-pill" @click="emit('close')">退出</button>
+          <button v-if="failed" type="button" class="overlay-pill" @click="load">重试</button>
         </div>
       </div>
 
       <MangaShelf3D
         v-else
         :books="books"
-        layout-mode="spine"
+        :layout-mode="layoutMode"
         stage-mood="obsidian"
         wave-preset="gentle"
         @hover-change="hovered = $event"
         @select="handleSelect"
       />
 
-      <!-- 极简悬浮控件：仅保留退出与搜索入口 -->
+      <!-- 极简悬浮控件：退出 / 三模式切换（记住选择） / 搜索 -->
       <div class="overlay-controls">
         <button type="button" class="overlay-pill" @click="emit('close')">
           <VIcon icon="mdi-arrow-left" size="16" />
           <span>退出</span>
         </button>
+
+        <div class="overlay-modes" role="group" aria-label="书架模式">
+          <button
+            v-for="opt in layoutOptions"
+            :key="opt.value"
+            type="button"
+            class="overlay-mode-btn"
+            :aria-pressed="layoutMode === opt.value"
+            @click="layoutMode = opt.value"
+          >
+            <VIcon :icon="opt.icon" size="15" />
+            <span>{{ opt.label }}</span>
+          </button>
+        </div>
+
         <button type="button" class="overlay-pill" @click="openSearch">
           <VIcon icon="mdi-magnify" size="16" />
           <span>搜索</span>
         </button>
       </div>
 
-      <div v-if="hovered" class="overlay-caption">{{ hovered.title }} · {{ hovered.volumeLabel }}</div>
+      <div v-if="hovered || opening" class="overlay-caption">
+        {{ opening ? '正在进入阅读器…' : `${hovered?.title} · ${hovered?.volumeLabel}（点击直达阅读）` }}
+      </div>
     </div>
   </Teleport>
 </template>
@@ -118,25 +178,53 @@ onBeforeUnmount(() => {
   inset-inline: 16px;
   z-index: 2510;
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   pointer-events: none;
 }
-.overlay-pill {
+.overlay-pill,
+.overlay-modes {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
   border: 2px solid #f2f2f2;
   border-radius: 999px;
-  background: rgba(17, 17, 17, 0.9);
+  background: rgba(17, 17, 17, 0.92);
   color: #f2f2f2;
+  box-shadow: 2px 2px 0 rgba(242, 242, 242, 0.45);
+}
+.overlay-pill {
+  gap: 6px;
+  padding: 7px 15px;
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 2px 2px 0 rgba(242, 242, 242, 0.5);
 }
 .overlay-pill:hover {
+  background: #f2f2f2;
+  color: #111111;
+}
+.overlay-modes {
+  padding: 3px;
+  gap: 2px;
+}
+.overlay-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #f2f2f2;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.overlay-mode-btn:hover {
+  background: rgba(242, 242, 242, 0.16);
+}
+.overlay-mode-btn[aria-pressed='true'] {
   background: #f2f2f2;
   color: #111111;
 }

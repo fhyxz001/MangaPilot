@@ -6,14 +6,14 @@
     overflow: hidden;
     --safe-area-inset-bottom: env(safe-area-inset-bottom);
     --safe-area-inset-top: env(safe-area-inset-top);
-    --initial-loader-bg: #0d0e11;
-    --initial-loader-color: #8d51f9;
+    --initial-loader-bg: #f7f7f7;
+    --initial-loader-color: #111111;
     --initial-loader-height: 100svh;
     --initial-loader-width: 100vw;
-    --initial-color-scheme: dark;
-    background: var(--initial-loader-bg, #0d0e11);
-    background-color: var(--initial-loader-bg, #0d0e11);
-    color-scheme: dark;
+    --initial-color-scheme: light;
+    background: var(--initial-loader-bg, #f7f7f7);
+    background-color: var(--initial-loader-bg, #f7f7f7);
+    color-scheme: light;
   "
 >
   <head>
@@ -38,12 +38,12 @@
     <meta name="referrer" content="no-referrer" />
 
     <!-- PWA - 基础图标 -->
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
-    <link rel="icon" type="image/png" href="/favicon-32x32.png" sizes="32x32" />
-    <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16" />
-    <link rel="icon" type="image/png" href="/logo.png" sizes="512x512" />
-    <link id="theme-favicon" rel="icon" type="image/svg+xml" href="/logo.svg" sizes="any" />
-    <link rel="mask-icon" href="/logo.svg" color="#8D51F9" />
+    <link id="theme-favicon" rel="icon" type="image/svg+xml" href="/logo.svg?v=3" sizes="any" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3" sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
+    <link rel="icon" type="image/png" href="/favicon-32x32.png?v=3" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/favicon-16x16.png?v=3" sizes="16x16" />
+    <link rel="icon" type="image/png" href="/logo.png?v=3" sizes="512x512" />
+    <link rel="mask-icon" href="/logo.svg?v=3" color="#111111" />
 
     <!-- Apple Touch 与 Windows 磁贴图标 -->
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180" />
@@ -516,11 +516,11 @@
       }
 
       #timeout-btn {
-        color: var(--initial-loader-color, #8d51f9);
+        color: var(--initial-loader-color, #111111);
         text-decoration: none;
         font-weight: bold;
         margin-inline-start: 8px;
-        border-bottom: 1px solid var(--initial-loader-color, #8d51f9);
+        border-bottom: 1px solid var(--initial-loader-color, #111111);
       }
     </style>
 
@@ -602,8 +602,8 @@
       }
 
       let logoSvgSourcePromise
-      let pendingFaviconColor = '#8D51F9'
-      const themeLogoCacheKey = 'mangapilot-themed-logo-cache-v2'
+      let pendingFaviconColor = '#111111'
+      const themeLogoCacheKey = 'mangapilot-themed-logo-cache-v3-mono'
 
       const sourceLogoPalette = {
         'rgb(141,81,249)': 'primary',
@@ -751,42 +751,12 @@
         withLoadingLogo(loadingLogo => loadingLogo.setAttribute('data-theme-ready', 'true'))
       }
 
-      // 启动层和 Tab 图标共享原始矢量结构，主题切换只替换色阶，不破坏分面和透明高光。
-      function syncThemeFavicon(primaryColor) {
-        if (!/^#[0-9a-f]{6}$/i.test(primaryColor)) return
-
-        pendingFaviconColor = primaryColor
-
-        try {
-          const cachedLogo = JSON.parse(localStorage.getItem(themeLogoCacheKey) || 'null')
-          if (cachedLogo?.color === primaryColor && typeof cachedLogo.url === 'string')
-            applyThemedLogoUrl(cachedLogo.url)
-        } catch {
-          // 缓存异常不影响根据品牌源文件重新生成主题标识。
-        }
-
-        logoSvgSourcePromise ||= fetch(new URL('./logo.svg', document.baseURI).href).then(response => {
-          if (!response.ok) throw new Error(`Logo SVG request failed: ${response.status}`)
-          return response.text()
-        })
-
-        logoSvgSourcePromise
-          .then(svgSource => {
-            if (primaryColor !== pendingFaviconColor) return
-
-            const themedLogoUrl = createThemedLogoDataUrl(svgSource, primaryColor)
-            applyThemedLogoUrl(themedLogoUrl)
-
-            try {
-              localStorage.setItem(themeLogoCacheKey, JSON.stringify({ color: primaryColor, url: themedLogoUrl }))
-            } catch {
-              // 存储空间不可用时仍保留当前页面内的主题标识。
-            }
-          })
-          .catch(() => {
-            // 原始 SVG 始终保留为无网络或解析异常时的可见回退。
-            revealOriginalLoadingLogo()
-          })
+      // 固定黑白纸飞机 Favicon，不再将主题色映射到旧版紫色图标。
+      function syncThemeFavicon() {
+        const faviconLink = document.querySelector('#theme-favicon')
+        faviconLink?.setAttribute('type', 'image/svg+xml')
+        faviconLink?.setAttribute('href', './logo.svg?v=3')
+        revealOriginalLoadingLogo()
       }
 
       window.addEventListener('mangapilot-theme-primary-color-change', event => {
@@ -803,8 +773,8 @@
         }
         const resolvedLaunchTheme = window.MangaPilotNative?.transportVersion === 1 || glassEnabled ? 'glass' : 'plain'
         const colorScheme = getLaunchColorScheme(themePreference)
-        const loaderColor = colorScheme === 'dark' ? '#0D0E11' : '#F2F2F7'
-        const primaryColor = getLocalStorageValue('materio-initial-loader-color') || '#8D51F9'
+        const loaderColor = colorScheme === 'dark' ? '#121212' : '#F7F7F7'
+        const primaryColor = colorScheme === 'dark' ? '#F2F2F2' : '#111111'
 
         document.documentElement.setAttribute('data-glass-color-scheme', colorScheme)
         document.documentElement.setAttribute('data-launch-theme', resolvedLaunchTheme)

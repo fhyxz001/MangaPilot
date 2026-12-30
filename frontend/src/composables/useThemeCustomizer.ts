@@ -38,7 +38,7 @@ export const THEME_CUSTOMIZER_CHANGE_EVENT = 'mangapilot-theme-customizer-change
 export const THEME_CUSTOMIZER_OPEN_EVENT = 'mangapilot-theme-customizer-open'
 
 export const themeCustomizerPrimaryColors = [
-  { name: 'Purple', value: '#8D51F9' },
+  { name: 'Ink', value: '#111111' },
   { name: 'Indigo', value: '#3F51B5' },
   { name: 'Blue', value: '#1976D2' },
   { name: 'Cyan', value: '#00BCD4' },

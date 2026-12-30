@@ -6,6 +6,7 @@ import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
+import SeriesRadarChart from '@/components/manga/SeriesRadarChart.vue'
 import { mangaU115Api } from '@/api/mangaU115'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -566,6 +567,8 @@ watch(seriesId, loadDetail)
         </VCol>
       </VRow>
     </VCard>
+
+    <SeriesRadarChart v-if="series" :tags="series.tags" :metadata-source="series.metadata_source" />
 
     <VAlert v-if="series?.scrape_error" type="info" variant="tonal" class="mb-3"
       >{{ series.scrape_error }}

@@ -50,12 +50,11 @@ function handleNavScroll(evt: Event) {
     <!-- 👉 Header -->
     <div class="nav-header">
       <slot name="nav-header">
-        <RouterLink to="/" class="app-logo d-flex align-center app-title-wrapper">
-          <ThemeLogoMark />
-
-          <h1 class="leading-normal text-xl">
-            <span class="mangapilot-wordmark">MANGAPILOT</span>
+        <RouterLink to="/" class="app-logo d-flex align-center gap-2 app-title-wrapper">
+          <h1 class="leading-normal text-xl m-0">
+            <span class="mangapilot-wordmark manga-brand-text">MangaPilot</span>
           </h1>
+          <ThemeLogoMark />
         </RouterLink>
       </slot>
     </div>

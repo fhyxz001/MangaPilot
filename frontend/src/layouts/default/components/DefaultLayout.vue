@@ -518,8 +518,8 @@ onMounted(() => {
         :class="{ 'theme-navbar-row--horizontal': showHorizontalThemeNav }"
       >
         <RouterLink v-if="showHorizontalThemeNav" :to="'/dashboard'" class="theme-horizontal-logo">
+          <span class="theme-horizontal-logo__text mangapilot-wordmark manga-brand-text">MangaPilot</span>
           <ThemeLogoMark class="theme-horizontal-logo__mark" />
-          <span class="theme-horizontal-logo__text mangapilot-wordmark">MANGAPILOT</span>
         </RouterLink>
         <!-- 👉 Vertical Nav Toggle -->
         <IconBtn v-if="!appMode && display.mdAndDown.value" class="ms-n2" @click="toggleVerticalOverlayNavActive(true)">
