@@ -54,7 +54,6 @@ const notificationTypeNames: { [key: string]: string } = {
   discord: t('notification.discord.name'),
   dingtalk: t('notification.dingtalk.name'),
   webpush: t('notification.webpush.name'),
-  apppush: t('notification.apppush.name'),
   custom: t('setting.notification.custom'),
 }
 
@@ -103,8 +102,6 @@ const getIcon = computed(() => {
       return getLogoUrl('dingtalk')
     case 'webpush':
       return getLogoUrl('chrome')
-    case 'apppush':
-      return getLogoUrl('apppush')
     default:
       return getLogoUrl('notification')
   }

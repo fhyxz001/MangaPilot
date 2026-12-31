@@ -54,9 +54,7 @@ SECTION_GROUPS = {
     "搜索配置": "search",
     "下载配置": "downloads",
     "目录监控配置": "directory_monitor",
-    "CookieCloud配置": "cookiecloud",
     "整理配置": "transfer",
-    "服务地址配置": "services",
     "个性化": "personalization",
     "插件配置": "plugins",
     "技能配置": "skills",
@@ -65,7 +63,6 @@ SECTION_GROUPS = {
     "飞书通知配置": "feishu",
     "性能配置": "performance",
     "安全配置": "security",
-    "工作流配置": "workflow",
     "存储配置": "storage",
     "AI智能体配置": "ai_agent",
 }
@@ -185,7 +182,7 @@ def _extract_model_fields(
         results[field_name] = {
             "description": description,
             "group": group,
-            "source_file": str(path.relative_to(PROJECT_ROOT)),
+            "source_file": path.relative_to(PROJECT_ROOT).as_posix(),
         }
     return results
 
@@ -205,7 +202,7 @@ def _extract_systemconfig_fields(path: Path) -> dict[str, dict[str, Any]]:
         results[str(value)] = {
             "enum_name": field_name,
             "description": " ".join(_preceding_comments(lines, node.lineno, exclude_sections=False)).strip(),
-            "source_file": str(path.relative_to(PROJECT_ROOT)),
+            "source_file": path.relative_to(PROJECT_ROOT).as_posix(),
         }
     return results
 

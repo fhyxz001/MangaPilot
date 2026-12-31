@@ -99,14 +99,10 @@ const showHorizontalThemeNav = computed(() => {
 // 小屏幕顶栏右侧折叠操作栏状态：默认除头像外最多保留一个展开图标，点击后横向展开其余操作。
 const isSmallNavbar = computed(() => Boolean(display.smAndDown?.value))
 const navbarActionsRef = ref<HTMLElement | null>(null)
-const collapsibleActionListRef = ref<HTMLElement | null>(null)
 const isNavbarActionsExpanded = ref(false)
 const hasNotificationUnread = ref(false)
-const communityMedalState = ref({ visible: false, unseen: false })
 
-const collapsibleActionCount = computed(
-  () => (canAdmin.value ? 1 : 0) + 1 + (communityMedalState.value.visible ? 1 : 0),
-)
+const collapsibleActionCount = computed(() => (canAdmin.value ? 2 : 1))
 
 const isCompactNavbarActions = computed(
   () =>
@@ -116,9 +112,7 @@ const isCompactNavbarActions = computed(
     collapsibleActionCount.value > 1,
 )
 
-const hasCollapsedNavbarAlert = computed(
-  () => hasNotificationUnread.value || appUnreadMessageCount.value > 0 || communityMedalState.value.unseen,
-)
+const hasCollapsedNavbarAlert = computed(() => hasNotificationUnread.value || appUnreadMessageCount.value > 0)
 
 const navbarActionsToggleLabel = computed(() => (isNavbarActionsExpanded.value ? t('common.collapse') : t('nav.more')))
 
@@ -157,10 +151,6 @@ function handleNavbarActionsKeydown(event: KeyboardEvent) {
 }
 
 provide(NAVBAR_ACTION_TRAY_KEY, {
-  itemsContainer: computed(() => collapsibleActionListRef.value),
-  setCommunityMedalState(state) {
-    communityMedalState.value = state
-  },
   collapseTray: collapseNavbarActions,
 })
 
@@ -517,7 +507,6 @@ onMounted(() => {
           >
             <div class="theme-navbar-actions__reveal">
               <div
-                ref="collapsibleActionListRef"
                 class="theme-navbar-actions__items"
                 :aria-hidden="isCompactNavbarActions && !isNavbarActionsExpanded ? 'true' : undefined"
                 :inert="isCompactNavbarActions && !isNavbarActionsExpanded"
@@ -973,11 +962,6 @@ onMounted(() => {
       flex: 0 0 auto;
       block-size: 2.25rem;
       inline-size: 2.25rem;
-    }
-
-    :deep(.community-medal-entry__badge) {
-      block-size: 1.625rem;
-      inline-size: 1.625rem;
     }
   }
 

@@ -146,7 +146,6 @@ def build_api_runtime_config(settings: Settings) -> ApiRuntimeConfig:
         ai_agent_enable=settings.AI_AGENT_ENABLE,
         api_token=settings.API_TOKEN,
         temp_path=settings.TEMP_PATH,
-        media_recognize_share=settings.MEDIA_RECOGNIZE_SHARE,
         subscribe_mode=settings.SUBSCRIBE_MODE,
         search_source=settings.SEARCH_SOURCE,
         media_extensions=tuple(settings.RMT_MEDIAEXT),
@@ -159,8 +158,6 @@ def build_api_runtime_config(settings: Settings) -> ApiRuntimeConfig:
         vapid_public_key=vapid.get("publicKey", ""),
         vapid_private_key=vapid.get("privateKey", ""),
         vapid_subject=vapid.get("subject", ""),
-        cookiecloud_enable_local=bool(settings.COOKIECLOUD_ENABLE_LOCAL),
-        cookiecloud_auth_header=settings.COOKIECLOUD_AUTH_HEADER,
         cookie_path=settings.COOKIE_PATH,
         root_path=settings.ROOT_PATH,
         version_flag=settings.VERSION_FLAG,
@@ -186,17 +183,6 @@ def build_token_runtime_config(settings: Settings) -> TokenRuntimeConfig:
     )
 
 
-def _cookiecloud_configured(settings: Settings) -> bool:
-    """
-    判断 CookieCloud 定时同步所需的来源和凭据是否完整。
-    """
-    return bool(
-        (settings.COOKIECLOUD_KEY or "").strip()
-        and (settings.COOKIECLOUD_PASSWORD or "").strip()
-        and (settings.COOKIECLOUD_HOST or settings.COOKIECLOUD_ENABLE_LOCAL)
-    )
-
-
 def build_scheduler_runtime_config(settings: Settings) -> SchedulerRuntimeConfig:
     """
     从可热更新的部署设置构建一次 Scheduler 配置快照。
@@ -207,8 +193,6 @@ def build_scheduler_runtime_config(settings: Settings) -> SchedulerRuntimeConfig
         scheduler_workers=settings.CONF.scheduler,
         db_backup_enable=settings.DB_BACKUP_ENABLE,
         db_backup_cron=settings.DB_BACKUP_CRON,
-        cookiecloud_interval=settings.COOKIECLOUD_INTERVAL,
-        cookiecloud_configured=_cookiecloud_configured(settings),
         mediaserver_sync_interval=settings.MEDIASERVER_SYNC_INTERVAL,
         subscribe_search=settings.SUBSCRIBE_SEARCH,
         subscribe_search_interval=settings.SUBSCRIBE_SEARCH_INTERVAL,
@@ -221,7 +205,6 @@ def build_scheduler_runtime_config(settings: Settings) -> SchedulerRuntimeConfig
         memory_gc_interval=settings.MEMORY_GC_INTERVAL,
         ai_agent_enable=settings.AI_AGENT_ENABLE,
         ai_agent_job_interval=settings.AI_AGENT_JOB_INTERVAL,
-        usage_statistic_share=settings.USAGE_STATISTIC_SHARE,
         site_link=settings.MP_DOMAIN("#/site"),
         auto_update=settings.MANGAPILOT_AUTO_UPDATE,
         auto_update_resource=settings.AUTO_UPDATE_RESOURCE,
@@ -253,7 +236,6 @@ def build_chain_runtime_config(settings: Settings) -> ChainRuntimeConfig:
         config_path=settings.CONFIG_PATH,
         frontend_path=Path(settings.FRONTEND_PATH),
         superuser=settings.SUPERUSER,
-        media_recognize_share=settings.MEDIA_RECOGNIZE_SHARE,
         auxiliary_auth_enable=settings.AUXILIARY_AUTH_ENABLE,
         global_image_cache=settings.GLOBAL_IMAGE_CACHE,
         encoding_detection_performance_mode=settings.ENCODING_DETECTION_PERFORMANCE_MODE,
@@ -325,7 +307,6 @@ def build_chain_runtime_config(settings: Settings) -> ChainRuntimeConfig:
         proxy_host=settings.PROXY_HOST,
         github_headers=settings.GITHUB_HEADERS,
         github_proxy=settings.GITHUB_PROXY,
-        cookiecloud_blacklist=settings.COOKIECLOUD_BLACKLIST,
         subscribe_mode=settings.SUBSCRIBE_MODE,
         no_cache_site_key=settings.NO_CACHE_SITE_KEY,
         refresh_batch_size=settings.CONF.refresh,

@@ -200,7 +200,7 @@ SDK/Compat。领域查询与写入继续使用 Application 所属的冻结 DTO/P
 | `app/adapters/network/` | 通用 HTTP、浏览器、DNS、Cloudflare、IP 传输机制 | `http.py`、`browser.py` |
 | `app/adapters/cache/` | Redis 与文件缓存的具体实现 | `backends.py`、`redis.py` |
 | `app/adapters/system/` | OS/文件/进程/stdio/显示/包安装/Rust 加速适配 | `host.py`、`resource.py`、`fsproxy.py` |
-| `app/adapters/external/` | 命名外部生态：插件市场、CookieCloud、OCR、IP 归属、MP Server、微信加密 | `market.py`、`server.py`、`wechat.py` |
+| `app/adapters/external/` | 命名外部生态：插件市场、IP 归属、微信加密 | `market.py`、`wechat.py` |
 | `app/adapters/web/` | Web 技术适配：动态插件路由注册、认证依赖和 OpenAPI 重建；不承载插件路由用例 | `plugin/routes.py` |
 | `app/adapters/observability/` | 可选观测技术适配；核心层只依赖 `runtime/observability` 定义的窄端口 | `otel.py` |
 | `app/application/` | 读取配置/持久化状态的聚焦应用服务：识别、过滤、通知、RSS、站点、下载器、媒体服务器、存储、整理规则、可靠副作用等；同一主题拆成子包 | `recognition.py`、`rules.py`、`rss.py`、`outbox.py`、`site/`、`subscription/`、`plugin/` |
@@ -635,7 +635,7 @@ flowchart LR
   `ModuleInvocationDispatcher` 注入实现。专站 RSS 页面、表单和过期响应归 `modules/indexer/rss.py`，
   新旧换票配方、首次下载确认及旧站点加密包装归索引 Module；公共用例保留传输、限流、重试和来源安全策略。
 - **RSS 补全和续期**：`application/rss.py` 的 `ensure_site_rss` 统一服务站点更新事件、
-  CookieCloud、登录更新和订阅抓取。只为启用的私有站点补全空地址；已有手工地址保留，
+  登录更新和订阅抓取。只为启用的私有站点补全空地址；已有手工地址保留，
   只有完整的明确过期响应才续期，HTTP 错误、登录页和普通网络失败不会触发换票。
   `domain/site.py` 合并生成地址与原筛选，整体替换认证值及生成页更新的有效期，支持相对链接。
   候选经过真实 RSS 解析后，仓储以原主键、认证、访问配置和原 RSS 做单条条件更新，
@@ -645,7 +645,7 @@ flowchart LR
   修改 Cookie 或链接即获得新预算，重启会重置预算。公开站点、停用站点、缺少 Cookie 或
   不支持生成的站点保留人工配置入口；这些机制不代表所有专站及账号已经实测。
 - **身份和兼容**：Domain 只解释通用身份字段与查询签名；专站路径和短时票据由 Module 解释，
-  缺少公开资源 ID 的旧检查点继续重取原页。旧站点地址、CookieCloud 和 DB Oper 使用独立的精确 Legacy SDK 门面，
+  缺少公开资源 ID 的旧检查点继续重取原页。旧站点地址 和 DB Oper 使用独立的精确 Legacy SDK 门面，
   不把一种兼容入口的符号混入另一种导出面。
 
 ---

@@ -169,16 +169,6 @@ class StorageBase(metaclass=ABCMeta):
         """
         pass
 
-    def generate_auth_url(self, *args: Any, **kwargs: Any) -> Optional[Tuple[dict[str, object], str]]:
-        """
-        提供存储 OAuth2 授权地址扩展入口。
-
-        :param args: 由具体存储定义的授权位置参数
-        :param kwargs: 由具体存储定义的授权关键字参数
-        :return: 授权数据与说明的二元组；基类返回空数据和不支持说明
-        """
-        return {}, "此存储不支持 OAuth2 授权"
-
     def check_login(self, *args: Any, **kwargs: Any) -> Optional[Tuple[dict[str, Any], str]]:
         """
         提供存储登录状态查询扩展入口。

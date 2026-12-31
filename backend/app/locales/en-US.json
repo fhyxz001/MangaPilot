@@ -388,7 +388,6 @@
     "该站点不支持，请检查站点域名是否正确": "This site is not supported. Please check whether the site domain is correct",
     "站点不存在": "Site does not exist",
     "站点 {site} 未配置域名": "Site {site} does not have a configured domain",
-    "CookieCloud同步任务已启动！": "CookieCloud sync task has started!",
     "站点已重置！": "Site has been reset!",
     "站点不支持索引或未通过用户认证！": "The site does not support indexing or user authentication has not passed!",
     "站点图标不存在！": "Site icon does not exist!",
@@ -606,11 +605,7 @@
     "格式错误，请输入：cookie <id> <username> <password> [2fa_code/secret]": "Invalid format. Enter: cookie <id> <username> <password> [2fa_code/secret]",
     "认证凭证无效": "Authentication credentials are invalid",
     "不支持的认证类型": "Unsupported authentication type",
-    "CookieCloud参数不正确": "CookieCloud parameters are incorrect",
-    "未获取到cookie密文": "Cookie ciphertext was not obtained",
-    "cookie解密为空": "Cookie decryption result is empty",
-    "未从本地CookieCloud服务加载到cookie数据，请检查服务器设置、用户KEY及加密密码是否正确": "No cookie data was loaded from the local CookieCloud service. Please check the server settings, user key, and encryption password",
-    "CookieCloud请求失败，请检查服务器地址、用户KEY及加密密码是否正确": "CookieCloud request failed. Please check the server address, user key, and encryption password",
+    "站点需要图形验证码，请手动登录后填写 Cookie": "This site requires an image CAPTCHA. Sign in manually and enter your Cookie.",
     "目录中没有可用于识别的媒体文件": "No media files are available for recognition in the directory",
     "无匹配自定义定位规则，智能生成失败": "No matching custom locating rule was found, and intelligent generation failed",
     "样本命名与原生识别结果冲突，建议补充集数定位规则": "Sample naming conflicts with the native recognition result. Add an episode locating rule",
@@ -641,8 +636,6 @@
     "压缩包内容为空": "Archive content is empty",
     "压缩包中无可写入文件": "Archive contains no writable files",
     "连接MangaPilot服务器失败": "Failed to connect to MangaPilot server",
-    "当前没有开启订阅数据共享功能": "Subscription data sharing is not enabled",
-    "当前没有开启工作流数据共享功能": "Workflow data sharing is not enabled",
     "请分享有动作和流程的工作流": "Please share a workflow that contains actions and flows",
     "升级模式仅支持 release 或 dev": "Upgrade mode only supports release or dev",
     "当前实例不是由 mangapilot CLI 启动，无法执行内建重启！": "The current instance was not started by mangapilot CLI, so built-in restart cannot be performed!",
@@ -663,7 +656,6 @@
     "执行完成": "completed",
     "执行中": "running",
     "执行失败": "failed",
-    "同步CookieCloud站点": "Sync CookieCloud Sites",
     "正在检查本地媒体目录": "Checking local media folders",
     "同步媒体服务器": "Sync Media Servers",
     "订阅元数据更新": "Update Subscription Metadata",
@@ -684,14 +676,12 @@
     "订阅日历缓存": "Subscription Calendar Cache",
     "主动内存回收": "Manual Memory Reclamation",
     "智能体定时任务": "Agent Scheduled Task",
-    "安装版本统计上报": "Installation Version Statistics Report",
     "开始清理数据表 ...": "Starting data table cleanup ...",
     "站点资源刷新完成": "Site resource refresh completed",
     "未配置媒体服务器，跳过同步": "No media server configured, skipping sync",
     "没有已启用的媒体服务器": "No enabled media servers",
     "媒体服务器同步完成": "Media server sync completed",
     "站点数据刷新完成": "Site data refresh completed",
-    "开始下载 CookieCloud 数据 ...": "Starting CookieCloud data download ...",
     "推荐数据刷新完成，正在缓存海报 ...": "Recommendation data refresh completed, caching posters ...",
     "推荐缓存刷新完成": "Recommendation cache refresh completed",
     "未配置下载器监控目录，跳过整理": "No downloader watch directory configured, skipping organization",
@@ -1408,18 +1398,6 @@
       "target": "Authentication type: {type}. Auxiliary authentication event failed or is invalid"
     },
     {
-      "source": "远程同步CookieCloud失败，错误码：{code}",
-      "target": "Remote CookieCloud sync failed, error code: {code}"
-    },
-    {
-      "source": "未从{server}下载到cookie数据",
-      "target": "No cookie data was downloaded from {server}"
-    },
-    {
-      "source": "从{server}下载cookie数据错误：{reason}",
-      "target": "Error downloading cookie data from {server}: {reason}"
-    },
-    {
       "source": "cookie解密失败：{reason}",
       "target": "Cookie decryption failed: {reason}"
     },
@@ -1694,22 +1672,6 @@
     {
       "source": "站点数据（{index}/{total}）刷新完成",
       "target": "Site data ({index}/{total}) refresh completed"
-    },
-    {
-      "source": "CookieCloud同步失败：{reason}",
-      "target": "CookieCloud sync failed: {reason}"
-    },
-    {
-      "source": "正在同步 CookieCloud 站点（{index}/{total}）{domain} ...",
-      "target": "Syncing CookieCloud site ({index}/{total}) {domain} ..."
-    },
-    {
-      "source": "CookieCloud 站点（{index}/{total}）同步完成",
-      "target": "CookieCloud site ({index}/{total}) sync completed"
-    },
-    {
-      "source": "CookieCloud同步成功：{message}",
-      "target": "CookieCloud sync succeeded: {message}"
     },
     {
       "source": "开始刷新推荐缓存，共 {count} 个数据分页 ...",

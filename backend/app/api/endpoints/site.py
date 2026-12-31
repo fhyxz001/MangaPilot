@@ -6,7 +6,6 @@ from typing import Annotated, Any, List, Literal, Optional, cast
 
 from fastapi import Depends, HTTPException, Query, Response
 
-from app.api.context import get_background_task_registry, resolve_background_task_registry
 from app.api.dependencies.auth import (
     get_current_active_superuser,
     get_current_active_superuser_async,
@@ -30,7 +29,6 @@ from app.api.response import (
 )
 from app.application.commands import init_commands
 from app.application.configuration import get_configured_system_config
-from app.application.scheduling import get_scheduler
 from app.application.site.auth import normalize_site_auth_params
 from app.application.site.mutation import SiteMutationCommand
 from app.application.site.protocol import site_domain
@@ -42,7 +40,6 @@ from app.chain.site import SiteChain
 from app.chain.torrents import TorrentsChain
 from app.domain.site import indexer_supports_media_type, music_subscription_sites
 from app.runtime.log import logger
-from app.runtime.tasks import TaskRegistry
 from app.schemas.common import JsonData
 from app.schemas.common import JsonObject as _SchemaJsonObject
 from app.schemas.context import TorrentInfo as _SchemaTorrentInfo
@@ -305,31 +302,6 @@ async def update_site(
 
 
 @router.get(
-    "/cookiecloud",
-    summary="CookieCloud同步（兼容入口）",
-    response_model=_SchemaResponse[None],
-    include_in_schema=False,
-    deprecated=True,
-)
-@router.post(
-    "/cookiecloud",
-    summary="CookieCloud同步",
-    response_model=_SchemaResponse[None],
-)
-async def cookie_cloud_sync(
-    task_registry: Annotated[TaskRegistry, Depends(get_background_task_registry)],
-    _: ApiPrincipal = Depends(get_current_active_superuser_async),
-) -> Any:
-    """
-    运行CookieCloud同步站点信息
-    """
-    resolve_background_task_registry(task_registry).create_sync(
-        get_scheduler().start, job_id="cookiecloud", owner="api.site.cookiecloud_sync"
-    )
-    return _SchemaResponse(success=True, message="CookieCloud同步任务已启动！")
-
-
-@router.get(
     "/reset",
     summary="重置站点（兼容入口）",
     response_model=_SchemaResponse[None],
@@ -342,24 +314,17 @@ async def cookie_cloud_sync(
     response_model=_SchemaResponse[None],
 )
 async def reset(
-    task_registry: Annotated[TaskRegistry, Depends(get_background_task_registry)],
     command: SiteMutationCommand = Depends(get_site_mutation_command),
     _: ApiPrincipal = Depends(get_current_active_superuser_async),
 ) -> Any:
     """
-    清空所有站点数据并重新同步CookieCloud站点信息
+    清空所有站点数据及索引和 RSS 站点选择。
     """
     result = await command.reset()
     await get_configured_system_config().async_set(SystemConfigKey.IndexerSites, [])
     await get_configured_system_config().async_set(SystemConfigKey.MusicIndexerSites, [])
     await get_configured_system_config().async_set(SystemConfigKey.RssSites, [])
     await get_configured_system_config().async_set(SystemConfigKey.MusicRssSites, [])
-    resolve_background_task_registry(task_registry).create_sync(
-        get_scheduler().start,
-        job_id="cookiecloud",
-        owner="api.site.reset",
-        manual=True,
-    )
     return _SchemaResponse(success=result.success, message="站点已重置！")
 
 

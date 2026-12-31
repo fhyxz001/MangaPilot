@@ -307,14 +307,6 @@ LOCAL_FRONTEND_SERVICE_SCRIPT = textwrap.dedent(
       })
     )
 
-    // 配置代理中间件将 CookieCloud 请求转发给后端 API。
-    app.use(
-      '/cookiecloud',
-      proxy(`${backendHost}:${backendPort}`, {
-        proxyReqPathResolver: req => `/cookiecloud${req.url}`
-      })
-    )
-
     // 处理根路径的请求。
     app.get('/', (req, res) => {
       res.sendFile(path.join(__dirname, 'index.html'))
@@ -3072,7 +3064,7 @@ def _ensure_superuser_account_inner() -> None:
         init_password = password or secrets.token_urlsafe(16)
         user_oper.add(
             name=username,
-            email="admin@movie-pilot.org",
+            email="admin@example.invalid",
             hashed_password=get_password_hash(init_password),
             is_active=True,
             is_superuser=True,

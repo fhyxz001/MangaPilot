@@ -62,12 +62,6 @@ class Command(metaclass=Singleton):
         self._commands: dict[str, dict[str, Any]] = {}
         # 内建命令集合
         self._preset_commands: dict[str, dict[str, Any]] = {
-            "/cookiecloud": {
-                "id": "cookiecloud",
-                "type": "scheduler",
-                "description": "同步站点",
-                "category": "站点",
-            },
             "/sites": {
                 "func": SiteChain().remote_list,
                 "description": "管理站点",

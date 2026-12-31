@@ -104,7 +104,7 @@ def build_network_rules(
     rules.extend(_build_external_media_rules(settings))
     rules.extend(_build_music_service_rules(settings))
     rules.extend(_build_configured_module_rules(settings))
-    rules.extend(_build_fixed_service_rules(settings, github_proxy))
+    rules.extend(_build_fixed_service_rules(github_proxy))
     if enabled_module_ids is None:
         return tuple(rules)
     return tuple(rule for rule in rules if not rule.module_ids or enabled_module_ids.intersection(rule.module_ids))
@@ -639,12 +639,9 @@ def _build_github_proxy_rules(
     ]
 
 
-def _build_fixed_service_rules(
-    settings: SettingsReader,
-    github_proxy: str,
-) -> list[NetworkTestRule]:
+def _build_fixed_service_rules(github_proxy: str) -> list[NetworkTestRule]:
     """
-    保留插件市场和 MangaPilot 等非模块固定服务目标。
+    构建插件市场连通性检测目标。
     """
     rules: list[NetworkTestRule] = []
     plugin_repo_url = "https://github.com/jxxghp/MoviePilot-Plugins"
@@ -665,47 +662,4 @@ def _build_fixed_service_rules(
         )
     )
 
-    services = (
-        (
-            "mangapilot_server",
-            "MP_SERVER_HOST",
-            "MangaPilot 中心服务",
-            "https://movie-pilot.org",
-        ),
-        (
-            "ocr_service",
-            "OCR_HOST",
-            "验证码识别服务",
-            "https://movie-pilot.org",
-        ),
-        (
-            "cookiecloud_service",
-            "COOKIECLOUD_HOST",
-            "CookieCloud 服务",
-            "https://movie-pilot.org/cookiecloud",
-        ),
-        (
-            "u115_auth_service",
-            "U115_AUTH_SERVER",
-            "115 授权服务",
-            "https://movie-pilot.org",
-        ),
-    )
-    for target_id, setting_key, service_name, default_url in services:
-        if setting_key == "COOKIECLOUD_HOST" and (
-            not settings("COOKIECLOUD_KEY", None)
-            or not settings("COOKIECLOUD_PASSWORD", None)
-            or settings("COOKIECLOUD_ENABLE_LOCAL", False)
-        ):
-            continue
-        url = str(settings(setting_key, default_url) or "").strip()
-        rule = _configured_service_rule(
-            target_id=target_id,
-            url=url,
-            icon="site",
-            proxy=True,
-            name_suffix=service_name,
-        )
-        if rule:
-            rules.append(rule)
     return rules

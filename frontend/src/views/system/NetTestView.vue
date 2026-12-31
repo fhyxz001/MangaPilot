@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import api from '@/api'
 import { getLogoUrl } from '@/utils/imageUtils'
-import moviePilotLogo from '@images/logo.png'
 import tvdb from '@images/logos/thetvdb.jpeg'
 import { useI18n } from 'vue-i18n'
 
@@ -33,15 +32,8 @@ interface Address {
   btndisable: boolean
 }
 
-/** 根据目标网址和图标标识解析本地品牌图标；MangaPilot 自有域名统一显示主 Logo。 */
-function resolveTargetImage(icon: string, address: string) {
-  try {
-    const hostname = new URL(address).hostname.toLowerCase()
-    if (hostname === 'movie-pilot.org' || hostname.endsWith('.movie-pilot.org')) return moviePilotLogo
-  } catch {
-    // 无法解析目标地址时继续根据图标标识回退。
-  }
-
+/** 根据图标标识解析本地品牌图标。 */
+function resolveTargetImage(icon: string) {
   if (icon === 'tvdb') return tvdb
   if (icon === 'site') return ''
   return getLogoUrl(icon)
@@ -66,7 +58,7 @@ async function loadTargets() {
 
   targets.value = result.map(item => ({
     id: item.id,
-    image: resolveTargetImage(item.icon, item.address),
+    image: resolveTargetImage(item.icon),
     name: item.name,
     address: item.address,
     status: 'Normal',

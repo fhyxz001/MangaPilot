@@ -105,7 +105,6 @@ const systemSettingsDefaults = {
     DB_BACKUP_ON_UPGRADE: true,
     // 媒体
     RECOGNIZE_PLUGIN_FIRST: false,
-    MEDIA_RECOGNIZE_SHARE: true,
     TMDB_API_DOMAIN: null,
     TMDB_API_KEY: null,
     BANGUMI_PROXY_ENABLE: false,

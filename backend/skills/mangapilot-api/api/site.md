@@ -53,14 +53,6 @@ Identity scope: `admin`; required role: `system_admin`.
 - `query`: none
 - `body`: `code` (string|null): 二步验证码或密钥; `password*` (string): 站点登录密码; `username*` (string): 站点登录用户名
 
-### `site.cookiecloud.sync`
-`POST /api/v1/site/cookiecloud`; policy effect: `external_side_effect`.
-Purpose: 启动已配置站点的 CookieCloud 同步。
-Identity scope: `admin`; required role: `system_admin`.
-- `path_params`: none
-- `query`: none
-- `body`: none
-
 ### `site.delete`
 `DELETE /api/v1/site/{site_id}`; policy effect: `destructive_write`.
 Purpose: 按持久化站点标识删除一个站点。
@@ -96,7 +88,7 @@ Identity scope: `admin`; required role: `system_admin`.
 
 ### `site.reset`
 `POST /api/v1/site/reset`; policy effect: `destructive_write`.
-Purpose: 删除全部已配置站点，并重新启动 CookieCloud 同步。
+Purpose: 删除全部已配置站点。
 Identity scope: `admin`; required role: `system_admin`.
 - `path_params`: none
 - `query`: none

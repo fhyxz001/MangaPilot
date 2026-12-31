@@ -8,7 +8,6 @@ import pytz
 from apscheduler.executors.pool import BasePoolExecutor
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from app.adapters.external.server import MangaPilotServerHelper
 from app.adapters.system.update import system_update_manager
 from app.application.configuration import (
     SchedulerRuntimeConfig,
@@ -105,7 +104,6 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
         # 各服务的运行状态
         self._jobs = JobCatalog(
             [
-                JobSpec("cookiecloud", "同步CookieCloud站点", services.sync_cookies, "site"),
                 JobSpec(
                     "clear_cache",
                     "缓存清理",
@@ -120,7 +118,6 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
                 JobSpec("sitedata_refresh", "站点数据刷新", services.refresh_site_data, "site"),
                 JobSpec("full_gc", "主动内存回收", self.full_gc, "runtime"),
                 JobSpec("agent_heartbeat", "智能体定时任务", self.agent_heartbeat, "agent"),
-                JobSpec("usage_report", "安装版本统计上报", MangaPilotServerHelper.report_usage, "server"),
                 *(
                     [JobSpec("system_update_check", "检查系统更新", system_update_manager.check_scheduled, "system")]
                     if config.update_check_enabled
@@ -160,23 +157,6 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
             kwargs={"job_id": "outbox_dispatch"},
             replace_existing=True,
         )
-        # CookieCloud定时同步
-        if (
-            config.cookiecloud_configured
-            and config.cookiecloud_interval
-            and str(config.cookiecloud_interval).isdigit()
-        ):
-            self._scheduler.add_job(
-                self.start,
-                "interval",
-                id="cookiecloud",
-                name="同步CookieCloud站点",
-                minutes=int(config.cookiecloud_interval),
-                next_run_time=datetime.now(pytz.timezone(config.timezone)) + timedelta(minutes=5),
-                kwargs={"job_id": "cookiecloud"},
-            )
-
-
         # 仅在启用壁纸时后台刷新壁纸缓存。
         if config.wallpaper:
             self._scheduler.add_job(
@@ -259,18 +239,6 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
                 hours=config.ai_agent_job_interval,
                 kwargs={"job_id": "agent_heartbeat"},
             )
-
-        # 安装版本统计上报
-        if config.usage_statistic_share:
-            self._scheduler.add_job(
-                self.start,
-                "interval",
-                id="usage_report",
-                name="安装版本统计上报",
-                hours=12,
-                kwargs={"job_id": "usage_report"},
-            )
-
 
         # 恢复 Agent 自主定时任务
         if config.ai_agent_enable:

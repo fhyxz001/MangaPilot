@@ -61,7 +61,6 @@ def configure_scheduler_services() -> None:
     site_chain = SiteChain()
     Scheduler().configure_services(
         SchedulerServices(
-            sync_cookies=site_chain.sync_cookies,
             clear_cache=scheduler_chain.clear_cache,
             cleanup_data=scheduler_chain.cleanup,
             run_modules=scheduler_chain.scheduler_job,

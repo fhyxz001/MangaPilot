@@ -23,13 +23,11 @@ Release channel: https://t.me/mangapilot_channel
 - Focuses on the core media automation flow: subscriptions, search, downloads, file organization, scraping, media server refresh, and notifications.
 - Uses a separated backend/frontend architecture: FastAPI for the backend and Vue 3 for the frontend.
 - Connects download clients, media servers, metadata providers, message channels, plugins, workflows, and AI Agent capabilities.
-- For feature details, screenshots, and product entry points, see https://movie-pilot.org
 
 ## Installation and Usage
 
-Docker is the recommended deployment model. V3 uses the dedicated `jxxghp/moviepilot-v3` image; V2 and legacy images keep their existing names. Compose examples, environment variables, volume mappings, and upgrade notes are maintained in the official wiki:
+Deploy MangaPilot with the [Docker Compose configuration](../docker-compose.yml) in the repository root. 115 sign-in uses a direct QR code flow.
 
-- Official wiki: https://wiki.movie-pilot.org
 - PostgreSQL setup: [docs/postgresql-setup.md](docs/postgresql-setup.md)
 
 MangaPilot can also be installed and managed from source with the local CLI:
@@ -62,8 +60,6 @@ Before contributing, read the repository rules and local environment guide, keep
 - Site API integration requirements (Chinese): [docs/site-api-integration.md](docs/site-api-integration.md), covering API capabilities, authentication, fields, and integration acceptance criteria for site developers.
 - New site adapter capture and Feature Request submission: [MoviePilot-Site-Collector](https://github.com/jxxghp/MoviePilot-Site-Collector/blob/main/docs/site-adapter-capture.md)
 - Site collector downloads: [independent repository Release](https://github.com/jxxghp/MoviePilot-Site-Collector/releases/latest), published only when collector inputs change.
-- REST API documentation: https://api.movie-pilot.org
-- Plugin development guide: https://wiki.movie-pilot.org/zh/plugindev
 
 ## Related Projects
 

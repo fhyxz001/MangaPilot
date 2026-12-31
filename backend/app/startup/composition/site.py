@@ -6,8 +6,6 @@ from contextlib import ExitStack, contextmanager
 from typing import Any, Callable, Iterator, Mapping, Optional, cast
 from urllib.parse import urljoin, urlsplit
 
-from app.adapters.external.cookiecloud import CookieCloudHelper
-from app.adapters.external.ocr import OcrHelper
 from app.adapters.network.browser import PlaywrightHelper
 from app.adapters.network.cloudflare import under_challenge
 from app.adapters.network.http import (
@@ -34,8 +32,6 @@ from app.application.rss import (
     reset_rss_site_port,
 )
 from app.application.security.cookie import (
-    CaptchaHttpPort,
-    CaptchaOcrPort,
     CookieBrowserPort,
     CookieResult,
     configure_cookie_ports,
@@ -45,7 +41,6 @@ from app.application.site.protocol import (
     SiteProtocolPort,
     configure_site_protocol_port,
     reset_site_protocol_port,
-    site_domain,
 )
 from app.application.torrent.download import (
     TorrentRequestError,
@@ -56,7 +51,6 @@ from app.application.torrent.download import (
 from app.chain.site import (
     SiteBrowserPort,
     SiteChallengePort,
-    SiteCookieCloudPort,
     SiteHttpPort,
     SiteResponsePort,
     configure_site_ports,
@@ -398,32 +392,6 @@ class _CookieBrowserAdapter:
         )
 
 
-class _CaptchaHttpAdapter:
-    """
-    用 RequestUtils 实现验证码图片下载窄端口。
-    """
-
-    def fetch(self, *, url: str, cookie: str, ua: str) -> Optional[bytes]:
-        """
-        下载验证码图片，仅向 Application 返回图片字节。
-        """
-        response = RequestUtils(ua=ua, cookies=cookie).get_res(url)
-        return response.content if response and response.content else None
-
-
-class _CaptchaOcrAdapter:
-    """
-    用 OcrHelper 实现验证码识别窄端口。
-    """
-
-    def recognize(self, image_data: bytes) -> str:
-        """
-        把原始验证码图片字节交给 OCR 服务识别。
-        """
-        text: str = OcrHelper().get_captcha_text(image_data=image_data)
-        return text
-
-
 class _TorrentHttpAdapter:
     """
     用 RequestUtils 实现单次种子下载的 HTTP 端口。
@@ -498,7 +466,7 @@ class _SiteHttpAdapter:
         GET 请求逐跳跟随重定向，同源或同主机默认端口的 HTTP 到 HTTPS 升级保留凭据，
         其它来源变更清除 Cookie 与认证头。重定向缺少目标、目标无效、出现环路或超过跳数上限时
         只记录来源地址的告警并提供 None，与请求失败的语义一致，
-        由调用方按无法打开站点处理，不能以异常中断 CookieCloud 同步等批量流程。
+        由调用方按无法打开站点处理，不能以异常中断批量流程。
 
         :param method: HTTP 请求方法
         :param url: 完整请求地址
@@ -591,18 +559,6 @@ class _SiteChallengeAdapter:
         return bool(under_challenge(html_text))
 
 
-class _SiteCookieCloudAdapter:
-    """
-    用 CookieCloudHelper 实现站点 Cookie 聚合端口。
-    """
-
-    def download(self) -> tuple[Optional[dict[str, str]], str]:
-        """
-        下载并返回 CookieCloud 的兼容二元结果。
-        """
-        return CookieCloudHelper(domain_resolver=site_domain).download()
-
-
 def configure_site_access_composition() -> None:
     """
     统一装配 RSS、登录、种子下载与站点链技术边。
@@ -621,15 +577,12 @@ def configure_site_access_composition() -> None:
         )
         configure_cookie_ports(
             browser=cast(CookieBrowserPort, _CookieBrowserAdapter()),
-            http=cast(CaptchaHttpPort, _CaptchaHttpAdapter()),
-            ocr=cast(CaptchaOcrPort, _CaptchaOcrAdapter()),
         )
         configure_torrent_port(_TorrentHttpAdapter)
         configure_site_ports(
             http=cast(SiteHttpPort, _SiteHttpAdapter()),
             browser=cast(SiteBrowserPort, _SiteBrowserAdapter()),
             challenge=cast(SiteChallengePort, _SiteChallengeAdapter()),
-            cookiecloud=cast(SiteCookieCloudPort, _SiteCookieCloudAdapter()),
         )
     except Exception:
         reset_site_access_composition()

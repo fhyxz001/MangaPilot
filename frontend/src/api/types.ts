@@ -293,108 +293,6 @@ export interface SubscribeDeletionResult {
   status: 'deleted'
 }
 
-// 订阅分享
-export interface SubscribeShare {
-  // 分享ID
-  id?: number
-  // 订阅ID
-  subscribe_id?: number
-  // 分享标题
-  share_title?: string
-  // 分享说明
-  share_comment?: string
-  // 分享人
-  share_user?: string
-  // 分享人唯一ID
-  share_uid?: string
-  // 订阅名称
-  name?: string
-  // 订阅年份
-  year?: string
-  // 订阅类型 电影/电视剧
-  type?: string
-  // 搜索关键字
-  keyword?: string
-  // 主媒体数据源
-  media_source?: MediaDataSource
-  // 数据源原生ID
-  media_id?: string
-  // 音乐实体类型：recording 单曲、album 专辑、artist 艺术家
-  music_type?: MusicEntityType
-  // 专辑总曲目数
-  total_tracks?: number
-  // 季号，未指定时后端可能返回 null
-  season?: number | null
-  // 海报
-  poster?: string
-  // 背景图
-  backdrop?: string
-  // 评分
-  vote?: number
-  // 描述
-  description?: string
-  // 过滤规则
-  filter?: string
-  // 包含
-  include?: string
-  // 排除
-  exclude?: string
-  // 质量
-  quality?: string
-  // 分辨率
-  resolution?: string
-  // 特效
-  effect?: string
-  // 总集数
-  total_episode?: number
-  // 时间
-  date?: string
-  // 自定义识别词
-  custom_words?: string
-  // 自定义媒体类别
-  media_category?: string
-  // 复用次数
-  count?: number
-  // 自定义剧集组
-  episode_group?: string
-}
-
-// 工作流分享
-export interface WorkflowShare {
-  // 分享ID
-  id?: string
-  // 工作流ID
-  workflow_id?: string
-  // 分享标题
-  share_title?: string
-  // 分享说明
-  share_comment?: string
-  // 分享人
-  share_user?: string
-  // 分享人唯一ID
-  share_uid?: string
-  // 工作流名称
-  name?: string
-  // 工作流描述
-  description?: string
-  // 定时器
-  timer?: string
-  // 触发类型：timer-定时触发 event-事件触发 manual-手动触发
-  trigger_type?: string
-  // 事件类型（当trigger_type为event时使用）
-  event_type?: string
-  // 动作列表（接口以JSON字符串返回，兼容数组形式）
-  actions?: WorkflowAction[] | string
-  // 动作流（接口以JSON字符串返回，兼容数组形式）
-  flows?: WorkflowFlow[] | string
-  // 上下文
-  context?: string
-  // 时间
-  date?: string
-  // 复用次数
-  count?: number
-}
-
 // 历史记录
 export interface TransferHistory {
   // ID
@@ -1382,12 +1280,6 @@ export interface Plugin {
   add_time?: number
   // 页面打开状态
   page_open?: boolean
-  // 平均评分
-  average_rating?: number
-  // 评分人数
-  rating_count?: number
-  // 当前安装实例评分
-  user_rating?: number | null
   // 共享代码和联邦资源的源插件 ID
   source_plugin_id?: string
   // 是否为共享源码的虚拟实例
@@ -1529,14 +1421,6 @@ export interface PluginRuntimeSummary {
 export interface PluginInstallOutcome {
   // 当前进程未能完整激活新安装的原生依赖
   restart_required: boolean
-}
-
-// 插件评分结果
-export interface PluginRating {
-  plugin_id: string
-  average_rating: number
-  rating_count: number
-  user_rating?: number | null
 }
 
 // 插件 Release 可安装版本
@@ -3141,10 +3025,6 @@ export interface RecognitionCacheData {
   recognized: number
   // 未识别数量
   unrecognized: number
-  // 共享识别成功命中数量
-  shared_recognized: number
-  // 是否开启共享识别
-  shared_recognize_enabled: boolean
   // 缓存数据
   data: RecognitionCacheItem[]
 }
@@ -3179,16 +3059,6 @@ export interface MusicRecognitionCacheData {
   unrecognized: number
   // 缓存数据
   data: MusicRecognitionCacheItem[]
-}
-
-// 订阅分享统计
-export interface SubscribeShareStatistics {
-  // 分享人
-  share_user?: string
-  // 分享数量
-  share_count?: number
-  // 总复用人次
-  total_reuse_count?: number
 }
 
 /** 后端 API 的固定 envelope；失败及无返回值操作允许 data 为 null。 */

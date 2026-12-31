@@ -11,7 +11,6 @@ from pydantic import ValidationError
 from app.api.dependencies.auth import (
     get_current_active_superuser,
     get_current_active_superuser_async,
-    get_current_active_user,
 )
 from app.api.principal import ApiPrincipal
 from app.api.response import CompatibleCountParam, CompatiblePageParam, ResponseAPIRouter
@@ -42,7 +41,6 @@ from app.schemas.channel import (
     NotificationRuleAccount,
 )
 from app.schemas.common import ManageRequest as _SchemaManageRequest
-from app.schemas.push import AppPushInstanceRequest, AppPushRequest, HarmonyAppPushRequest
 from app.schemas.response import Response as _SchemaResponse
 from app.schemas.system import NotificationConf
 
@@ -227,49 +225,6 @@ async def edit_channel_interaction(
     保存指定连接的机器人交互配置，接入方式须由连接能力支持。
     """
     return await _save_channel_resource(_channel_settings().edit_interaction(connection_id, request))
-
-
-@router.post("/app/instance", summary="轮换 App 通知实例凭据", response_model=_SchemaResponse[Dict[str, Any]])
-def manage_app_instance(request: AppPushInstanceRequest,
-                        current_user: ApiPrincipal = Depends(get_current_active_superuser)) -> _SchemaResponse[object]:
-    """
-    仅容器管理员能轮换整个实例的发送凭据，响应只包含结果，不下发密钥。
-    """
-    result = NotificationChain().manage_channel(channel="AppPush", action="rotate_instance", source=request.source,
-                                               owner=current_user.notification_identity, administrative=True)
-    return _SchemaResponse(success=bool(result.get("success")), message=result.get("message") or "", data=result.get("data"))
-
-
-@router.post("/app", summary="管理当前用户的 App 通知", response_model=_SchemaResponse[Dict[str, Any]])
-def manage_app_notification(
-    request: AppPushRequest,
-    current_user: ApiPrincipal = Depends(get_current_active_user),
-) -> _SchemaResponse[object]:
-    """
-    复用现有用户认证并强制注入账号通知身份，客户端不能操作其他用户设备。
-    """
-    if not current_user.notification_identity:
-        return _SchemaResponse(success=False, message="请完成数据库升级后重新登录")
-    params = request.model_dump(exclude={"action"})
-    result = NotificationChain().manage_channel(channel="AppPush", action=request.action,
-                                               owner=current_user.notification_identity, **params)
-    return _SchemaResponse(success=bool(result.get("success")), message=result.get("message") or "", data=result.get("data"))
-
-
-@router.post("/app/harmony", summary="管理当前用户的鸿蒙通知", response_model=_SchemaResponse[Dict[str, Any]])
-def manage_harmony_notification(
-    request: HarmonyAppPushRequest,
-    current_user: ApiPrincipal = Depends(get_current_active_user),
-) -> _SchemaResponse[object]:
-    """
-    仅凭已鉴权的账号确定设备归属。测试消息只发送到该安装。
-    """
-    if not current_user.notification_identity:
-        return _SchemaResponse(success=False, message="请完成数据库升级后重新登录")
-    params = request.model_dump(exclude={"action"})
-    result = NotificationChain().manage_channel(channel="AppPush", action=f"harmony_{request.action}",
-                                                owner=current_user.notification_identity, **params)
-    return _SchemaResponse(success=bool(result.get("success")), message=result.get("message") or "", data=result.get("data"))
 
 
 def _normalize_configs(value: list[NotificationConf], *, validate_identities: bool = True) -> list[dict[str, Any]]:

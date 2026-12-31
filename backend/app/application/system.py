@@ -21,7 +21,6 @@ from app.schemas.system import SystemUpdateStatus, SystemUpdateTarget
 from app.schemas.types import SystemConfigKey
 
 if TYPE_CHECKING:
-    from app.application.community.medals import CommunityMedalService
     from app.application.rules import AsyncRuleGroupMutationService
 
 _DATABASE_BACKUP_SETTING_KEYS = {
@@ -123,28 +122,6 @@ class ConfigurationEventPort(Protocol):
 
         :param key: 已提交变更的系统配置键
         :param value: 已持久化的配置值，None 表示无附加值或值为空
-        """
-        ...
-
-
-class ServerInfoPort(Protocol):
-    """
-    MangaPilot Server 查询能力的最小端口。
-    """
-
-    async def user_global(self) -> dict[str, Any]:
-        """
-        返回当前用户的服务端权限投影。
-
-        :return: 当前用户在 MangaPilot Server 上的权限与权益数据
-        """
-        ...
-
-    async def usage(self) -> dict[str, Any]:
-        """
-        返回匿名安装版本统计。
-
-        :return: MangaPilot Server 提供的匿名安装版本统计数据
         """
         ...
 
@@ -283,14 +260,12 @@ class SystemService:
         system_config: SystemConfigService,
         logs: SystemLogPort,
         events: ConfigurationEventPort,
-        server: ServerInfoPort,
         releases: ReleaseCatalogPort,
         features: RuntimeFeaturePort,
         control: SystemControlPort,
         updates: SystemUpdatePort,
         llm: LlmCapabilityPort,
         rule_group_mutation: Callable[[], AbstractAsyncContextManager[AsyncRuleGroupMutationService]],
-        github_community: CommunityMedalService | None = None,
     ) -> None:
         """
         保存由启动组合根注入的全部外部端口。
@@ -299,14 +274,12 @@ class SystemService:
         self._system_config = system_config
         self._logs = logs
         self._events = events
-        self._server = server
         self._releases = releases
         self._features = features
         self._control = control
         self._updates = updates
         self._llm = llm
         self._rule_group_mutation = rule_group_mutation
-        self.github_community = github_community
 
     async def publish_config_changed(
         self,
@@ -355,8 +328,6 @@ class SystemService:
         result = self.settings.update_many(env)
         success_updates = {key: value for key, value in result.items() if value[0]}
         failed_updates = {key: value for key, value in result.items() if value[0] is False}
-        if self.github_community is not None and {"GITHUB_TOKEN", "COMMUNITY_MEDALS_ENABLE"}.intersection(success_updates):
-            self.github_community.invalidate()
         if failed_updates:
             if success_updates:
                 # update_many 已经逐项提交，部分失败不能吞掉已成功配置的实时重载。
@@ -469,18 +440,6 @@ class SystemService:
                 else None
             )
             return SystemOperationResult(False, str(error), data)
-
-    async def user_global(self) -> dict[str, Any]:
-        """
-        返回 MangaPilot Server 用户权限投影。
-        """
-        return await self._server.user_global()
-
-    async def usage(self) -> dict[str, Any]:
-        """
-        返回安装版本统计。
-        """
-        return await self._server.usage()
 
     async def releases(self) -> list[dict[str, Any]] | None:
         """

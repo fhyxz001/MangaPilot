@@ -621,40 +621,6 @@ class U115Pan(StorageBase, metaclass=Singleton):
             return access_token
 
     @storage_authorization(begin=True)
-    def generate_auth_url(self) -> Tuple[dict[str, Any], str]:
-        """
-        向配置的授权服务申请 OAuth2 登录地址。
-
-        state 仅保存在当前实例内存，后续登录轮询依赖同一实例。
-
-        :return: 包含 authUrl 和 state 的字典及空错误文本；失败时返回空字典和原因
-        """
-        try:
-            resp = self._request_utils.get_res(
-                f"{get_runtime_setting('U115_AUTH_SERVER')}/u115/auth_url"
-            )
-            if resp is None:
-                return {}, "无法连接到授权服务器"
-
-            result = resp.json()
-            if not result.get("success"):
-                return {}, result.get("message", "获取授权URL失败")
-
-            data = result.get("data", {})
-            auth_url = data.get("auth_url")
-            state = data.get("state")
-
-            if not auth_url or not state:
-                return {}, "授权服务器返回数据不完整"
-
-            self._auth_state = {"state": state}
-
-            return {"authUrl": auth_url, "state": state}, ""
-        except HttpRequestError as e:
-            logger.error(f"【115】获取授权 URL 失败: {str(e)}")
-            return {}, f"获取授权 URL 失败: {str(e)}"
-
-    @storage_authorization(begin=True)
     def generate_qrcode(self) -> Tuple[dict[str, Any], str]:
         """
         使用 SHA256 校验值申请设备授权二维码。
@@ -692,15 +658,11 @@ class U115Pan(StorageBase, metaclass=Singleton):
     @storage_authorization()
     def check_login(self) -> Tuple[dict[str, Any], str]:
         """
-        按当前授权方式轮询登录状态，并在成功时保存令牌。
+        轮询 115 设备二维码状态，确认后直接交换并保存令牌。
 
-        存在 OAuth2 state 时调用授权服务，否则查询二维码状态；二维码令牌交换异常可能向上传播。
-
+        :raises Exception: 设备码交换令牌失败
         :return: 状态与提示字典及空错误文本；缺少授权或请求失败时返回空字典和原因
         """
-        if self._auth_state and self._auth_state.get("state"):
-            return self.__check_oauth_login()
-
         if not self._auth_state:
             return {}, "生成二维码失败"
         try:
@@ -729,51 +691,6 @@ class U115Pan(StorageBase, metaclass=Singleton):
             }, ""
         except HttpRequestError as e:
             return {}, str(e)
-
-    def __check_oauth_login(self) -> Tuple[dict[str, Any], str]:
-        """
-        查询授权服务并转换为统一的数字登录状态。
-
-        成功时持久化访问令牌、刷新令牌和有效时间；成功或过期后清除内存授权状态。
-
-        :return: 状态 2 表示成功、-1 表示过期、0 表示等待；失败时返回空字典和错误文本
-        """
-        state = self._auth_state.get("state")
-        if not state:
-            return {}, "state为空"
-
-        try:
-            resp = self._request_utils.get_res(
-                f"{get_runtime_setting('U115_AUTH_SERVER')}/u115/token", params={"state": state}
-            )
-            if resp is None:
-                return {}, "无法连接到授权服务器"
-
-            result = resp.json()
-            status = result.get("status", "pending")
-
-            if status == "completed":
-                data = result.get("data", {})
-                if data:
-                    self.set_config(
-                        {
-                            "refresh_time": int(time.time()),
-                            "access_token": data.get("access_token"),
-                            "refresh_token": data.get("refresh_token"),
-                            "expires_in": data.get("expires_in"),
-                        }
-                    )
-                    self._auth_state = {}
-                    return {"status": 2, "tip": "授权成功"}, ""
-                return {}, "授权服务器返回数据不完整"
-            elif status == "expired":
-                self._auth_state = {}
-                return {"status": -1, "tip": result.get("message", "授权已过期")}, ""
-            else:
-                return {"status": 0, "tip": "等待用户授权"}, ""
-        except Exception as e:
-            logger.error(f"【115】检查授权状态失败: {str(e)}")
-            return {}, f"检查授权状态失败: {str(e)}"
 
     def __get_access_token(self) -> dict[str, Any]:
         """

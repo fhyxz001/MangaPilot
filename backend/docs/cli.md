@@ -462,7 +462,7 @@ mangapilot version
 - 前端默认监听 `NGINX_PORT`，默认值 `3000`
 - 后端默认监听 `PORT`，默认值 `3001`
 - `TRANSFER_TASK_TIMEOUT` 控制外部异步接管的运行中整理任务失活超时，单位为分钟，默认 `120`，设为 `0` 可禁用；主程序整理线程仍在直接执行的任务不受此项清理
-- 前端通过 `service.js` 代理 `/api` 与 `/cookiecloud` 到后端
+- 前端通过 `service.js` 代理 `/api` 到后端
 - 本地前端代理在启动时会先确认后端可用；如果后端长时间不可用，前端也会自动退出，避免只剩半套服务
 
 离线诊断：
@@ -548,7 +548,6 @@ mangapilot config set MUSIC_TRACK_MATCH fallback_ignore_duration
 如需继续签到和刷新账号状态，可在同一页面开启“关闭音乐后保留站点访问”，或设置
 `mangapilot config set MUSIC_SITE_ACCESS_ENABLE true`。该选项默认关闭，保存后立即生效；
 它允许已接入的纯音乐站点继续访问，不会开启音乐搜索、订阅、下载、整理及音乐库同步。
-CookieCloud 不自动探测或添加纯音乐站点，也不会重新创建已停用站点；需要音乐站点时请手工添加。
 插件通过宿主模块及网络 SDK 调用时遵循相同约束；自行使用第三方网络库的插件需单独停用相关任务。
 
 `MUSIC_LOCAL_COVER_ENABLE` 开启时，下载器监控和文件系统监控的自动音乐整理会同步同目录中

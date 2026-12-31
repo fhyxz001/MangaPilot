@@ -6,7 +6,6 @@ import base64
 import re
 import threading
 from contextlib import AbstractContextManager
-from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Tuple, Union
@@ -16,13 +15,12 @@ from lxml import etree
 
 from app.application.configuration import get_configured_system_config
 from app.application.messaging.site import SiteInteractionHandler
-from app.application.rss import RssHelper, ensure_site_rss
+from app.application.rss import ensure_site_rss
 from app.application.security.cookie import CookieHelper
 from app.application.site.access import site_access_allowed, site_url_access_allowed
 from app.application.site.contract import (
     SiteCookieLoginSource,
     SiteMutation,
-    SiteRepository,
     SiteSnapshot,
     SiteUserDataMutation,
 )
@@ -43,34 +41,6 @@ from app.runtime.stop import runtime_stop_state
 from app.schemas.message import Message
 from app.schemas.site import SiteUserData
 from app.schemas.types import EventType, MessageType, NotificationChannel
-
-# 记录当前 CookieCloud 同步内调用 SiteChain.test() 时是否实际校验了站点 Cookie。
-_COOKIE_VERIFIED_PROBE: ContextVar[Optional[list[bool]]] = ContextVar(
-    "site_cookie_verified_probe",
-    default=None,
-)
-
-
-def _normalize_cookie_pairs(cookie: Optional[str]) -> tuple[tuple[str, str], ...]:
-    """
-    将分号分隔的 Cookie 文本规范化为有序键值对，忽略空白与排列顺序差异。
-
-    :param cookie: 原始 Cookie 请求头文本
-    :return: 按键值稳定排序的 Cookie 二元组序列
-    """
-    if not cookie:
-        return ()
-    pairs: list[tuple[str, str]] = []
-    for segment in str(cookie).split(";"):
-        item = segment.strip()
-        if not item:
-            continue
-        if "=" in item:
-            name, value = item.split("=", 1)
-            pairs.append((name.strip(), value.strip()))
-        else:
-            pairs.append((item, ""))
-    return tuple(sorted(pairs))
 
 
 class SiteResponsePort(Protocol):
@@ -180,21 +150,6 @@ class SiteChallengePort(Protocol):
         ...
 
 
-class SiteCookieCloudPort(Protocol):
-    """
-    声明 CookieCloud 同步入口的最小能力。
-    """
-
-    def download(self) -> Tuple[Optional[dict[str, str]], str]:
-        """
-        下载并解密按站点域名聚合的 Cookie。
-
-        :return: 按站点域名聚合的 Cookie 映射与错误说明；配置或请求失败时映射为 None，
-            无数据或解密失败时可为空字典，成功时错误说明为空字符串
-        """
-        ...
-
-
 @dataclass(frozen=True, slots=True)
 class _SiteAccessPorts:
     """
@@ -203,26 +158,11 @@ class _SiteAccessPorts:
     :param http: 有界 HTTP 响应访问端口
     :param browser: 站点页面浏览器渲染端口
     :param challenge: 站点页面挑战特征检测端口
-    :param cookiecloud: CookieCloud 下载和解密端口
     """
 
     http: SiteHttpPort
     browser: SiteBrowserPort
     challenge: SiteChallengePort
-    cookiecloud: SiteCookieCloudPort
-
-
-@dataclass(frozen=True, slots=True)
-class _SiteConnectionResponse:
-    """
-    保存 CookieCloud 新站点探测完成后的必要响应数据。
-
-    :param status_code: 新站点探测得到的 HTTP 状态码
-    :param text: 已复制的页面正文，用于登录状态与站点数据识别
-    """
-
-    status_code: int
-    text: str
 
 
 _site_ports_lock = threading.Lock()
@@ -234,7 +174,6 @@ def configure_site_ports(
     http: SiteHttpPort,
     browser: SiteBrowserPort,
     challenge: SiteChallengePort,
-    cookiecloud: SiteCookieCloudPort,
 ) -> None:
     """
     由启动组合根一次发布站点链的全部技术端口。
@@ -244,7 +183,6 @@ def configure_site_ports(
         http=http,
         browser=browser,
         challenge=challenge,
-        cookiecloud=cookiecloud,
     )
     with _site_ports_lock:
         _site_ports = ports
@@ -518,253 +456,6 @@ class SiteChain(InteractionChainMixin, ChainBase):
                 del html
         return favicon_url, None
 
-    def sync_cookies(
-            self,
-            manual: bool = False,
-            progress_callback: Optional[Callable[..., None]] = None,
-    ) -> Tuple[bool, str]:
-        """
-        通过CookieCloud同步站点Cookie
-
-        :param manual: 是否手动同步
-        :param progress_callback: 定时服务进度更新回调
-        """
-
-        logger.info("开始同步CookieCloud站点 ...")
-        if progress_callback:
-            progress_callback(value=0, text="开始下载 CookieCloud 数据 ...")
-        cookies, msg = _site_ports_snapshot().cookiecloud.download()
-        if not cookies:
-            logger.error(f"CookieCloud同步失败：{msg}")
-            if progress_callback:
-                progress_callback(value=100, text=f"CookieCloud同步失败：{msg}")
-            if manual:
-                self.messagehelper.put(msg, title="CookieCloud同步失败", role="system", level="error")
-            return False, msg
-        siteshelper = SitesHelper()
-        repository = self.site_repository
-        rsshelper = RssHelper()
-        total_num = len(cookies)
-        update_count = add_count = fail_count = 0
-        for index, (domain, cookie) in enumerate(cookies.items(), start=1):
-            if runtime_stop_state.is_system_stopped:
-                logger.info("系统正在停止，中断CookieCloud同步")
-                return False, "系统正在停止，同步被中断"
-            if progress_callback:
-                progress_callback(
-                    value=(index - 1) / total_num * 100 if total_num else 100,
-                    text=f"正在同步 CookieCloud 站点（{index}/{total_num}）{domain} ...",
-                    data={
-                        "total": total_num,
-                        "finished": index - 1,
-                        "current": domain,
-                    },
-                )
-
-            indexer = siteshelper.get_indexer(domain)
-            site_info = repository.get_by_domain(domain)
-            updated, added, failed, should_finalize = self._sync_cookiecloud_domain(
-                domain=domain,
-                cookie=cookie,
-                indexer=indexer,
-                site_info=site_info,
-                repository=repository,
-                rsshelper=rsshelper,
-            )
-            update_count += updated
-            add_count += added
-            fail_count += failed
-            if not should_finalize:
-                continue
-
-            if indexer:
-                self.eventmanager.send_event(EventType.SiteUpdated, {
-                    "domain": domain,
-                })
-            if progress_callback:
-                progress_callback(
-                    value=index / total_num * 100 if total_num else 100,
-                    text=f"CookieCloud 站点（{index}/{total_num}）同步完成",
-                    data={"total": total_num, "finished": index},
-                )
-        ret_msg = f"更新了{update_count}个站点，新增了{add_count}个站点"
-        if fail_count > 0:
-            ret_msg += f"，{fail_count}个站点添加失败，下次同步时将重试，也可以手动添加"
-        if manual:
-            self.messagehelper.put(ret_msg, title="CookieCloud同步成功", role="system", level="success")
-        logger.info(f"CookieCloud同步成功：{ret_msg}")
-        if progress_callback:
-            progress_callback(value=100, text=f"CookieCloud同步成功：{ret_msg}")
-        return True, ret_msg
-
-    def _sync_cookiecloud_domain(
-            self,
-            domain: str,
-            cookie: str,
-            indexer: Optional[dict[str, Any]],
-            site_info: Optional[SiteSnapshot],
-            repository: SiteRepository,
-            rsshelper: RssHelper,
-    ) -> Tuple[int, int, int, bool]:
-        """
-        处理单个域名，并返回计数与是否继续发送更新事件。
-        """
-        if site_info and not site_info.is_active:
-            return 0, 0, 0, False
-        if indexer and (not site_access_allowed(indexer) or (
-            site_info is None and site_rules.is_music_only_site(indexer)
-        )):
-            # 纯音乐站点由用户手工接入，CookieCloud 不发起探测或自动创建。
-            return 0, 0, 0, False
-        if site_info and site_info.is_active:
-            if self._should_skip_cookiecloud_update(domain, cookie, site_info):
-                if not site_info.public and not str(site_info.rss or "").strip():
-                    ensure_site_rss(domain, repository, helper=rsshelper)
-                return 0, 0, 0, False
-            logger.info(f"更新站点 {domain} Cookie ...")
-            updated = repository.update_cookie(domain=domain, cookies=cookie)
-            if updated.success:
-                ensure_site_rss(domain, repository, helper=rsshelper)
-            return 1, 0, 0, True
-        if not indexer:
-            return 0, 0, 0, True
-        if self._cookiecloud_blacklisted(domain):
-            logger.warning(f"站点 {domain} 已在黑名单中，不添加站点")
-            return 0, 0, 0, False
-        domain_url = self._cookiecloud_indexer_domain(indexer, domain)
-        login_url = site_rules.resolve_page_url(domain_url, indexer.get("login_path"))
-        proxy, response = self._cookiecloud_connect(login_url, cookie, indexer)
-        if response is None:
-            return 0, 0, 1, False
-        if response.status_code not in [200, 500, 403]:
-            logger.warning(f"站点 {indexer.get('name')} 连接状态码：{response.status_code}，无法添加站点")
-            return 0, 0, 1, False
-        if not indexer.get("public") and not SiteUtils.is_logged_in(response.text):
-            logger.warning(f"站点 {indexer.get('name')} 登录失败，无法添加站点")
-            return 0, 0, 1, False
-        added = repository.add(SiteMutation({
-            "name": indexer.get("name"),
-            "url": domain_url,
-            "domain": domain,
-            "cookie": cookie,
-            "rss": None,
-            "proxy": 1 if proxy else 0,
-            "public": 1 if indexer.get("public") else 0,
-        }))
-        if not added.success:
-            logger.warning(f"站点 {domain} 添加失败：{added.message}")
-            return 0, 0, 1, False
-        ensure_site_rss(domain, repository, helper=rsshelper)
-        return 0, 1, 0, True
-
-    def _should_skip_cookiecloud_update(
-            self,
-            domain: str,
-            cookie: str,
-            site_info: SiteSnapshot,
-    ) -> bool:
-        """
-        判断已激活站点是否可直接跳过 CookieCloud 的 Cookie 覆盖。
-
-        仅当连通性测试通过且本次检测实际校验了 Cookie 登录态（或公开站点无需登录）时直接跳过；
-        对于仅通过 API Key 或 Token 探活的适配器，若 CookieCloud 携带了与本地不同的非空 Cookie，
-        仍需写入更新，避免依赖 Cookie 的签到等功能在过期后无法自愈。
-
-        :param domain: 规范化站点域名
-        :param cookie: CookieCloud 拉取到的 Cookie 文本
-        :param site_info: 当前已保存的站点快照
-        :return: True 表示跳过写入，False 表示应写入 CookieCloud Cookie
-        """
-        probe: list[bool] = []
-        token = _COOKIE_VERIFIED_PROBE.set(probe)
-        try:
-            status, _ = self.test(domain)
-        finally:
-            _COOKIE_VERIFIED_PROBE.reset(token)
-        if not status:
-            return False
-        cookie_verified = probe[-1] if probe else True
-        if site_info.public or cookie_verified:
-            logger.info(f"站点【{site_info.name}】连通性正常，不同步CookieCloud数据")
-            return True
-        incoming_cookie = str(cookie or "").strip()
-        if not incoming_cookie:
-            logger.info(f"站点【{site_info.name}】连通性正常，CookieCloud 无有效 Cookie，不同步CookieCloud数据")
-            return True
-        if _normalize_cookie_pairs(getattr(site_info, "cookie", None)) == _normalize_cookie_pairs(incoming_cookie):
-            logger.info(f"站点【{site_info.name}】连通性正常且 Cookie 未变化，不同步CookieCloud数据")
-            return True
-        logger.info(f"站点【{site_info.name}】连通性检测未校验 Cookie，正在同步 CookieCloud 数据 ...")
-        return False
-
-    def _cookiecloud_blacklisted(self, domain: str) -> bool:
-        """
-        判断域名是否命中 CookieCloud 黑名单。
-        """
-        blacklist = self.runtime_config.cookiecloud_blacklist
-        return bool(blacklist) and any(
-            site_domain(domain) == site_domain(item)
-            for item in str(blacklist).split(",")
-        )
-
-    @staticmethod
-    def _cookiecloud_indexer_domain(indexer: dict[str, Any], sub_domain: str) -> str:
-        """
-        根据索引器主域名和扩展域名解析实际访问地址。
-        """
-        indexer_domain = indexer.get("domain")
-        if isinstance(indexer_domain, str) and site_domain(indexer_domain) == sub_domain:
-            return indexer_domain
-        ext_domains = indexer.get("ext_domains")
-        if isinstance(ext_domains, list):
-            for ext_domain in ext_domains:
-                if isinstance(ext_domain, str) and site_domain(ext_domain) == sub_domain:
-                    return ext_domain
-        return sub_domain
-
-    def _cookiecloud_connect(
-        self, domain_url: str, cookie: str, indexer: dict[str, Any]
-    ) -> Tuple[bool, Optional[_SiteConnectionResponse]]:
-        """
-        连接新站点，必要时通过已配置代理重试。
-        """
-        ua = site_rules.resolve_site_user_agent(
-            indexer.get("ua"),
-            getattr(self.runtime_config, "site_user_agent", None),
-            self.runtime_config.user_agent,
-        )
-        with _open_site_response(
-            method="GET",
-            url=domain_url,
-            cookie=cookie,
-            ua=ua,
-        ) as response:
-            if response is not None or not self.runtime_config.proxy_host:
-                return False, self._site_connection_response(response)
-        logger.info(f"站点 {indexer.get('name')} 初次连接失败，尝试通过代理重试...")
-        with _open_site_response(
-            method="GET",
-            url=domain_url,
-            cookie=cookie,
-            ua=ua,
-            proxies=self.runtime_config.proxy,
-        ) as response:
-            return True, self._site_connection_response(response)
-
-    @staticmethod
-    def _site_connection_response(
-        response: Optional[SiteResponsePort],
-    ) -> Optional[_SiteConnectionResponse]:
-        """
-        在关闭响应前投影 CookieCloud 新站点探测所需字段。
-        """
-        if response is None:
-            return None
-        return _SiteConnectionResponse(
-            status_code=response.status_code,
-            text=response.text,
-        )
-
     @eventmanager.register(EventType.SiteUpdated)
     def complete_site_rss(self, event: Event) -> None:
         """
@@ -910,12 +601,10 @@ class SiteChain(InteractionChainMixin, ChainBase):
             result: Optional[SiteConnectionResult] = self.run_module(
                 "test_site", site={**indexer, **current_site, "domain": site_info.url}, raise_exception=True,
             )
-            cookie_verified = False
             if result is None:
                 state, message = False, "站点 Module 未提供连接检测结果"
             elif result.supported:
                 state, message = result.success, result.message
-                cookie_verified = result.cookie_verified
             else:
                 state, message = self.__test(
                     replace(
@@ -923,10 +612,6 @@ class SiteChain(InteractionChainMixin, ChainBase):
                         url=site_rules.resolve_page_url(site_info.url, indexer.get("login_path")),
                     )
                 )
-                cookie_verified = not site_info.public
-            probe = _COOKIE_VERIFIED_PROBE.get()
-            if probe is not None:
-                probe.append(cookie_verified)
             seconds = (datetime.now() - start_time).seconds
             if state:
                 repository.success(domain=domain, seconds=seconds)

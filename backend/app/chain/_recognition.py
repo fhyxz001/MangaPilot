@@ -6,79 +6,13 @@ MediaInfo（或 None 当显式身份不完整），不再调用识别模块、�
 或插件补充事件。
 """
 
-from typing import Any, ClassVar, Optional, Protocol, cast
+from typing import Any, ClassVar, Optional
 
 from app.chain._contracts import ChainRuntimeMixinHost
 from app.domain.context import MediaInfo
 from app.domain.meta.metabase import MetaBase
 from app.runtime.log import logger
 from app.schemas.types import MediaSource, MediaType
-
-
-class RecognitionSharePort(Protocol):
-    """
-    共享识别端口兼容协议（识别已去除，恒不装配）。
-    """
-
-    def report_recognize_share(self, *args: Any, **kwargs: Any) -> bool:
-        """
-        上报共享识别结果（桩协议）。
-        """
-        ...
-
-    async def async_report_recognize_share(self, *args: Any, **kwargs: Any) -> bool:
-        """
-        异步上报共享识别结果（桩协议）。
-        """
-        ...
-
-    def query_recognize_share(self, *args: Any, **kwargs: Any) -> Optional[dict[str, Any]]:
-        """
-        查询共享识别结果（桩协议）。
-        """
-        ...
-
-    async def async_query_recognize_share(self, *args: Any, **kwargs: Any) -> Optional[dict[str, Any]]:
-        """
-        异步查询共享识别结果（桩协议）。
-        """
-        ...
-
-    def to_recognize_params(self, *args: Any, **kwargs: Any) -> Optional[dict[str, Any]]:
-        """
-        转换共享结果参数（桩协议）。
-        """
-        ...
-
-
-_recognition_share_port: Optional[RecognitionSharePort] = None
-
-
-def configure_recognition_share_port(
-        port: RecognitionSharePort,
-) -> Optional[RecognitionSharePort]:
-    """
-    装配共享识别端口兼容入口，返回旧实现。
-
-    :param port: 端口实现
-    :return: 此前装配的端口
-    """
-    global _recognition_share_port
-    previous = _recognition_share_port
-    _recognition_share_port = port
-    return previous
-
-
-def reset_recognition_share_port(
-        port: Optional[RecognitionSharePort] = None,
-) -> None:
-    """
-    恢复共享识别端口兼容入口。
-
-    :param port: 要恢复的端口，省略时回到未装配状态
-    """
-    global _recognition_share_port
-    _recognition_share_port = port
 
 
 def _empty_mediainfo(meta: Optional[MetaBase], mtype: Optional[MediaType]) -> MediaInfo:

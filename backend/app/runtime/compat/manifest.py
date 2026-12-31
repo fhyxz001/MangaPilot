@@ -496,10 +496,6 @@ MODULE_ALIASES: Dict[str, ModuleAlias] = {
         target="app.application.security.cookie", replacement="app.application.security.cookie",
         introduced="v3.0.0", owner="application",
     ),
-    "app.helper.cookiecloud": ModuleAlias(
-        target="app.sdk._legacy.cookiecloud", replacement="app.sdk._legacy.cookiecloud",
-        introduced="v3.0.0", owner="sdk",
-    ),
     "app.helper.directory": ModuleAlias(
         target="app.application.directory", replacement="app.application.directory",
         introduced="v3.0.0", owner="application",
@@ -557,10 +553,6 @@ MODULE_ALIASES: Dict[str, ModuleAlias] = {
         target="app.application.notification", replacement="app.sdk.services",
         introduced="v3.0.0", owner="application",
     ),
-    "app.helper.ocr": ModuleAlias(
-        target="app.adapters.external.ocr", replacement="app.adapters.external.ocr",
-        introduced="v3.0.0", owner="adapters",
-    ),
     "app.helper.package": ModuleAlias(
         target="app.adapters.system.package",
         replacement="app.adapters.system.package",
@@ -599,10 +591,6 @@ MODULE_ALIASES: Dict[str, ModuleAlias] = {
     "app.helper.scraper": ModuleAlias(
         target="app.domain.scraper", replacement="app.domain.scraper",
         introduced="v3.0.0", owner="domain",
-    ),
-    "app.helper.server": ModuleAlias(
-        target="app.adapters.external.server", replacement="app.adapters.external.server",
-        introduced="v3.0.0", owner="adapters",
     ),
     "app.helper.service": ModuleAlias(
         target="app.sdk.services",

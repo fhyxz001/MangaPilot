@@ -57,12 +57,6 @@ class Scheduler(
         "WALLPAPER",
         "WALLPAPER_IMAGE_URL",
         "CUSTOMIZE_WALLPAPER_API_URL",
-        "COOKIECLOUD_INTERVAL",
-        # 凭据补全或清空时重建任务，避免未配置时定时刷失败日志。
-        "COOKIECLOUD_HOST",
-        "COOKIECLOUD_KEY",
-        "COOKIECLOUD_PASSWORD",
-        "COOKIECLOUD_ENABLE_LOCAL",
         "SITEDATA_REFRESH_INTERVAL",
         "AI_AGENT_ENABLE",
         "AI_AGENT_JOB_INTERVAL",
@@ -77,7 +71,6 @@ class Scheduler(
         "DATA_CLEANUP_OUTBOX_DEAD_DAYS",
         "DB_BACKUP_ENABLE",
         "DB_BACKUP_CRON",
-        "USAGE_STATISTIC_SHARE",
         "MANGAPILOT_AUTO_UPDATE",
         "AUTO_UPDATE_RESOURCE",
     }

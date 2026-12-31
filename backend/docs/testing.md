@@ -74,11 +74,6 @@ focused 测试验证，不要求启动产品全套测试。
 重载窗口和关闭超时保留 owner。父事件完成表示投递记录已持久化，实际执行结果以
 `event.handler.*` 子记录为准；这些离线测试不代表真实插件或媒体服务器验收。
 
-AppPush 的所有用户范围由 `tests/integration/messaging/test_notification_routing_parity.py` 验证：下载、入库和订阅消息
-经同步、异步与持久事件入口到达真实渠道；明确用户和管理员范围保持隔离，组合范围不重复发送。
-`tests/integration/security/test_user_repository.py` 使用临时数据库验证接收集合只含启用账号的不可变身份，
-`tests/modules/apppush/test_apppush.py` 验证无明确范围时不广播，以及单账号投递失败不阻断其他账号；投递 HTTP 均使用替身。
-
 `tests/db/queries/test_db_error_diagnostics.py` 在临时 SQLite 的同步及异步连接池中注入
 `SQLITE_IOERR_SHORT_READ`：失败事务保留原始异常、不自动重放写入，后续独立事务
 使用新连接恢复；锁争用和约束错误不触发额外的连接失效。
@@ -147,12 +142,7 @@ AniList 直接访问官方 GraphQL 接口，不再探测 `trace.moe/anilist/`。
 API 连接失败或返回 HTTP 错误时，连通性提示指出实际接口主机；网页解析成功不能代替
 API 验证。错误提示和搜索告警不得输出地址中的账号、密码或查询令牌。测试不使用真实站点凭据。
 
-社区勋章使用 `tests/integration/community/test_community_medal_background.py` 验证启动主动预热、无人访问时的六小时
-更新、失败后的自动重试及 TaskRegistry 关闭。外部下载或远端开关被屏障阻塞时，查询必须在
-屏障释放前返回当前快照；冷启动通过 `refreshing` 表示后台尚未完成，不能把刷新锁或网络等待
-转移到页面请求。`tests/integration/community/test_community_medals.py` 保留凭据隔离、有效开关和名单协议覆盖。
-
-测试**禁止**发起任何真实外部请求，包括但不限于 TMDB（`api.themoviedb.org`）、LLM 目录（`models.dev`）、下载器、媒体服务器、MP 服务器（`movie-pilot.org` 的共享识别 API）、以及任意外链图片/资源。**验收标准是全量跑测零真实出站**。
+测试**禁止**发起任何真实外部请求，包括但不限于 TMDB（`api.themoviedb.org`）、LLM 目录（`models.dev`）、下载器、媒体服务器、以及任意外链图片/资源。**验收标准是全量跑测零真实出站**。
 
 两种标准做法：
 
@@ -349,7 +339,7 @@ MP 曾确认选中（下载历史 note 中的 `confirmed_selection`）、现在�
 
 `tests/integration/site/test_rss_recovery.py` 离线回放 RSS 自动补全和续期：真实 HTTP 响应真假语义、HTML 包装的
 明确过期提示、合法空订阅与登录页区分、相对地址、重复筛选参数和完整认证值替换，
-以及 CookieCloud、手工更新事件和登录更新入口。虚拟时钟验证失败退避、每日通知去重与
+以及 手工更新事件和登录更新入口。虚拟时钟验证失败退避、每日通知去重与
 配置变更后的即时重试；真实线程屏障验证同站合并且不阻塞其他站点，验证资源直接供同轮使用。
 `tests/integration/site/test_site_repository.py` 在临时 SQLite 中验证新链接提交、NULL 条件比较、并发配置修改
 及删除重建的保护，并验证 Oper 仍由调用方决定提交或回滚。测试不使用真实凭据、不连接站点，
@@ -620,7 +610,7 @@ PR 的 architecture job 运行同一全量维护检查并上传报告，Git base
 音乐开关默认开启并支持即时重载。关闭场景覆盖模块/插件调度前的拒绝、音乐订阅与整理、
 媒体库搜索和独立同步任务，以及网络 SDK 在创建请求前按策略阻断纯音乐站点。
 `MUSIC_SITE_ACCESS_ENABLE` 默认关闭，开启后保留站点访问与账号状态刷新，音乐业务仍受总开关约束。混合站点和影视分支
-保持可用；CookieCloud 不自动探测/接入新发现的纯音乐站点，也不重新激活停用站点。
+保持可用。
 `tests/application/site/test_site_access.py` 专门覆盖域名匹配与 SDK 边界，复用模块、音乐、
 媒体库及调度责任域的现有测试文件扩充关闭与重开场景，不替代真实站点账号验收。
 启动新增 `app.runtime.features`、`app.runtime.network`、`app.application.site.access` 三个

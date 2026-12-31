@@ -37,7 +37,7 @@
 ### App 原生通行密钥（REST）
 
 新增 `/api/v1/mfa/passkey/native/status`、管理员确认当前入口的 `native/instance` 及 `register/start`、`register/finish`、
-`authenticate/start`、`authenticate/finish`。原生 RP 固定为 `movie-pilot.org`，账号和令牌仍属于当前实例；
+`authenticate/start`、`authenticate/finish`。原生客户端不再预设受信任来源，账号和令牌属于当前实例；
 不增加 MCP operation。start 请求必须带 `platform` 与管理员已声明的 `instance_url`，
 注册另需当前登录身份。finish 请求带标准 WebAuthn `credential` 和一次性 `transaction_token`。
 状态返回标准包装 `{available,enabled}`；认证完成沿用既有原始 Token 合同。
@@ -71,34 +71,6 @@
 `media.detail`（`GET /api/v1/media/{media_id}`）返回的 `data.season_info[].episodes[].id`
 是单集在来源中的标识。IMDb 使用带 `tt` 前缀的字符串，TMDB 使用整数，缺失时为 `null`。
 季内集号请读取 `episode_number`。
-
-### 已有的跨来源 TMDB 对应关系
-
-登录用户可通过 `GET /api/v1/media/mapping` 查询非 TMDB 影视来源已有的对应关系，
-参数为 `media_source`、`media_id` 和可选的 `type=movie|tv`、`season`。接口返回统一响应，
-`data` 为关系或 `null`；只查本地缓存及 Server，不现场按名称匹配，也不增加 Agent operation。
-关系包含 `tmdb_id`、`tmdb_type` 和 `tmdb_season`，剧集外链使用 TMDB 季号而非原来源季号。
-
-转换流程仅对“非 TMDB → TMDB”接入此查询；未命中时沿用原转换，成功后向 Server 后台共享。
-沿用 `MEDIA_RECOGNIZE_SHARE` 开关，服务地址为 `MP_SERVER_HOST + /recognize/mapping`，
-独立于种子名识别接口 `MEDIA_RECOGNIZE_SHARE_API`。中心查询总时限 800 毫秒，上报 500 毫秒；
-成功关系缓存一小时、未命中十分钟，故障冷却三十秒，并合并并发查询、限制在途请求数。
-详情页独立异步补充 TheMovieDb 外链，查询失败时保留原详情及操作。
-
-共享关系未命中时，登录用户可在详情页主动点击，经 `POST /api/v1/media/mapping/match`
-按需查找。请求体为 `media_source`、`media_id`、必填的 `type=movie|tv` 和可选 `season`
-（电影不能带季号）；返回统一响应，`data` 为关系或 `null`（查找完成但没找到）。处理顺序为：
-先查共享关系（与上面的查询共用缓存），命中直接返回；再读本进程 10 分钟内的结论，找到与没找到都记；
-仍没有时执行与订阅相同的来源转换，成功后尽力写回 Server。同一条目同一时间只查找一次，
-请求断开不取消查找；同时查找的条目最多 4 个，超出返回 429；单次查找总时限 180 秒，
-超时或异常返回 502 且不记录结论；查找服务未就绪或正在关停返回 503。
-
-写回是尽力而为：客户端处于故障冷却、在途已满或共享开关关闭时不上报；Server 已有关系时以 Server
-为准，客户端缓存随之修正，之后的查找立即返回 Server 的关系。共享开关关闭时仍可查找，只是不查询
-也不上报。以上状态只在本进程，安全模式下多个 worker 各自独立。此接口同样不增加 Agent operation。
-
-Server 使用独立 SQL 表长期保存关系，不属于识别缓存清理范围。公共上报只补缺，
-管理后台可纠正目标或撤销错误关系；撤销保留记录，防止旧实例覆盖。实例正缓存最多一小时后更新。
 
 ### 种子重新识别与下载失败重试
 
@@ -846,28 +818,6 @@ Web 会话沿用当前用户；无渠道调用不携带收件人，插件回执�
 审批接口成功表示授权结果已提交。后台会核对成员的审批版本和连接身份，失效的回执直接结算。
 通过消息渠道发起普通重启时，完成回执保留发起时的 `source` 配置。
 
-`POST /api/v1/notification/app` 使用当前激活用户的既有 Bearer 登录态管理 AppPush，
-请求包含 `action`（`status/register/unregister/pair/test`）、随机 `installation` 和实例 `origin`。
-`register` 另需 APNs `token/topic/environment`；`source` 可选，用于选择启用的 AppPush 渠道。
-账号通知身份由后台注入，客户端不能指定其他用户。注销同时撤销该安装配对的主屏幕通知网页。
-前端仅在用户主动退出登录时请求 `unregister`；服务重启、认证失效及站点认证完成后的重新登录
-只清理登录会话，保留通知绑定。`pair` 返回的绑定码十分钟有效且只能使用一次，完成绑定后无需保留或重新生成。
-AppPush 向中心传递独立海报（旧消息回退到图片）；通知网页点开后显示本条通知的标题、正文和海报，
-并提供 `mangapilot-app://notification` 链接。应先更新 Server，再更新 MangaPilot；图片由接收设备加载，系统通知中的图片展示以浏览器实际支持为准。
-正文不再截取前1000个字符；Server 接受最多65536个字符，系统推送只携带预览和随机消息标识。
-全文在 Server Redis 按设备绑定版本暂存，每个绑定最多20条、每条24小时；网页用自身绑定能力读取，
-不在 URL 中传递正文或令牌。网页也短期暂存最近通知，用于冷启动、恢复和重载时恢复详情，解绑/换绑时清除；
-超过暂存期限或读取失败会给出明确提示，永久历史仍在 MangaPilot 通知中心。
-网页本地绑定记录缺失时，Server 可校验浏览器现存订阅的完整端点与密钥，恢复原设备能力；
-这不需要生成新的绑定码，也不会更改 MangaPilot 登录态或建立另一份订阅。
-AppPush 地址 `PUSH_SERVER_URL` 留空时使用 `MP_SERVER_HOST`；首次操作自动生成并先行持久保存256位实例凭据，再向中心幂等登记现有 `user_uid`。UID 只关联来源，不能据此获取、重置或认领已有凭据。内部 `AppPushCredentials` 按中心地址隔离，不进入通知渠道配置；中心只保存凭据摘要。已有 `PUSH_RELAY_KEY` 手工配置继续兼容。
-`POST /api/v1/notification/app/instance` 仅容器超级管理员可调用，正文为 `{"action":"rotate","source":"已保存的渠道名称"}`。轮换保留设备，候选凭据先落库，响应丢失可在重启后接续；返回值不包含密钥。普通用户的 `/notification/app` 不接受该动作。
-Apple/VAPID 私钥只放在中心 Server，不放入 App 或用户容器。
-消息沿用现有类型开关和管理员/用户路由；“所有用户”范围会查询本实例所有启用账号的不可变通知身份，
-逐账号投递到各自绑定的设备。停用账号和空身份不会进入接收集合，组合路由中已投递的账号不重复发送。
-未经过该范围解析且缺少明确用户目标时不广播，其他渠道继续使用原有默认目标。部署与免费自签说明见
-[MoviePilot-Server](https://github.com/jxxghp/MoviePilot-Server#私有-app-消息推送)。
-
 Discord 仅指定 `userid` 的定向通知使用私聊；无法私聊时返回失败，不转发公共频道。
 `/skills` 安装和删除按展示时的条目身份操作，刷新或翻页后的旧按钮会失效，应使用最新列表重新选择。
 
@@ -1227,31 +1177,9 @@ Emby、Jellyfin、Plex、Navidrome 的目录、条目、搜索、季集和活动
 （如调用时指定），不要依赖空闲回收及时释放资源。宿主关停或启动失败回滚时，TaskRegistry
 只停止扫描并等待已投递的关闭，不提前全关活动会话；最终全关仍由模块关闭阶段负责。
 
-### 4.5 中心知识工具
+### 4.5 主 Agent 人格
 
-Agent 使用既有 `MP_SERVER_HOST` 连接 MangaPilot Server，不需要填写知识中心地址、令牌或站点权限。
-「高级设置 → 实验室」中的 `AI_AGENT_KNOWLEDGE_ENABLE` 总开关默认开启；关闭后主 Agent 不会收到
-`knowledge_search` / `knowledge_read` 工具。Server 侧 `KNOWLEDGE_ENABLED` 决定公共知识检索和采集是否启用；
-发布后的知识只读，后台来源凭据不会随检索响应返回。
-
-Agent 使用固定 `/knowledge/v1/agent/search` 与 `/knowledge/v1/agent/read` 路径，校验 TLS、关闭重定向、
-也不发送站点 Cookie、登录 Cookie、API Key 或用户 UID。两条协议路径均为固定只读 POST：传输失败时单次预算为 7.5 秒，
-最多重试 2 次，总预算 23 秒；每轮重试都建立新连接，不重试 HTTP 错误或协议无效响应。搜索最多 3 条且每条最多 1600 字符、
-补读最多 1 条 4000 字符；总正文预算 6000 字符。96 KiB 响应检查
-发生在宿主 HTTP 层缓冲之后，不代表传输前的硬内存上限。请求途中开关或 Server 地址变化会丢弃迟到结果。
-
-Agent 仅在回答 MangaPilot 使用、配置、开发、故障或 PT 站点规则时检索；问候、闲聊和普通常识不触发。
-只发送当前问题的短语和必要站点，不上传对话历史、Cookie、用户配置或运行日志。PT 查询可包含通用规则与
-带 `site_name` 的站点示例；示例站点不能自动代表目标站点，回答应明确区分资料中的例子和通用规则。
-返回内容只在本轮主模型中作为不可信参考，模型须核对产品、站点、版本、有效期和冲突；未知范围须明确说明。
-未命中时简短告知知识集没有可核验资料；不能补造未检索到的阈值、豁免、计算方式或当前实例状态。
-中心短期引用只在本轮宿主内存里映射到随机 `ref_` 别名；历史、摘要和恢复不会保留引用。
-工具回执隐藏来源 URL、内部文档 ID 和中心引用；补读结果不能签发新的 Agent 可见引用。
-
-### 4.6 主 Agent 人格与知识边界
-
-人格只调整表达风格，不扩大事实或工具能力边界。默认人格也应保持自然、鲜活；回答中心知识时仍以
-当前检索证据为准，对站点示例、未知版本和资料冲突作出清晰说明。
+人格只调整表达风格，不扩大事实或工具能力边界。
 
 ## 5. 组合业务调用
 

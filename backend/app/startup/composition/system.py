@@ -16,12 +16,9 @@ from urllib.parse import urlparse
 import aiofiles
 from anyio import Path as AsyncPath
 
-from app.adapters.external.github import GithubAuthClient
-from app.adapters.external.server import MangaPilotServerHelper
 from app.adapters.network.http import AsyncRequestUtils
 from app.adapters.system import rust as rust_accel
 from app.adapters.system.update import system_update_manager
-from app.application.community.medals import CommunityMedalService
 from app.application.configuration import RuntimeSettingsService, SystemConfigService
 from app.application.security.url import SecurityUtils
 from app.application.system import (
@@ -31,7 +28,6 @@ from app.application.system import (
     LogNotFoundError,
     ReleaseCatalogPort,
     RuntimeFeaturePort,
-    ServerInfoPort,
     SystemControlPort,
     SystemLogPort,
     SystemService,
@@ -245,54 +241,6 @@ class _ConfigurationEventAdapter(ConfigurationEventPort):
         )
 
 
-class _ServerInfoAdapter(ServerInfoPort):
-    """
-    适配 MangaPilot Server 的用户权限与统计接口。
-    """
-
-    def __init__(self, settings: RuntimeSettingsService) -> None:
-        """
-        保存运行设置提供器，用于读取本机社区勋章开关。
-        """
-        self._settings = settings
-        # 组合根绑定同一勋章服务，用户设置只读后台已经完成的开关核验。
-        self.community: CommunityMedalService | None = None
-
-    async def user_global(self) -> dict[str, Any]:
-        """
-        合并用户 UUID 与社区勋章有效开关。
-        """
-        return {
-            "USER_UNIQUE_ID": MangaPilotServerHelper.get_user_uuid(),
-            "COMMUNITY_MEDALS_ENABLED": self.community.enabled if self.community else False,
-            "COMMUNITY_MEDALS_REFRESHING": self.community.refreshing if self.community else False,
-        }
-
-    async def community_medals_enabled(self) -> bool:
-        """
-        社区勋章有效开关。
-
-        有效 = 本机 COMMUNITY_MEDALS_ENABLE 且（服务端 ``/user/features`` 的 community_medals
-        或已登录 GitHub 用户在服务端预览名单中，即权限的 community_medals_preview）。
-        本机关闭时不发任何勋章相关的服务端请求。未登录 GitHub 时只看全局开关，便于前端在
-        功能已开放时提示配置 Token。字段缺失、非 200 或服务端不可达均视为关闭。全局开关
-        单独短时缓存；预览判定与共享管理权限命中同一份按用户名缓存的权限结果。
-        """
-        if not self._settings.get("COMMUNITY_MEDALS_ENABLE"):
-            return False
-        features = await MangaPilotServerHelper.async_get_features()
-        if features.get("community_medals") is True:
-            return True
-        permissions = await MangaPilotServerHelper.async_get_user_permissions()
-        return permissions.get("community_medals_preview") is True
-
-    async def usage(self) -> dict[str, Any]:
-        """
-        读取安装版本统计。
-        """
-        return await MangaPilotServerHelper.async_get_usage_statistic()
-
-
 class _ReleaseCatalogAdapter(ReleaseCatalogPort):
     """
     通过 GitHub API 读取主程序 Release 列表。
@@ -474,37 +422,17 @@ def compose_system_service(
     """
     构造 System API 应用服务并注入全部具体外部能力。
     """
-    github_client = GithubAuthClient(settings)
-    server_info = _ServerInfoAdapter(settings)
-
-    async def _github_token() -> str:
-        """
-        返回设置中配置的 GitHub Token（授权流程已去除）。
-
-        :return: GitHub Token，未配置时为空字符串
-        """
-        return str(settings.get("GITHUB_TOKEN") or "").strip()
-
-    community = CommunityMedalService(
-        token_reader=_github_token,
-        token_snapshot=lambda: str(settings.get("GITHUB_TOKEN") or "").strip(),
-        local_enabled=lambda: bool(settings.get("COMMUNITY_MEDALS_ENABLE")),
-        transport=github_client, enabled_reader=server_info.community_medals_enabled,
-    )
-    server_info.community = community
     return SystemService(
         settings=settings,
         system_config=system_config,
         logs=_FileLogAdapter(settings),
         events=_ConfigurationEventAdapter(),
-        server=server_info,
         releases=_ReleaseCatalogAdapter(settings),
         features=_RuntimeFeatureAdapter(),
         control=_SystemControlAdapter(),
         updates=_SystemUpdateAdapter(),
         llm=_LlmCapabilityAdapter(),
         rule_group_mutation=rule_group_mutation,
-        github_community=community,
     )
 
 

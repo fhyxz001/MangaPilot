@@ -572,7 +572,6 @@ V3 本地运行要求 Python 3.14+，优先使用项目 `.venv` 和锁定依赖�
 - [Doctor 诊断说明](doctor.md)
 - [PostgreSQL 部署说明](postgresql-setup.md)
 - [MCP API 说明](mcp-api.md)
-- [MangaPilot 官方 Wiki](https://wiki.movie-pilot.org)
 - [V3 插件开发与迁移文档](https://github.com/jxxghp/MoviePilot-Plugins/tree/main/docs)
 
 ---

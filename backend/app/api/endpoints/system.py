@@ -23,7 +23,6 @@ from app.api.dependencies.auth import (
     get_current_active_superuser_async,
     get_current_active_user_async,
     require_web_operation,
-    require_web_operation_async,
 )
 from app.api.dependencies.notification import get_notification_template_preview_service
 from app.api.endpoints.identifier import router as system_identifiers_router
@@ -520,7 +519,6 @@ def get_global_setting(token: str) -> _SchemaResponse[dict[str, Any]]:
 )
 async def get_user_global_setting(
     current_user: ApiPrincipal = Depends(get_current_active_user_async),
-    runtime: HostRuntime = Depends(get_host_runtime),
 ) -> _SchemaResponse[dict[str, Any]]:
     """
     查询用户相关系统设置（登录后获取）
@@ -558,14 +556,13 @@ async def get_user_global_setting(
         info["LLM_SUPPORT_AUDIO_INPUT"] = False
         info["LLM_SUPPORT_AUDIO_OUTPUT"] = False
 
-    # 追加用户唯一ID和订阅分享管理权限
+    # 追加 Python 运行时信息
     info.update(
         {
             "PYTHON_FREE_THREADED": is_free_threaded_runtime(),
             "PYTHON_GIL_ENABLED": is_gil_enabled(),
         }
     )
-    info.update(await runtime.system.user_global())
     return _SchemaResponse(success=True, data=info)
 
 
@@ -694,21 +691,6 @@ async def get_env_setting(
     )
     info.update(runtime.system.runtime_features())
     return _SchemaResponse(success=True, data=info)
-
-
-@router.get(
-    "/usage/statistic",
-    summary="查询安装版本统计报表",
-    response_model=_SchemaResponse[_SchemaJsonObject],
-)
-async def usage_statistic(
-    _: ApiPrincipal = Depends(require_web_operation_async("system.usage.statistics")),
-    runtime: HostRuntime = Depends(get_host_runtime),
-) -> _SchemaResponse[dict[str, Any]]:
-    """
-    查询安装版本统计报表
-    """
-    return _SchemaResponse(success=True, data=await runtime.system.usage())
 
 
 @router.get("/ping", summary="服务存活检测", response_model=_SchemaResponse[None])
@@ -1232,10 +1214,7 @@ def run_scheduler(jobid: str, _: ApiPrincipal = Depends(get_current_active_super
     """
     if not jobid:
         return _SchemaResponse(success=False, message="命令不能为空！")
-    if jobid in {"cookiecloud"}:
-        get_scheduler().start(jobid, manual=True)
-    else:
-        get_scheduler().start(jobid)
+    get_scheduler().start(jobid)
     return _SchemaResponse(success=True)
 
 
@@ -1247,10 +1226,7 @@ def run_scheduler2(jobid: str, _: Annotated[str, Depends(verify_apitoken)]) -> _
     if not jobid:
         return _SchemaResponse(success=False, message="命令不能为空！")
 
-    if jobid in {"cookiecloud"}:
-        get_scheduler().start(jobid, manual=True)
-    else:
-        get_scheduler().start(jobid)
+    get_scheduler().start(jobid)
     return _SchemaResponse(success=True)
 
 

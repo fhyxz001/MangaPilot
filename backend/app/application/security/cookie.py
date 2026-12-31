@@ -103,69 +103,32 @@ class CookieBrowserPort(Protocol):
         """
 
 
-class CaptchaHttpPort(Protocol):
-    """
-    声明验证码图片下载能力。
-    """
-
-    def fetch(self, *, url: str, cookie: str, ua: str) -> Optional[bytes]:
-        """
-        下载验证码图片字节。
-
-        :param url: 验证码图片的绝对地址
-        :param cookie: 当前站点会话的 Cookie 请求头文本
-        :param ua: 当前浏览器会话使用的 User-Agent
-        :return: 下载的原始图片字节；未取得有效响应时返回 None
-        """
-
-
-class CaptchaOcrPort(Protocol):
-    """
-    声明验证码图片识别能力。
-    """
-
-    def recognize(self, image_data: bytes) -> str:
-        """
-        识别原始验证码图片字节，避免在应用层重复 Base64 编码。
-
-        :param image_data: 未做 Base64 编码的验证码图片字节
-        :return: 识别出的验证码文本；未取得识别结果时返回空字符串
-        """
-
-
 _cookie_browser_port: Optional[CookieBrowserPort] = None
-_captcha_http_port: Optional[CaptchaHttpPort] = None
-_captcha_ocr_port: Optional[CaptchaOcrPort] = None
 
 
-def configure_cookie_ports(*, browser: CookieBrowserPort, http: CaptchaHttpPort,
-                           ocr: CaptchaOcrPort) -> None:
+def configure_cookie_ports(*, browser: CookieBrowserPort) -> None:
     """
-    由组合根装配站点登录与验证码端口。
+    由组合根装配站点登录端口。
     """
-    global _cookie_browser_port, _captcha_http_port, _captcha_ocr_port
+    global _cookie_browser_port
     _cookie_browser_port = browser
-    _captcha_http_port = http
-    _captcha_ocr_port = ocr
 
 
 def reset_cookie_ports() -> None:
     """
     清除站点登录端口，避免跨生命周期保留 Adapter。
     """
-    global _cookie_browser_port, _captcha_http_port, _captcha_ocr_port
+    global _cookie_browser_port
     _cookie_browser_port = None
-    _captcha_http_port = None
-    _captcha_ocr_port = None
 
 
-def _require_cookie_ports() -> Tuple[CookieBrowserPort, CaptchaHttpPort, CaptchaOcrPort]:
+def _require_cookie_ports() -> CookieBrowserPort:
     """
     返回已装配端口，缺失时明确拒绝隐式构造 Adapter。
     """
-    if _cookie_browser_port is None or _captcha_http_port is None or _captcha_ocr_port is None:
+    if _cookie_browser_port is None:
         raise RuntimeError("站点登录端口尚未由启动组合根装配")
-    return _cookie_browser_port, _captcha_http_port, _captcha_ocr_port
+    return _cookie_browser_port
 
 
 class CookieLoginFormMixin:
@@ -230,21 +193,6 @@ class CookieLoginFormMixin:
                 '"abcdefghijklmnopqrstuvwxyz"),"captcha") or '
                 'contains(translate(@id,"ABCDEFGHIJKLMNOPQRSTUVWXYZ",'
                 '"abcdefghijklmnopqrstuvwxyz"),"verify"))]'
-            ),
-        ],
-        "captcha_img": [
-            '//img[@alt="captcha"]/@src',
-            '//img[@alt="CAPTCHA"]/@src',
-            '//img[@alt="SECURITY CODE"]/@src',
-            '//img[@id="LAY-user-get-vercode"]/@src',
-            '//img[contains(@src,"/api/getCaptcha")]/@src',
-            (
-                '//img[contains(translate(concat(@alt," ",@title," ",@class," ",@src),'
-                '"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"captcha")]/@src'
-            ),
-            (
-                '//img[contains(translate(concat(@alt," ",@title," ",@class," ",@src),'
-                '"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"verify")]/@src'
             ),
         ],
         "submit": [
@@ -366,23 +314,6 @@ class CookieLoginFormMixin:
         return username_xpath, password_xpath
 
     @classmethod
-    def _find_captcha_source(
-        cls,
-        html: etree._Element,
-    ) -> tuple[Optional[str], Optional[str]]:
-        """
-        查找验证码输入字段及图片地址，兼容常见命名和站点自定义 class。
-        """
-        captcha_xpath = cls._first_xpath(html, "captcha")
-        if not captcha_xpath:
-            return None, None
-        for image_xpath in cls._SITE_LOGIN_XPATH.get("captcha_img", []):
-            values = html.xpath(image_xpath)
-            if values and isinstance(values[0], str):
-                return captcha_xpath, values[0]
-        return captcha_xpath, None
-
-    @classmethod
     def _page_issue(cls, html_text: str, page_url: str) -> Optional[str]:
         """
         把站点不可用和人机挑战归类为 Agent 可采取行动的提示。
@@ -487,36 +418,11 @@ class CookieLoginFormMixin:
             pass
         raise first_error or RuntimeError("无法点击页面元素")
 
-    @classmethod
-    def _refresh_captcha(cls, page: Any, html: etree._Element) -> bool:
-        """
-        点击验证码图片或调用页面 reload，尽量获取下一张验证码。
-        """
-        for image_xpath in cls._SITE_LOGIN_XPATH.get("captcha_img", []):
-            if not html.xpath(image_xpath):
-                continue
-            selector = image_xpath[:-5] if image_xpath.endswith("/@src") else image_xpath
-            try:
-                cls._click_with_fallback(page, selector, timeout=3000)
-                return True
-            except Exception:
-                continue
-        reload_page = getattr(page, "reload", None)
-        if callable(reload_page):
-            try:
-                reload_page(wait_until="domcontentloaded", timeout=10000)
-                return True
-            except Exception:
-                pass
-        return False
-
-
 class CookieHelper(CookieLoginFormMixin):
     """
     处理站点登录表单、验证码和 Cookie 获取流程。
     """
 
-    _MAX_CAPTCHA_ATTEMPTS = 3
 
     @staticmethod
     def get_page_content(page: CookiePageContentPort, retries: int = 3,
@@ -687,9 +593,10 @@ class CookieHelper(CookieLoginFormMixin):
 
             otp_code = _SiteTwoFactorAuth(two_step_code).get_code()
             twostep_xpath = self._first_xpath(html, "twostep") if otp_code else None
-            captcha_xpath, captcha_img_url = self._find_captcha_source(html)
-            if captcha_xpath and not captcha_img_url:
-                return None, None, "检测到验证码输入框，但未找到验证码图片"
+            captcha_xpath = self._first_xpath(html, "captcha")
+            if captcha_xpath and twostep_xpath and html.xpath(captcha_xpath)[0] is html.xpath(twostep_xpath)[0]:
+                # 二步验证输入框的占位文字也可能包含“验证码”。
+                captcha_xpath = None
             submit_xpath = self._first_xpath(html, "submit")
             if not submit_xpath:
                 return None, None, "未找到登录按钮，请在登录页提供可提交的按钮"
@@ -714,40 +621,10 @@ class CookieHelper(CookieLoginFormMixin):
                 if twostep_xpath:
                     page.fill(twostep_xpath, otp_code)
 
-                if captcha_xpath and captcha_img_url:
+                if captcha_xpath:
                     captcha_element = page.query_selector(captcha_xpath)
                     if captcha_element is None or captcha_element.is_visible():
-                        captcha = ""
-                        for attempt in range(self._MAX_CAPTCHA_ATTEMPTS):
-                            current_text = self.get_page_content(page)
-                            current_html = etree.HTML(current_text) if current_text else html
-                            if current_html is None:
-                                current_html = html
-                            if current_html is None:
-                                continue
-                            current_xpath, current_image = self._find_captcha_source(current_html)
-                            captcha_xpath = current_xpath or captcha_xpath
-                            captcha_img_url = current_image or captcha_img_url
-                            code_url = self.__get_captcha_url(
-                                getattr(page, "url", "") or url,
-                                captcha_img_url,
-                            )
-                            cookie = self.parse_cookies(page.context.cookies())
-                            ua = self._page_user_agent(page)
-                            captcha = self.__get_captcha_text(
-                                cookie=cookie,
-                                ua=ua,
-                                code_url=code_url,
-                            )
-                            if captcha:
-                                logger.info("验证码已完成识别，第 %s/%s 次尝试", attempt + 1, self._MAX_CAPTCHA_ATTEMPTS)
-                                break
-                            if attempt < self._MAX_CAPTCHA_ATTEMPTS - 1:
-                                self._refresh_captcha(page, current_html)
-                                time.sleep(0.5)
-                        if not captcha:
-                            return None, None, f"验证码识别失败，已尝试 {self._MAX_CAPTCHA_ATTEMPTS} 次，请手动刷新验证码后重试"
-                        page.fill(captcha_xpath, captcha)
+                        return None, None, "站点需要图形验证码，请手动登录后填写 Cookie"
 
                 self._click_with_fallback(page, submit_xpath)
                 page.wait_for_load_state("networkidle", timeout=30 * 1000)
@@ -803,30 +680,8 @@ class CookieHelper(CookieLoginFormMixin):
         if not url or not username or not password:
             return None, None, "参数错误"
 
-        browser_port, _, _ = _require_cookie_ports()
+        browser_port = _require_cookie_ports()
         return browser_port.action(url=url,
                                    callback=__page_handler,
                                    proxies=proxies,
                                    timeout=timeout)
-
-    @staticmethod
-    def __get_captcha_text(cookie: str, ua: str, code_url: str) -> str:
-        """
-        识别验证码图片的内容。
-        """
-        if not code_url:
-            return ""
-        _, http_port, ocr_port = _require_cookie_ports()
-        content = http_port.fetch(url=code_url, cookie=cookie, ua=ua)
-        if not content:
-            return ""
-        return ocr_port.recognize(content)
-
-    @staticmethod
-    def __get_captcha_url(siteurl: str, imageurl: str) -> str:
-        """
-        按页面地址解析验证码图片地址，兼容绝对、根相对和路径相对 URL。
-        """
-        if not siteurl or not imageurl:
-            return ""
-        return urljoin(siteurl, imageurl)

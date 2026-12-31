@@ -216,7 +216,6 @@ WEB_OPERATION_REQUIREMENTS: dict[str, tuple[WebPermissionRequirement, ...]] = {
     "config.user.get": (),
     "config.public.get": (),
     "plugin.statistics": (),
-    "system.usage.statistics": (),
     # 发现与探索
     "recommendation.list": (("discovery", "discovery.recommend"),),
     # 推荐页和探索页共用榜单，工作流仅需额外读取来源目录。

@@ -46,11 +46,6 @@
       "group": "ai_agent",
       "source_file": "app/runtime/config.py"
     },
-    "AI_AGENT_KNOWLEDGE_ENABLE": {
-      "description": "是否允许 Agent 使用 MangaPilot Server 的中心知识工具",
-      "group": "ai_agent",
-      "source_file": "app/runtime/config.py"
-    },
     "AI_AGENT_OUTPUT_LANGUAGE": {
       "description": "内置智能助手输出语言，默认使用简体中文",
       "group": "ai_agent",
@@ -142,7 +137,7 @@
       "source_file": "app/runtime/config.py"
     },
     "APP_DOMAIN": {
-      "description": "域名 格式；https://movie-pilot.org",
+      "description": "域名 格式；https://manga.example.com",
       "group": "application",
       "source_file": "app/runtime/config.py"
     },
@@ -231,13 +226,13 @@
       "group": "authentication",
       "source_file": "app/runtime/config.py"
     },
-    "BANGUMI_API_KEY": {
-      "description": "Bangumi 开发者 API Key（Access Token），用于调用 Bangumi API，留空则匿名访问",
+    "BANGUMI_API_DOMAIN": {
+      "description": "Bangumi API代理地址，留空使用官方地址",
       "group": "bangumi",
       "source_file": "app/runtime/config.py"
     },
-    "BANGUMI_API_DOMAIN": {
-      "description": "Bangumi API代理地址，留空使用官方地址",
+    "BANGUMI_API_KEY": {
+      "description": "Bangumi 开发者 API Key（Access Token），用于调用 Bangumi API，留空则匿名访问",
       "group": "bangumi",
       "source_file": "app/runtime/config.py"
     },
@@ -326,49 +321,9 @@
       "group": "sites",
       "source_file": "app/runtime/config.py"
     },
-    "COMMUNITY_MEDALS_ENABLE": {
-      "description": "社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MangaPilot 服务端开放该功能",
-      "group": "dependencies",
-      "source_file": "app/runtime/config.py"
-    },
     "CONFIG_DIR": {
       "description": "配置文件目录",
       "group": "application",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_AUTH_HEADER": {
-      "description": "CookieCloud本地上传接口的X-CookieCloud-Auth期望值，留空表示不校验",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_BLACKLIST": {
-      "description": "CookieCloud同步黑名单，多个域名,分割",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_ENABLE_LOCAL": {
-      "description": "CookieCloud是否启动本地服务",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_HOST": {
-      "description": "CookieCloud服务器地址",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_INTERVAL": {
-      "description": "CookieCloud同步间隔（分钟）",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_KEY": {
-      "description": "CookieCloud用户KEY",
-      "group": "cookiecloud",
-      "source_file": "app/runtime/config.py"
-    },
-    "COOKIECLOUD_PASSWORD": {
-      "description": "CookieCloud端对端加密密码",
-      "group": "cookiecloud",
       "source_file": "app/runtime/config.py"
     },
     "CUSTOMIZE_WALLPAPER_API_URL": {
@@ -896,6 +851,21 @@
       "group": "music",
       "source_file": "app/runtime/config.py"
     },
+    "MANGAPILOT_AUTO_UPDATE": {
+      "description": "自动检查稳定版本并提示升级，不自动下载或安装。",
+      "group": "system_update",
+      "source_file": "app/runtime/config.py"
+    },
+    "MANGAPILOT_SAFE_MODE": {
+      "description": "安全模式，仅保留核心 API，跳过插件、调度器、监控、命令和工作流等扩展启动项",
+      "group": "application",
+      "source_file": "app/runtime/config.py"
+    },
+    "MANGAPILOT_UPDATE_DEV": {
+      "description": "Docker 启动时跟踪开发分支；本地 CLI 仅在手动 update 时默认使用 DEV 模式。",
+      "group": "system_update",
+      "source_file": "app/runtime/config.py"
+    },
     "MAX_SEARCH_NAME_LIMIT": {
       "description": "最大搜索名称数量",
       "group": "search",
@@ -909,16 +879,6 @@
     "MEDIASERVER_SYNC_INTERVAL": {
       "description": "媒体服务器同步间隔（小时）",
       "group": "media_servers",
-      "source_file": "app/runtime/config.py"
-    },
-    "MEDIA_RECOGNIZE_SHARE": {
-      "description": "共享使用媒体识别数据",
-      "group": "transfer",
-      "source_file": "app/runtime/config.py"
-    },
-    "MEDIA_RECOGNIZE_SHARE_API": {
-      "description": "共享媒体识别API地址，留空时默认拼接为 MP_SERVER_HOST + /recognize/share",
-      "group": "services",
       "source_file": "app/runtime/config.py"
     },
     "MEMORY_GC_INTERVAL": {
@@ -951,29 +911,9 @@
       "group": "directory_monitor",
       "source_file": "app/runtime/config.py"
     },
-    "MANGAPILOT_AUTO_UPDATE": {
-      "description": "自动检查稳定版本并提示升级，不自动下载或安装。",
-      "group": "system_update",
-      "source_file": "app/runtime/config.py"
-    },
-    "MANGAPILOT_SAFE_MODE": {
-      "description": "安全模式，仅保留核心 API，跳过插件、调度器、监控、命令和工作流等扩展启动项",
-      "group": "application",
-      "source_file": "app/runtime/config.py"
-    },
-    "MANGAPILOT_UPDATE_DEV": {
-      "description": "Docker 启动时跟踪开发分支；本地 CLI 仅在手动 update 时默认使用 DEV 模式。",
-      "group": "system_update",
-      "source_file": "app/runtime/config.py"
-    },
     "MOVIE_RENAME_FORMAT": {
       "description": "电影重命名格式",
       "group": "transfer",
-      "source_file": "app/runtime/config.py"
-    },
-    "MP_SERVER_HOST": {
-      "description": "服务器地址，对应 https://github.com/jxxghp/MoviePilot-Server 项目",
-      "group": "services",
       "source_file": "app/runtime/config.py"
     },
     "MUSIC_ARTIST_CANONICAL_NAME": {
@@ -1056,11 +996,6 @@
       "group": "sites",
       "source_file": "app/runtime/config.py"
     },
-    "OCR_HOST": {
-      "description": "OCR服务器地址，用于识别站点验证码",
-      "group": "sites",
-      "source_file": "app/runtime/config.py"
-    },
     "OPENLIST_SNAPSHOT_CHECK_FOLDER_MODTIME": {
       "description": "对OpenList进行快照对比时，是否检查文件夹的修改时间",
       "group": "storage",
@@ -1133,11 +1068,6 @@
     },
     "PLUGIN_RELEASE_TIMEOUT": {
       "description": "插件 Release 元数据和资产各出口的请求超时秒数，默认 30，范围 1 至 300",
-      "group": "plugins",
-      "source_file": "app/runtime/config.py"
-    },
-    "PLUGIN_STATISTIC_SHARE": {
-      "description": "插件安装数据共享",
       "group": "plugins",
       "source_file": "app/runtime/config.py"
     },
@@ -1316,11 +1246,6 @@
       "group": "subscriptions",
       "source_file": "app/runtime/config.py"
     },
-    "SUBSCRIBE_STATISTIC_SHARE": {
-      "description": "订阅数据共享",
-      "group": "subscriptions",
-      "source_file": "app/runtime/config.py"
-    },
     "SUPERUSER": {
       "description": "超级管理员用户名；V3 首次启动时为空，由初始化页面设置",
       "group": "authentication",
@@ -1426,16 +1351,6 @@
       "group": "cloud_storage",
       "source_file": "app/runtime/config.py"
     },
-    "U115_AUTH_SERVER": {
-      "description": "115 OAuth2 Server 地址",
-      "group": "cloud_storage",
-      "source_file": "app/runtime/config.py"
-    },
-    "USAGE_STATISTIC_SHARE": {
-      "description": "安装版本统计上报",
-      "group": "plugins",
-      "source_file": "app/runtime/config.py"
-    },
     "VAPID_PRIVATE_KEY": {
       "description": "Web Push VAPID 私钥（base64url 编码的 P-256 私钥），留空时使用运行期内置默认值；需与 VAPID_PUBLIC_KEY 成对配置",
       "group": "security",
@@ -1466,11 +1381,6 @@
       "group": "personalization",
       "source_file": "app/runtime/config.py"
     },
-    "WORKFLOW_STATISTIC_SHARE": {
-      "description": "工作流数据共享",
-      "group": "workflow",
-      "source_file": "app/runtime/config.py"
-    },
     "WRITE_TIMEOUT": {
       "description": "日志写入等待超时时间，单位秒",
       "group": "logging",
@@ -1486,11 +1396,6 @@
     "AIAgentMcpServers": {
       "description": "AI智能体外部MCP服务器配置",
       "enum_name": "AIAgentMcpServers",
-      "source_file": "app/schemas/types.py"
-    },
-    "AppPushCredentials": {
-      "description": "App 中心推送自动接入的内部凭据状态；按服务地址隔离，不通过通知渠道配置下发",
-      "enum_name": "AppPushCredentials",
       "source_file": "app/schemas/types.py"
     },
     "BestVersionFilterRuleGroups": {
@@ -1649,7 +1554,7 @@
       "source_file": "app/schemas/types.py"
     },
     "NotificationTemplates": {
-      "description": "通知文字模板对象；键为四个通知场景、pluginMessage 或 pluginMessage:<插件ID>，值仅 title/text/rich_message，省略继承默认，空字符串清空；插件覆盖与 pluginMessage 逐字段合并；保存必须携带 expected_revision",
+      "description": "通知文字模板对象；键为通知场景，值仅 title/text/rich_message，省略继承默认，空字符串清空；保存必须携带 expected_revision",
       "enum_name": "NotificationTemplates",
       "source_file": "app/schemas/types.py"
     },
@@ -1661,11 +1566,6 @@
     "PluginFolders": {
       "description": "插件文件夹分组配置",
       "enum_name": "PluginFolders",
-      "source_file": "app/schemas/types.py"
-    },
-    "PluginInstallReport": {
-      "description": "插件安装统计",
-      "enum_name": "PluginInstallReport",
       "source_file": "app/schemas/types.py"
     },
     "PluginInstances": {
@@ -1706,11 +1606,6 @@
     "SubscribeFilterRuleGroups": {
       "description": "订阅默认过滤规则组",
       "enum_name": "SubscribeFilterRuleGroups",
-      "source_file": "app/schemas/types.py"
-    },
-    "SubscribeReport": {
-      "description": "订阅统计",
-      "enum_name": "SubscribeReport",
       "source_file": "app/schemas/types.py"
     },
     "SubscribeSearchStrategy": {

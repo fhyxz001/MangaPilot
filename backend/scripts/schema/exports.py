@@ -40,7 +40,6 @@ SCHEMA_MODULES = (
     "storage",
     "openai",
     "servarr",
-    "servcookie",
     "site",
     "subscribe",
     "system",

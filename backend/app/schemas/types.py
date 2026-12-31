@@ -373,8 +373,6 @@ class SystemConfigKey(Enum):
     Notifications = "Notifications"
     # 共享渠道连接、通知路由和交互策略的原子配置快照。
     ChannelSettings = "ChannelSettings"
-    # App 中心推送自动接入的内部凭据状态；按服务地址隔离，不通过通知渠道配置下发
-    AppPushCredentials = "AppPushCredentials"
     # 管理员在官方 App 中明确确认的原生通行密钥实例入口
     NativePasskeyInstanceUrls = "NativePasskeyInstanceUrls"
     # 通知场景开关设置
@@ -421,8 +419,6 @@ class SystemConfigKey(Enum):
     SubscribeDefaultParams = "SubscribeDefaultParams"
     # 洗版默认过滤规则组
     BestVersionFilterRuleGroups = "BestVersionFilterRuleGroups"
-    # 订阅统计
-    SubscribeReport = "SubscribeReport"
     # 用户自定义CSS
     UserCustomCSS = "UserCustomCSS"
     # 用户已安装的插件
@@ -458,8 +454,6 @@ class SystemConfigKey(Enum):
     NotificationClearBefore = "NotificationClearBefore"
     # 刮削开关设置
     ScrapingSwitchs = "ScrapingSwitchs"
-    # 插件安装统计
-    PluginInstallReport = "PluginInstallReport"
     # 绿联影视登录会话缓存
     UgreenSessionCache = "UgreenSessionCache"
     # 共享媒体识别成功次数
@@ -550,8 +544,6 @@ class NotificationChannel(Enum):
     WebAgent = "WebAgent"
     # 浏览器推送渠道
     WebPush = "WebPush"
-    # MoviePilot-Server 中转的 App 和主屏幕网页通知渠道
-    AppPush = "AppPush"
     # QQ 消息渠道
     QQ = "QQ"
 
@@ -629,8 +621,6 @@ class StorageAction(str, Enum):
     RESET_CONFIG = "reset_config"
     # 生成登录二维码
     GENERATE_QRCODE = "generate_qrcode"
-    # 生成 OAuth2 授权 URL
-    GENERATE_AUTH_URL = "generate_auth_url"
     # 登录确认
     CHECK_LOGIN = "check_login"
     # 查询存储空间用量

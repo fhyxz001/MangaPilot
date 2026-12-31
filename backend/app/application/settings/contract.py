@@ -310,9 +310,6 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
     SystemConfigKey.ChannelSettings: _internal_contract(
         "notifications", Optional[ChannelSettings], sensitive=True,
     ),
-    SystemConfigKey.AppPushCredentials: _internal_contract(
-        "notifications", Optional[dict[str, JsonData]], sensitive=True
-    ),
     SystemConfigKey.NotificationSwitchs: _contract(
         "notification_switches",
         Optional[list[NotificationSwitchConf]],
@@ -436,9 +433,6 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
         operations=_LIST_SCALAR_OPERATIONS,
         dependencies=(SystemConfigKey.UserFilterRuleGroups.value,),
     ),
-    SystemConfigKey.SubscribeReport: _internal_contract(
-        "telemetry", Optional[dict[str, JsonData]]
-    ),
     SystemConfigKey.UserCustomCSS: _contract("personalization", Optional[str]),
     SystemConfigKey.UserInstalledPlugins: _internal_contract(
         "legacy", Optional[list[str]]
@@ -500,9 +494,6 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
         "scraping",
         Optional[dict[str, ScrapingPolicyValue]],
         operations=_OBJECT_OPERATIONS,
-    ),
-    SystemConfigKey.PluginInstallReport: _internal_contract(
-        "legacy", Optional[dict[str, JsonData]]
     ),
     SystemConfigKey.UgreenSessionCache: _internal_contract(
         "media_servers", Optional[dict[str, JsonData]], sensitive=True

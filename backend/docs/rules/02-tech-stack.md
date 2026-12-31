@@ -143,6 +143,6 @@
 | Docker | Primary deployment; image bundles backend + frontend static files + resources |
 | Local CLI | `mangapilot` CLI for source-based install; see `docs/cli.md` |
 | Frontend | Vue/TypeScript SPA served from `public/`; source in `MoviePilot-Frontend` repo |
-| Frontend proxy | Local Node `service.js` proxies `/api` and `/cookiecloud` to the backend |
+| Frontend proxy | Local Node `service.js` proxies `/api` to the backend |
 
 *Last Updated: 2026-08-19*

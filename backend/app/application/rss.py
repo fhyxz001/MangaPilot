@@ -1015,7 +1015,7 @@ _rss_link_recovery = _RssLinkRecovery()
 def ensure_site_rss(domain: str, repository: SiteRepository, *, expired_url: Optional[str] = None,
                     helper: Optional[RssHelper] = None) -> RssLinkResult:
     """
-    供手工维护、CookieCloud 和订阅抓取共用的 RSS 补全与续期入口。
+    供手工维护和订阅抓取共用的 RSS 补全与续期入口。
 
     :param domain: 已保存站点的域名
     :param repository: 负责短事务和原子比较更新的仓储

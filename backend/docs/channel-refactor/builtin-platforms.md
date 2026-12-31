@@ -4,7 +4,6 @@
 
 | provider | 兼容传输类型 | 交互入口 | 协议 owner |
 | --- | --- | --- | --- |
-| `apppush` | `AppPush` | 无 | [平台实现](../../app/modules/apppush/channel.py) |
 | `dingtalk` | `钉钉` | 无 | [平台实现](../../app/modules/dingtalk/channel.py) |
 | `discord` | `Discord` | 有 | [平台实现](../../app/modules/discord/channel.py) |
 | `feishu` | `飞书` | 有 | [平台实现](../../app/modules/feishu/channel.py) |

@@ -229,7 +229,6 @@ class ApiRuntimeConfig:
     :param ai_agent_enable: 是否启用 AI 智能体
     :param api_token: 宿主 API 认证密钥，None 表示快照未提供
     :param temp_path: 本次请求使用的临时文件目录
-    :param media_recognize_share: 共享使用媒体识别数据
     :param subscribe_mode: 订阅刷新模式：spider 使用站点搜索，rss 使用 RSS 订阅
     :param search_source: 媒体搜索来源 themoviedb/douban/bangumi/anilist/imdb/musicbrainz/theaudiodb/doubanmusic，多个用,分隔
     :param media_extensions: 受支持的媒体文件扩展名集合
@@ -242,12 +241,10 @@ class ApiRuntimeConfig:
     :param vapid_public_key: Web Push 浏览器订阅使用的 VAPID 公钥
     :param vapid_private_key: Web Push 消息签名使用的 VAPID 私钥
     :param vapid_subject: Web Push VAPID 声明中的联系地址或主体标识
-    :param cookiecloud_enable_local: CookieCloud是否启动本地服务
-    :param cookiecloud_auth_header: CookieCloud本地上传接口的X-CookieCloud-Auth期望值，留空表示不校验
     :param cookie_path: 站点 Cookie 文件存储目录
     :param root_path: 项目源码或程序安装根目录
     :param version_flag: 当前版本分支标识，默认 v3
-    :param app_domain: 域名 格式；https://movie-pilot.org
+    :param app_domain: 域名 格式；https://manga.example.com
     :param nginx_port: 前端监听端口
     :param passkey_require_uv: PassKey 是否强制用户验证（生物识别等）
     :param passkey_native_ios_origin: iOS 原生 Passkey 的受信任 WebAuthn Origin 列表
@@ -261,7 +258,6 @@ class ApiRuntimeConfig:
     ai_agent_enable: bool
     api_token: str | None = None
     temp_path: Path = Path(".")
-    media_recognize_share: bool = False
     subscribe_mode: str = "spider"
     search_source: str = ""
     media_extensions: tuple[str, ...] = ()
@@ -274,15 +270,13 @@ class ApiRuntimeConfig:
     vapid_public_key: str = ""
     vapid_private_key: str = ""
     vapid_subject: str = ""
-    cookiecloud_enable_local: bool = False
-    cookiecloud_auth_header: Optional[str] = None
     cookie_path: Path = Path(".")
     root_path: Path = Path(".")
     version_flag: str = "v3"
     app_domain: str | None = None
     nginx_port: int = 3000
     passkey_require_uv: bool = True
-    passkey_native_ios_origin: str = "https://movie-pilot.org"
+    passkey_native_ios_origin: str = ""
     passkey_native_android_origin: str = ""
     passkey_native_harmony_origin: str = ""
     passkey_native_instance_urls: str = ""
@@ -308,7 +302,6 @@ class SchedulerRuntimeConfig:
     :param scheduler_workers: 调度执行器可使用的工作线程数
     :param db_backup_enable: 是否启用主程序数据库自动备份
     :param db_backup_cron: 定时备份的 Cron 表达式，留空时不注册定时任务
-    :param cookiecloud_interval: CookieCloud同步间隔（分钟）
     :param mediaserver_sync_interval: 媒体服务器同步间隔（小时）
     :param subscribe_search: 订阅搜索开关
     :param subscribe_search_interval: 订阅搜索时间间隔（小时）
@@ -319,12 +312,10 @@ class SchedulerRuntimeConfig:
     :param memory_gc_interval: 主动内存回收时间间隔（分钟），0为不启用
     :param ai_agent_enable: 是否启用 AI 智能体
     :param ai_agent_job_interval: AI 智能体定时任务检查间隔，单位为小时；0 表示停用
-    :param usage_statistic_share: 安装版本统计上报
     :param site_link: 通知中跳转站点管理页面的地址，未配置域名时可为 None
     :param auto_update: 是否启用主程序版本更新检查
     :param auto_update_resource: 后台检查站点资源包，确认后由启动器在进程拉起前应用
     :param wallpaper: 登录页面壁纸来源：空字符串表示无壁纸，另支持 tmdb/bing/mediaserver/customize/static
-    :param cookiecloud_configured: CookieCloud 服务地址与凭据是否已具备同步条件
     """
 
     dev: bool
@@ -332,7 +323,6 @@ class SchedulerRuntimeConfig:
     scheduler_workers: int
     db_backup_enable: bool
     db_backup_cron: str
-    cookiecloud_interval: Any
     mediaserver_sync_interval: Any
     subscribe_search: bool
     subscribe_search_interval: Any
@@ -343,12 +333,10 @@ class SchedulerRuntimeConfig:
     memory_gc_interval: Any
     ai_agent_enable: bool
     ai_agent_job_interval: Any
-    usage_statistic_share: bool
     site_link: str | None
     auto_update: bool = False
     auto_update_resource: bool = True
     wallpaper: str = ""
-    cookiecloud_configured: bool = False
 
     @property
     def update_check_enabled(self) -> bool:
@@ -375,7 +363,6 @@ class ChainRuntimeConfig:
     :param config_path: 运行配置与持久化数据根目录
     :param frontend_path: 前端资源路径
     :param superuser: 超级管理员用户名；V3 首次启动时为空，由初始化页面设置
-    :param media_recognize_share: 共享使用媒体识别数据
     :param auxiliary_auth_enable: 辅助认证，允许通过外部服务进行认证、单点登录以及自动创建用户
     :param global_image_cache: 全局图片缓存，将媒体图片缓存到本地
     :param encoding_detection_performance_mode: 是否启用编码探测的性能模式
@@ -440,7 +427,6 @@ class ChainRuntimeConfig:
     :param proxy_host: 网络代理服务器地址
     :param github_headers: 访问 GitHub 时使用的请求头，可能包含授权凭据
     :param github_proxy: GitHub 公开资源镜像前缀，空值时使用原始地址
-    :param cookiecloud_blacklist: CookieCloud同步黑名单，多个域名,分割
     :param subscribe_mode: 订阅刷新模式：spider 使用站点搜索，rss 使用 RSS 订阅
     :param no_cache_site_key: 不缓存站点资源的域名关键字，多个使用,分隔；留空时所有站点使用缓存
     :param refresh_batch_size: 站点订阅刷新时每批处理的资源数
@@ -473,7 +459,6 @@ class ChainRuntimeConfig:
     config_path: Path = Path(".")
     frontend_path: Path = Path(".")
     superuser: str = ""
-    media_recognize_share: bool = False
     auxiliary_auth_enable: bool = False
     global_image_cache: bool = False
     encoding_detection_performance_mode: bool = False
@@ -538,7 +523,6 @@ class ChainRuntimeConfig:
     proxy_host: Optional[str] = None
     github_headers: Any = None
     github_proxy: Optional[str] = None
-    cookiecloud_blacklist: Any = None
     subscribe_mode: str = "spider"
     no_cache_site_key: str = ""
     refresh_batch_size: int = 50

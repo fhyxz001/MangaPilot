@@ -74,7 +74,6 @@ interface SiteSettingState {
     SITE_MESSAGE: boolean
     SEARCH_RESOURCE_PAGES: number
     BROWSER_EMULATION: string
-    OCR_HOST: string
     FLARESOLVERR_URL: string
     /** 站点未单独配置 User-Agent 时优先使用的通用默认 User-Agent。 */
     SITE_USER_AGENT: string
@@ -87,7 +86,6 @@ const siteSetting = ref<SiteSettingState>({
     SITE_MESSAGE: false,
     SEARCH_RESOURCE_PAGES: 1,
     BROWSER_EMULATION: 'cloakbrowser',
-    OCR_HOST: '',
     FLARESOLVERR_URL: '',
     SITE_USER_AGENT: '',
   },
@@ -215,16 +213,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   :hint="t('setting.site.browserEmulationHint')"
                   persistent-hint
                   prepend-inner-icon="mdi-web"
-                />
-              </VCol>
-              <VCol cols="12" md="6">
-                <VTextField
-                  v-model="siteSetting.Site.OCR_HOST"
-                  :label="t('setting.site.ocrHost')"
-                  placeholder="https://example.com"
-                  :hint="t('setting.site.ocrHostHint')"
-                  persistent-hint
-                  prepend-inner-icon="mdi-text-recognition"
                 />
               </VCol>
               <VCol cols="12" md="6" v-if="siteSetting.Site.BROWSER_EMULATION == 'flaresolverr'">

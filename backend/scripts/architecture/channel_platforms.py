@@ -37,7 +37,6 @@ PLATFORM_NAMES = {
     "SynologyChat",
     "DingTalk",
     "WebPush",
-    "AppPush",
 }
 
 

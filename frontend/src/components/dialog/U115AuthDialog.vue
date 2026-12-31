@@ -3,12 +3,12 @@ import { manageStorage } from '@/api/manage'
 import { useI18n } from 'vue-i18n'
 import { useDisplay } from 'vuetify'
 
+import QRCode from 'qrcode'
+
 // 常量定义
-const AUTH_WINDOW_WIDTH = 600
-const AUTH_WINDOW_HEIGHT = 700
+
 const POLL_INTERVAL = 2000
 const AUTH_STATUS_SUCCESS = 2
-const AUTH_STATUS_FAILED = -1
 
 // 显示器宽度
 const display = useDisplay()
@@ -29,18 +29,17 @@ const props = defineProps({
 const emit = defineEmits(['done', 'close'])
 
 // 响应式状态
-const authUrl = ref('')
+const qrImage = ref('')
+const loading = ref(false)
 const text = ref('')
 const alertType = ref<'success' | 'info' | 'error' | 'warning'>('info')
 
-// 授权窗口引用
-let authWindow: Window | null = null
 let pollTimer: NodeJS.Timeout | undefined
 let disposed = false
 let authGeneration = 0
 let authController = new AbortController()
 
-/** 撤销当前代次的请求、轮询及独立授权窗口。 */
+/** 撤销当前代次的请求和轮询。 */
 function cleanup() {
   authGeneration++
   authController.abort()
@@ -49,10 +48,7 @@ function cleanup() {
     clearTimeout(pollTimer)
     pollTimer = undefined
   }
-  if (authWindow && !authWindow.closed) {
-    authWindow.close()
-    authWindow = null
-  }
+  qrImage.value = ''
 }
 
 /** 更新当前会话的授权提示。 */
@@ -72,6 +68,8 @@ function handleDone() {
 /** 重置精确账号，忽略关闭或切换后的回执。 */
 async function handleReset() {
   if (disposed) return
+  cleanup()
+  loading.value = true
   const generation = authGeneration
   try {
     await manageStorage(props.storage, 'reset_config', {}, { feedback: 'silent', signal: authController.signal })
@@ -82,60 +80,35 @@ async function handleReset() {
     if (disposed || generation !== authGeneration) return
     console.error('Reset failed:', error)
     setMessage('error', error instanceof Error ? error.message : t('dialog.u115Auth.authFailed'))
+  } finally {
+    if (generation === authGeneration) loading.value = false
   }
 }
 
-/** 获取精确账号的授权 URL，保留请求代次。 */
-async function fetchAuthUrl() {
+/** 由当前存储实例申请扫码内容，二维码只在浏览器本地绘制。 */
+async function fetchQrCode() {
   if (disposed) return
   const generation = authGeneration
+  loading.value = true
   try {
-    const result = await manageStorage<{ authUrl: string }>(
+    const { codeContent } = await manageStorage<{ codeContent: string }>(
       props.storage,
-      'generate_auth_url',
+      'generate_qrcode',
       {},
       { feedback: 'silent', signal: authController.signal },
     )
     if (disposed || generation !== authGeneration) return
-    authUrl.value = result.authUrl
+    if (!codeContent) throw new Error(t('dialog.u115Auth.authFailed'))
+    const image = await QRCode.toDataURL(codeContent, { width: 240, margin: 4 })
+    if (disposed || generation !== authGeneration) return
+    qrImage.value = image
+    setMessage('info', t('dialog.u115Auth.scan'))
+    pollTimer = setTimeout(checkAuthStatus, POLL_INTERVAL)
   } catch (error) {
     if (disposed || generation !== authGeneration) return
-    console.error('Fetch auth URL failed:', error)
-    setMessage('error', error instanceof Error ? error.message : t('dialog.u115Auth.urlFetchFailed'))
-  }
-}
-
-/** 以实例身份命名授权窗口，避免同类型兄弟账号复用窗口。 */
-function openAuthWindow() {
-  if (disposed) return
-  cleanup()
-  if (!authUrl.value) {
-    setMessage('error', t('dialog.u115Auth.urlEmpty'))
-    return
-  }
-
-  const left = (window.screen.width - AUTH_WINDOW_WIDTH) / 2
-  const top = (window.screen.height - AUTH_WINDOW_HEIGHT) / 2
-  const features = [
-    `width=${AUTH_WINDOW_WIDTH}`,
-    `height=${AUTH_WINDOW_HEIGHT}`,
-    `left=${left}`,
-    `top=${top}`,
-    'toolbar=no',
-    'location=no',
-    'status=no',
-    'menubar=no',
-    'scrollbars=yes',
-    'resizable=yes',
-  ].join(',')
-
-  authWindow = window.open(authUrl.value, `mangapilot-u115-${props.storage}`, features)
-
-  if (authWindow) {
-    setMessage('info', t('dialog.u115Auth.authorizing'))
-    pollTimer = setTimeout(checkAuthStatus, POLL_INTERVAL)
-  } else {
-    setMessage('error', t('dialog.u115Auth.popupBlocked'))
+    setMessage('error', error instanceof Error ? error.message : t('dialog.u115Auth.authFailed'))
+  } finally {
+    if (generation === authGeneration) loading.value = false
   }
 }
 
@@ -160,23 +133,17 @@ async function checkAuthStatus() {
       return
     }
 
-    if (status === AUTH_STATUS_FAILED) {
+    if (status < 0) {
       // 授权失败或过期
       setMessage('error', tip || t('dialog.u115Auth.authFailed'))
       cleanup()
       return
     }
 
-    // status === 0 或 1，继续等待
+    if (status === 1) setMessage('info', t('dialog.u115Auth.confirm'))
   } catch (error) {
     if (disposed || generation !== authGeneration) return
-    console.error('Check auth status failed:', error)
-  }
-
-  // 检查窗口是否被用户关闭
-  if (disposed || generation !== authGeneration) return
-  if (authWindow?.closed) {
-    setMessage('warning', t('dialog.u115Auth.authCanceled'))
+    setMessage('error', error instanceof Error ? error.message : t('dialog.u115Auth.authFailed'))
     cleanup()
     return
   }
@@ -192,14 +159,14 @@ function handleClose() {
   emit('close')
 }
 
-/** 实例切换时清除旧 URL 和窗口，再开启独立会话。 */
+/** 实例切换或刷新时开启独立扫码会话。 */
 function startSession(): void {
   cleanup()
   disposed = false
-  authUrl.value = ''
+
   text.value = ''
   alertType.value = 'info'
-  void fetchAuthUrl()
+  void fetchQrCode()
 }
 
 watch(() => props.storage, startSession)
@@ -228,19 +195,8 @@ onBeforeUnmount(() => {
       <VDivider />
 
       <VCardText class="pt-2 flex flex-col items-center justify-center">
-        <!-- 授权按钮 -->
-        <div class="mt-6 mb-4 text-center">
-          <VBtn
-            size="x-large"
-            color="primary"
-            prepend-icon="mdi-login"
-            :disabled="!authUrl"
-            class="px-8"
-            @click="openAuthWindow"
-          >
-            {{ t('dialog.u115Auth.openAuthWindow') }}
-          </VBtn>
-        </div>
+        <VProgressCircular v-if="loading" indeterminate color="primary" />
+        <img v-else-if="qrImage" :src="qrImage" :alt="t('dialog.u115Auth.scan')" width="240" height="240" />
 
         <!-- 状态提示 -->
         <div v-if="text" class="w-full">
@@ -251,15 +207,15 @@ onBeforeUnmount(() => {
       </VCardText>
 
       <VCardActions class="app-dialog-actions">
-        <VBtn color="error" variant="tonal" prepend-icon="mdi-restore" @click="handleReset">
+        <VBtn color="error" variant="tonal" prepend-icon="mdi-restore" :disabled="loading" @click="handleReset">
           {{ t('dialog.u115Auth.reset') }}
         </VBtn>
 
         <VSpacer />
 
-        <VBtn color="primary" variant="flat" prepend-icon="mdi-check" class="px-5" @click="handleDone">
-          {{ t('dialog.u115Auth.complete') }}
-        </VBtn>
+        <VBtn color="primary" variant="flat" prepend-icon="mdi-refresh" :disabled="loading" @click="startSession">{{
+          t('dialog.u115Auth.refresh')
+        }}</VBtn>
       </VCardActions>
     </VCard>
   </VDialog>

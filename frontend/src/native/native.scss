@@ -83,13 +83,6 @@ html[data-native-chrome='active'] {
     -webkit-backdrop-filter: blur(22px) saturate(0.75);
   }
 
-  .medal-showcase .medal-showcase__close {
-    // 以已避开原生顶栏的弹窗为定位参考，避免再按整个屏幕偏移。
-    position: absolute;
-    inset-block-start: 12px;
-    inset-inline-end: 12px;
-  }
-
   .theme-customizer-panel-host[role='dialog'] {
     inset-block-start: var(--native-top) !important;
     block-size: calc(100dvh - var(--native-top)) !important;
@@ -202,8 +195,7 @@ html[data-native-chrome='active'][data-native-sheet] {
     > .v-overlay__scrim,
     [data-native-sheet-header],
     [data-native-sheet-heading],
-    [data-native-dialog-close],
-    .medal-showcase__veil {
+    [data-native-dialog-close] {
       display: none !important;
     }
 
@@ -226,7 +218,6 @@ html[data-native-chrome='active'][data-native-sheet] {
     }
 
     > .v-overlay__content > .v-card,
-    > .v-overlay__content > .medal-showcase,
     > .theme-customizer-panel,
     > .agent-assistant-shell {
       inline-size: 100% !important;

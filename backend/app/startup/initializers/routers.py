@@ -76,7 +76,6 @@ def init_routers(app: FastAPI, api_prefix: str = "/api/v1") -> None:
     """
     from app.api.response import share_effective_error_response_fields
     from app.api.routers import API_V1_ROUTER_SPECS
-    from app.api.servcookie import cookie_router
     share_effective_error_response_fields()
     # 直接聚合端点路由，避免先构建兼容路由器再克隆到最终应用。
     for spec in API_V1_ROUTER_SPECS:
@@ -86,5 +85,3 @@ def init_routers(app: FastAPI, api_prefix: str = "/api/v1") -> None:
             prefix=f"{api_prefix}{spec.prefix}",
             tags=spec.tags,
         )
-    # CookieCloud路由
-    _include_prefixed_router(app, cookie_router, prefix="/cookiecloud")

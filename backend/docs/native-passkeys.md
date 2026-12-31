@@ -1,16 +1,16 @@
 # App 原生通行密钥
 
-原生协议使用固定 RP `movie-pilot.org`。iOS、Android 和 HarmonyOS 直接向当前自部署实例获取一次性挑战，再调用系统认证器并把响应交还该实例。账号、凭据公钥和登录令牌仍由各实例管理，不新增中央账号库。正式启用取决于 App 最终签名、域名关联和系统能力；接口存在不表示这些外部条件已经完成。
+原生协议不再预置信任第三方域名或签名。iOS、Android 和 HarmonyOS 直接向当前自部署实例获取一次性挑战，再调用系统认证器并把响应交还该实例。账号、凭据公钥和登录令牌仍由各实例管理，不新增中央账号库。正式启用取决于 App 最终签名、域名关联和系统能力；接口存在不表示这些外部条件已经完成。
 
 ## 实例配置
 
-新安装无需手工填写域名环境变量：管理员先用密码/OTP 登录 App，打开“设置 → 通行密钥 → 启用当前地址”，核对弹窗中的完整入口后确认，再添加第一把 App 密钥。确认记录保存在当前实例系统配置中，三端共用。普通用户不能声明入口；匿名请求、Host 头和登录探测都不会自动添加信任地址。已有原生凭据后才显示登录页通行密钥按钮。
+在原生客户端完成域名关联并配置可信来源后，管理员先用密码/OTP 登录 App，打开“设置 → 通行密钥 → 启用当前地址”，核对弹窗中的完整入口后确认，再添加第一把 App 密钥。确认记录保存在当前实例系统配置中，三端共用。普通用户不能声明入口；匿名请求、Host 头和登录探测都不会自动添加信任地址。已有原生凭据后才显示登录页通行密钥按钮。
 
 - `APP_DOMAIN`：完整实例入口，例如 `https://nas.example/mangapilot`（未写协议时按 `https://` 规范化）。自动加入原生认证允许列表。
 - `PASSKEY_NATIVE_INSTANCE_URLS`：逗号分隔的额外入口，例如内网地址、备用域名或反代子路径。只有管理员可以声明；不能使用通配符。也可通过 App 的“启用当前地址”添加允许入口，最多 32 个；未声明的入口无法注册或登录。
-- `PASSKEY_NATIVE_IOS_ORIGIN`：默认 `https://movie-pilot.org`，仍必须在最终安装包和官方域名完成 Associated Domains 关联。
-- `PASSKEY_NATIVE_ANDROID_ORIGIN`：默认内置官方正式 APK 签名证书来源 `android:apk-key-hash:EMhXiAVptikj1He-2TWXkQOJ0ODMwVzfYSDteTSTSgw`（对应 `https://movie-pilot.org/.well-known/assetlinks.json` 中的证书 SHA-256 无填充 Base64URL）。不能填写调试证书或仅凭包名信任安装包。轮换期间可逗号分隔受信任证书来源。
-- `PASSKEY_NATIVE_HARMONY_ORIGIN`：默认 `https://movie-pilot.org`（对应 `https://movie-pilot.org/.well-known/applinking.json`）。仍需在华为控制台完成 App Linking 域名验证并在 HarmonyOS 6.0+ 正式签名包真机核验实际 `clientDataJSON` 来源；若平台返回不同的原生来源，须先更新校验契约与对应测试，不能临时跳过来源验证。
+- `PASSKEY_NATIVE_IOS_ORIGIN`：默认空。填写完成 Associated Domains 关联的受信任来源。
+- `PASSKEY_NATIVE_ANDROID_ORIGIN`：默认空。仅配置经过核验的正式 APK 签名证书来源。
+- `PASSKEY_NATIVE_HARMONY_ORIGIN`：默认空。需要在华为控制台完成 App Linking 域名验证，并核验实际 `clientDataJSON` 来源。
 
 推荐使用有效 TLS 的 HTTPS 实例。内网 HTTP 的链路不提供保密性，固定 RP 不能保护被窃取的会话令牌；自签名 TLS 也须由用户独立确认信任。配置入口会规范化协议、主机、默认端口和尾斜线，保留非默认端口及反代路径。别名之间的账号归属仍由同一个实例数据库决定。
 
@@ -49,6 +49,6 @@
 
 ## 发布验收
 
-iOS 需要最终 Team ID + Bundle ID、带 `webcredentials:movie-pilot.org` 的有效签名 entitlement，以及同域 AASA 的对应 App ID。未签名 IPA 或任意个人重签不能假设继承正式关联。Android 需要最终安装包证书对应的 `assetlinks.json`，后台来源必须与相同证书一致。HarmonyOS 从 6.0.0 / API 20 提供 FIDO2，仍需核对精确 RP 的 App Linking、正式 appIdentifier、系统能力和实际 clientDataJSON origin；不支持的设备保留原登录方式。
+iOS 需要最终 Team ID + Bundle ID、带 `webcredentials:<RP 域名>` 的有效签名 entitlement，以及同域 AASA 的对应 App ID。未签名 IPA 或任意个人重签不能假设继承正式关联。Android 需要最终安装包证书对应的 `assetlinks.json`，后台来源必须与相同证书一致。HarmonyOS 从 6.0.0 / API 20 提供 FIDO2，仍需核对精确 RP 的 App Linking、正式 appIdentifier、系统能力和实际 clientDataJSON origin；不支持的设备保留原登录方式。
 
 上线前在各支持系统真机验证：首次注册、正常登录无浏览器、取消/超时、切换实例/账号、不同账号同名、不同实例相同本地 ID、反代子路径、旧网页密钥并存、删除和重放拒绝。构建、模拟器和合成密码学测试分别记录，不能替代正式签名与真机验收。

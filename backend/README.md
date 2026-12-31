@@ -23,13 +23,11 @@
 - 聚焦影视自动化的核心流程：订阅、搜索、下载、整理、刮削、媒体库刷新与消息通知。
 - 前后端分离，后端基于 FastAPI，前端基于 Vue 3，部署和扩展边界更清晰。
 - 支持下载器、媒体服务器、元数据源、消息渠道、插件、工作流和 AI Agent 等能力组合。
-- 更完整的功能介绍、截图和使用入口见官网：https://movie-pilot.org
 
 ## 安装使用
 
-推荐优先使用 Docker 部署。V3 使用独立镜像 `jxxghp/moviepilot-v3`，V2 和旧版镜像保持原命名。Compose 示例、环境变量、目录映射和升级方式以官方 Wiki 为准：
+推荐使用仓库根目录的 [Docker Compose 配置](../docker-compose.yml) 部署 MangaPilot。115 网盘使用直连二维码登录，无需中转。
 
-- 官方 Wiki：https://wiki.movie-pilot.org
 - V2 到 V3 版本变化总览：[docs/v2-to-v3-overview.md](docs/v2-to-v3-overview.md)
 - PostgreSQL 部署说明：[docs/postgresql-setup.md](docs/postgresql-setup.md)
 
@@ -65,8 +63,6 @@ curl -fsSL https://raw.githubusercontent.com/jxxghp/MoviePilot/v3/scripts/bootst
 - 站点 API 接入需求：[docs/site-api-integration.md](docs/site-api-integration.md)，面向站点开发者，包含接口能力、认证、字段与联调验收要求。
 - 新站点适配采集与 Feature Request 提交：[MoviePilot-Site-Collector](https://github.com/jxxghp/MoviePilot-Site-Collector/blob/main/docs/site-adapter-capture.md)
 - 站点采集器下载：[独立 Release](https://github.com/jxxghp/MoviePilot-Site-Collector/releases/latest)，仅在采集器变化时递增版本并发布。
-- REST API 文档：https://api.movie-pilot.org
-- 插件开发说明：https://wiki.movie-pilot.org/zh/plugindev
 
 ## 相关项目
 

@@ -217,13 +217,6 @@ analysis cache; startup injects it.
   QQ client's bounded cache. The message chain uses the mention to determine
   identity, authorization and routing. The Agent's final model request
   projects the transcript as untrusted reference after history compaction.
-- `app/application/knowledge.py` owns the locally switchable read-only knowledge use
-  case and technical Port. `app/adapters/external/knowledge.py` implements the
-  protocol through the host HTTP layer; shared configuration and response DTOs
-  live in `app/schemas/knowledge.py`. The public read-only endpoint uses the
-  existing `MP_SERVER_HOST` connection and carries no per-install access token.
-  Knowledge tools are controlled by `AI_AGENT_KNOWLEDGE_ENABLE` and response
-  bodies are not cached by this capability.
 
 ### DB, Repository, Outbox and Durable Transfer Layer
 

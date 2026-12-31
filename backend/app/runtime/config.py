@@ -319,7 +319,7 @@ class ConfigModel(BaseModel):
 
     # 基础应用配置
     PROJECT_NAME: str = Field(default="MangaPilot", description='项目名称')
-    APP_DOMAIN: str = Field(default="", description='域名 格式；https://movie-pilot.org')
+    APP_DOMAIN: str = Field(default="", description='域名 格式；https://manga.example.com')
     API_V1_STR: str = Field(default="/api/v1", description='API路径')
     FRONTEND_PATH: str = Field(default="/public", description='前端资源路径')
     TZ: str = Field(default="Asia/Shanghai", description='时区')
@@ -567,7 +567,6 @@ class ConfigModel(BaseModel):
 
     # 云盘配置
     U115_APP_ID: str = Field(default="100197847", description='115 云盘开放平台应用标识')
-    U115_AUTH_SERVER: str = Field(default="https://movie-pilot.org", description='115 OAuth2 Server 地址')
     ALIPAN_APP_ID: str = Field(default="ac1bf04dc9fd4d9aaabb65b4a668d403", description='阿里云盘开放平台应用标识')
 
     # 系统升级配置
@@ -656,7 +655,6 @@ class ConfigModel(BaseModel):
     # 订阅配置
     SUBSCRIBE_MODE: str = Field(default="spider", description='订阅模式')
     SUBSCRIBE_RSS_INTERVAL: int = Field(default=30, description='RSS订阅模式刷新时间间隔（分钟）')
-    SUBSCRIBE_STATISTIC_SHARE: bool = Field(default=True, description='订阅数据共享')
     SUBSCRIBE_SEARCH: bool = Field(default=False, description='订阅搜索开关')
     SUBSCRIBE_SEARCH_INTERVAL: int = Field(default=24, description='订阅搜索时间间隔（小时）')
     LOCAL_EXISTS_SEARCH: bool = Field(default=True, description='未指定媒体服务器时按整理目录和命名模板检查文件，不影响已配置的本地媒体库查重')
@@ -665,7 +663,6 @@ class ConfigModel(BaseModel):
     SITEDATA_REFRESH_INTERVAL: int = Field(default=6, description='站点数据刷新间隔（小时）')
     SITE_MESSAGE: bool = Field(default=True, description='读取和发送站点消息')
     NO_CACHE_SITE_KEY: str = Field(default="", description='不缓存站点资源的域名关键字，多个使用,分隔；留空时所有站点使用缓存')
-    OCR_HOST: str = Field(default="https://movie-pilot.org", description='OCR服务器地址，用于识别站点验证码')
     BROWSER_EMULATION: str = Field(
         default="cloakbrowser",
         description='仿真类型：cloakbrowser 或 flaresolverr，其他值按 cloakbrowser 处理',
@@ -724,18 +721,6 @@ class ConfigModel(BaseModel):
         ),
     )
 
-    # CookieCloud配置
-    COOKIECLOUD_ENABLE_LOCAL: Optional[bool] = Field(default=False, description='CookieCloud是否启动本地服务')
-    COOKIECLOUD_HOST: str = Field(default="https://movie-pilot.org/cookiecloud", description='CookieCloud服务器地址')
-    COOKIECLOUD_KEY: Optional[str] = Field(default=None, description='CookieCloud用户KEY')
-    COOKIECLOUD_PASSWORD: Optional[str] = Field(default=None, description='CookieCloud端对端加密密码')
-    COOKIECLOUD_AUTH_HEADER: Optional[str] = Field(
-        default=None,
-        description='CookieCloud本地上传接口的X-CookieCloud-Auth期望值，留空表示不校验',
-    )
-    COOKIECLOUD_INTERVAL: Optional[int] = Field(default=60 * 24, description='CookieCloud同步间隔（分钟）')
-    COOKIECLOUD_BLACKLIST: Optional[str] = Field(default=None, description='CookieCloud同步黑名单，多个域名,分割')
-
     # 整理配置
     TRANSFER_THREADS: int = Field(default=1, description='文件整理线程数')
     TRANSFER_COPY_TRY_REFLINK: bool = Field(
@@ -787,17 +772,6 @@ class ConfigModel(BaseModel):
     DEFAULT_SUB: Optional[str] = Field(default="zh-cn", description='为指定默认字幕添加.default后缀')
     SCRAP_FOLLOW_TMDB: bool = Field(default=True, description='新增已入库媒体是否跟随TMDB信息变化')
     RECOGNIZE_PLUGIN_FIRST: bool = Field(default=False, description='优先使用辅助识别')
-    MEDIA_RECOGNIZE_SHARE: bool = Field(default=True, description='共享使用媒体识别数据')
-
-    # 服务地址配置
-    MP_SERVER_HOST: str = Field(
-        default="https://movie-pilot.org",
-        description='服务器地址，对应 https://github.com/jxxghp/MoviePilot-Server 项目',
-    )
-    MEDIA_RECOGNIZE_SHARE_API: Optional[str] = Field(
-        default=None,
-        description='共享媒体识别API地址，留空时默认拼接为 MP_SERVER_HOST + /recognize/share',
-    )
 
     # 个性化
     WALLPAPER: str = Field(
@@ -813,8 +787,6 @@ class ConfigModel(BaseModel):
         default="https://github.com/jxxghp/MoviePilot-Plugins",
         description='插件市场仓库地址，多个地址使用,分隔，地址以/结尾',
     )
-    PLUGIN_STATISTIC_SHARE: bool = Field(default=True, description='插件安装数据共享')
-    USAGE_STATISTIC_SHARE: bool = Field(default=True, description='安装版本统计上报')
     PLUGIN_AUTO_RELOAD: bool = Field(default=False, description='是否开启插件热加载')
     PLUGIN_INSTALL_FROM_RELEASE: bool = Field(
         default=True,
@@ -846,10 +818,6 @@ class ConfigModel(BaseModel):
     REPO_GITHUB_TOKEN: Optional[str] = Field(
         default=None,
         description='指定的仓库Github token，多个仓库使用,分隔，格式：{user1}/{repo1}:ghp_****,{user2}/{repo2}:github_pat_****',
-    )
-    COMMUNITY_MEDALS_ENABLE: bool = Field(
-        default=True,
-        description='社区勋章：关闭后不查询服务端开关、不拉取勋章名单；开启时仍需 MangaPilot 服务端开放该功能',
     )
 
     # 飞书通知配置
@@ -905,15 +873,15 @@ class ConfigModel(BaseModel):
             default=[".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".avif"], description='允许的图片文件后缀格式')
     PASSKEY_REQUIRE_UV: bool = Field(default=True, description='PassKey 是否强制用户验证（生物识别等）')
     PASSKEY_NATIVE_IOS_ORIGIN: str = Field(
-        default='https://movie-pilot.org',
+        default='',
         description='原生 Passkey iOS 客户端允许的 WebAuthn Origin；逗号分隔用于签名身份轮换',
     )
     PASSKEY_NATIVE_ANDROID_ORIGIN: str = Field(
-        default='android:apk-key-hash:EMhXiAVptikj1He-2TWXkQOJ0ODMwVzfYSDteTSTSgw',
+        default='',
         description='原生 Passkey Android 客户端允许的 android:apk-key-hash Origin；逗号分隔用于签名身份轮换',
     )
     PASSKEY_NATIVE_HARMONY_ORIGIN: str = Field(
-        default='https://movie-pilot.org',
+        default='',
         description='原生 Passkey HarmonyOS 客户端允许的 WebAuthn Origin；逗号分隔用于签名身份轮换',
     )
     PASSKEY_NATIVE_INSTANCE_URLS: str = Field(
@@ -940,9 +908,6 @@ class ConfigModel(BaseModel):
         description='Web Push VAPID 联系主体（mailto: 或 https:// 地址），留空时默认使用超级管理员邮箱地址',
     )
 
-    # 工作流配置
-    WORKFLOW_STATISTIC_SHARE: bool = Field(default=True, description='工作流数据共享')
-
     # 存储配置
     RCLONE_SNAPSHOT_CHECK_FOLDER_MODTIME: bool = Field(default=True, description='对rclone进行快照对比时，是否检查文件夹的修改时间')
     OPENLIST_SNAPSHOT_CHECK_FOLDER_MODTIME: bool = Field(default=True, description='对OpenList进行快照对比时，是否检查文件夹的修改时间')
@@ -958,7 +923,6 @@ class ConfigModel(BaseModel):
 
     # AI智能体配置
     AI_AGENT_ENABLE: bool = Field(default=False, description='AI智能体开关')
-    AI_AGENT_KNOWLEDGE_ENABLE: bool = Field(default=True, description='是否允许 Agent 使用 MangaPilot Server 的中心知识工具')
     AGENT_INTERACTIVE_PRIORITY: bool = Field(default=True, description='为交互式智能助手隔离执行容量，并让新启动的非关键后台服务有限避让')
     AGENT_BACKGROUND_DEFER_SECONDS: int = Field(default=30, ge=0, description='交互活跃时非关键后台服务最多避让的秒数，0为不避让；不暂停已开始的任务')
     AGENT_LLM_TIMEOUT: int = Field(default=180, ge=0, description='Agent单次模型请求的总超时秒数，包含供应商重试；0为不限制')
@@ -1743,7 +1707,7 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
         仅配置单边密钥时返回空密钥以避免公私钥错配。
         """
         subject = (self.VAPID_SUBJECT or "").strip() or (
-            f"mailto:{self.SUPERUSER or 'mangapilot'}@movie-pilot.org"
+            f"mailto:{self.SUPERUSER or 'mangapilot'}@example.invalid"
         )
         custom_public = (self.VAPID_PUBLIC_KEY or "").strip()
         custom_private = (self.VAPID_PRIVATE_KEY or "").strip()
