@@ -930,10 +930,12 @@ async function saveBasicSettings() {
     const basicSettings: Record<string, unknown> = { ...SystemSettings.value.Basic }
     // Token 已由专用接口托管，基础设置保存不能把脱敏占位值写回服务端。
     delete basicSettings.GITHUB_TOKEN
+    // AI 面板独立保存，避免旧快照覆盖模型或清空已脱敏的密钥。
+    for (const key of Object.keys(basicSettings)) if (key.startsWith('LLM_')) delete basicSettings[key]
     if (await saveSystemSetting(basicSettings)) {
       $toast.success(t('setting.system.basicSaveSuccess'))
       // 更新全局设置store，使Web Agent图标实时生效
-      globalSettingsStore.setData({ ...globalSettingsStore.getData, ...SystemSettings.value.Basic })
+      globalSettingsStore.setData({ ...globalSettingsStore.getData, ...basicSettings })
     } else {
       $toast.error(t('setting.system.saveFailed', { message: t('common.apiRequestFailed') }))
     }

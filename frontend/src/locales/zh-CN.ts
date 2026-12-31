@@ -902,6 +902,7 @@ export default {
     readingHistory: '阅读历史',
     libraryManager: '书库管理',
     librarySettings: '书库与入库',
+    aiSettings: 'AI 配置',
     readingPreferences: '阅读偏好',
     readingPreferencesHint: '默认阅读方向、布局和背景',
     librarySettingsHint: '漫画目录、自动扫描、元数据与入库策略',

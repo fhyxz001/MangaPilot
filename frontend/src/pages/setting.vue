@@ -11,6 +11,7 @@ const settingTabs = computed(() => getSettingTabs(t))
 // 设置页的每个大类都很重，按标签页拆包，避免进入设置时一次性下载全部配置面板。
 const AccountSettingSystem = defineAsyncComponent(() => import('@/views/setting/AccountSettingSystem.vue'))
 const LibrarySettings = defineAsyncComponent(() => import('@/views/setting/LibrarySettings.vue'))
+const AiSettings = defineAsyncComponent(() => import('@/views/setting/AiSettings.vue'))
 const ReadingSettings = defineAsyncComponent(() => import('@/views/setting/ReadingSettings.vue'))
 const AccountSettingSite = defineAsyncComponent(() => import('@/views/setting/AccountSettingSite.vue'))
 const AccountSettingSearch = defineAsyncComponent(() => import('@/views/setting/AccountSettingSearch.vue'))
@@ -20,6 +21,7 @@ const visitedTabs = ref(new Set<string>())
 const settingTabComponents = [
   { value: 'system', component: AccountSettingSystem },
   { value: 'library', component: LibrarySettings },
+  { value: 'ai', component: AiSettings },
   { value: 'reading', component: ReadingSettings },
   { value: 'site', component: AccountSettingSite },
   { value: 'search', component: AccountSettingSearch },

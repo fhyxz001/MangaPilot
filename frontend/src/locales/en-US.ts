@@ -926,6 +926,7 @@ export default {
     readingHistory: 'Reading History',
     libraryManager: 'Library Tools',
     librarySettings: 'Library & Import',
+    aiSettings: 'AI Settings',
     readingPreferences: 'Reading Preferences',
     readingPreferencesHint: 'Default reading direction, layout and background',
     librarySettingsHint: 'Manga directories, scanning, metadata and import rules',

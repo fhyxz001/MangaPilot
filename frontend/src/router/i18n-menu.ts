@@ -149,6 +149,12 @@ export function getSettingTabs(t: Composer['t']): NavMenuTabItem[] {
       description: t('navItems.librarySettingsHint'),
     },
     {
+      title: t('navItems.aiSettings'),
+      icon: 'mdi-creation',
+      tab: 'ai',
+      description: 'Base URL · API Key · Model',
+    },
+    {
       title: t('navItems.readingPreferences'),
       icon: 'mdi-book-open-page-variant-outline',
       tab: 'reading',

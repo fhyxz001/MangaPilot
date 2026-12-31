@@ -1353,6 +1353,8 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
             if not field:
                 return False, f"配置项 '{key}' 不存在"
             original_value = getattr(self, key)
+            if key == 'LLM_BASE_URL' and self.LLM_API_KEY and value != original_value:
+                return False, '更换模型地址前请先移除原服务密钥'
             if key in self._secret_fields:
                 if value == original_value:
                     return None, ""
@@ -1384,8 +1386,16 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
         更新多个配置项。
         """
         results = {}
+        if 'LLM_BASE_URL' in env:
+            # 先检查部署方管理的字段，避免地址保存失败后仍然写入新密钥。
+            for key in ('LLM_BASE_URL', 'LLM_MODEL', 'LLM_API_KEY'):
+                if key in env and (key in os.environ or key in self._secret_fields) and env[key] != getattr(self, key):
+                    return {key: (False, f'{key} 由环境变量或 secret 文件管理')}
+            env = {'LLM_BASE_URL': env['LLM_BASE_URL'], **env}
         for k, v in env.items():
             results[k] = self.update_setting(k, v)
+            if k == 'LLM_BASE_URL' and results[k][0] is False:
+                break
         return results
 
     @property

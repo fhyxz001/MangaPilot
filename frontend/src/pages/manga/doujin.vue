@@ -188,7 +188,7 @@ function hover(book: ShelfBookData | null) {
       <template v-else>
         <h2>{{ scanning ? '正在扫描同人志' : '同人志书架暂无作品' }}</h2>
         <p>请将「作者名 / 作品.zip」放入同人志专用目录，然后点击「扫描同人志」。</p>
-        <p>默认目录：/vol1/1000/Doujin，可通过 DOUJIN_DATA_DIR 调整。</p>
+        <p>默认目录：/vol1/1000/Doujinshi，可通过 DOUJIN_DATA_DIR 调整。</p>
       </template>
     </div>
     <div v-else class="library">

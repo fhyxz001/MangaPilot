@@ -354,6 +354,44 @@ def test_updates_and_preflight(shelf, monkeypatch, tmp_path):
     assert {e['kind'] for e in api.manga_updates.calendar(month).data} == {'ingest', 'update'}
 
 
+def test_ai_settings_and_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """
+    验证配置落盘、换址保护、密钥脱敏以及固定样例，不连接真实模型。
+
+    :param monkeypatch: 隔离运行设置与模型请求
+    :param tmp_path: 测试专用配置目录
+    """
+    monkeypatch.setenv('CONFIG_DIR', str(tmp_path))
+    from app.api.endpoints import manga_health as health
+    from app.runtime import config
+    from app.adapters.external import manga_identify
+
+    for field in ('LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL'):
+        monkeypatch.delenv(field, raising=False)
+    path = tmp_path / 'app.env'
+    monkeypatch.setattr(config, 'get_env_path', lambda: path)
+    settings = config.Settings.model_construct(LLM_API_KEY=None)
+    monkeypatch.setattr(health, 'get_runtime_setting', lambda key, default: getattr(settings, key, default))
+    monkeypatch.setattr(manga_identify, 'get_runtime_setting', health.get_runtime_setting)
+    payload = {'LLM_BASE_URL': 'https://example.org/v1', 'LLM_MODEL': 'sample', 'LLM_API_KEY': 'dummy-key'}
+    result = settings.update_settings(payload)
+    assert all(ok for ok, _ in result.values())
+    assert 'dummy-key' in path.read_text(encoding='utf-8')
+    assert health.ai_settings().data == {'base_url': payload['LLM_BASE_URL'], 'model': 'sample', 'has_key': True}
+    assert manga_identify.model_config() == ('https://example.org/v1/chat/completions', 'sample', 'dummy-key')
+    assert settings.update_setting('LLM_BASE_URL', 'https://other.example')[0] is False
+    assert settings.update_settings({'LLM_MODEL': 'new'})['LLM_MODEL'][0]
+    assert settings.LLM_API_KEY == 'dummy-key'
+    monkeypatch.setattr(health, 'identify_names', lambda names: [{'index': 0, 'title': '星海'}] if names == ['星海 第02卷.cbz'] else [])
+    assert health.test_ai_connection().success
+    assert settings.update_setting('LLM_API_KEY', None)[0]
+    assert not health.ai_settings().data['has_key']
+    assert 'dummy-key' not in path.read_text(encoding='utf-8')
+    monkeypatch.setenv('LLM_BASE_URL', 'https://example.org/v1')
+    settings.update_settings({'LLM_BASE_URL': 'https://other.example', 'LLM_API_KEY': 'other'})
+    assert settings.LLM_API_KEY is None
+
+
 def test_management_health_and_identification(shelf, monkeypatch):
     """检查未归属条目、AI 回退、确认归属和重复提交保护，不调用远程服务。"""
     from fastapi import HTTPException

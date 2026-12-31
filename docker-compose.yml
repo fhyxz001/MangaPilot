@@ -21,8 +21,9 @@ services:
     volumes:
       # 配置文件、数据库与提取的封面缩略图缓存
       - ./config:/config
-      # 同一挂载点下分开下载、书库、暂存与隔离区；旧部署升级前请核对路径映射。
+      # 保留原下载、暂存与隔离区；普通漫画目录直接作为书架根目录。
       - ${MANGA_DATA_DIR:-/vol1/1000/MangaData}:/data
+      - ${MANGA_LIBRARY_DIR:-/vol1/1000/Manga}:/data/library
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS --connect-timeout 2 --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null || exit 1"]
       interval: 30s
@@ -42,8 +43,8 @@ services:
       UMASK: "022"
     volumes:
       - ./config-doujin:/config
-      # 默认与 MangaData 平级，而非它的子目录。原始收藏只读。
-      - ${DOUJIN_DATA_DIR:-/vol1/1000/Doujin}:/data/library:ro
+      # 默认与 Manga 平级，而非它的子目录。原始收藏只读。
+      - ${DOUJIN_DATA_DIR:-/vol1/1000/Doujinshi}:/data/library:ro
     networks: [bookshelf]
 
 networks:

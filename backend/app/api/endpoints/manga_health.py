@@ -16,10 +16,37 @@ from app.application.manga.parser import format_number_label, parse_manga_path
 from app.db.adapters.manga import duplicate_keys, recompute_duplicates
 from app.db.models.manga import MangaHistory, MangaItem, MangaSeries
 from app.db.session import SessionFactory
+from app.runtime.settings import get_runtime_setting
 from app.schemas.response import Response
 
 router = ResponseAPIRouter(prefix='/health', dependencies=[Depends(get_current_active_superuser)])
 _present = (MangaItem.removed_at.is_(None), MangaItem.missing.is_(False))
+
+
+@router.get('/ai', summary='读取文件名识别模型的非敏感配置')
+def ai_settings() -> Response[dict]:
+    """
+    只返回服务地址、模型和密钥配置状态，不回传密钥。
+    """
+    return Response(success=True, data={
+        'base_url': get_runtime_setting('LLM_BASE_URL', '') or '',
+        'model': get_runtime_setting('LLM_MODEL', '') or '',
+        'has_key': bool(str(get_runtime_setting('LLM_API_KEY', '') or '').strip()),
+    })
+
+
+@router.post('/ai/test', summary='使用虚构文件名测试已保存的漫画识别配置')
+def test_ai_connection() -> Response[None]:
+    """
+    使用固定样例验证请求和结构化输出，禁止客户端传入测试地址和真实书库数据。
+    """
+    try:
+        rows = identify_names(['星海 第02卷.cbz'])
+    except (ValueError, OSError):
+        return Response(success=False, message='识别请求失败，请检查地址、模型名、密钥和网络。')
+    if not any(isinstance(row, dict) and row.get('index') == 0 and row.get('title') for row in rows):
+        return Response(success=False, message='模型未返回符合要求的识别结果。')
+    return Response(success=True, message='模型识别测试通过')
 
 
 def _issues() -> dict:

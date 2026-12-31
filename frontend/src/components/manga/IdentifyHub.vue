@@ -139,8 +139,9 @@ onMounted(() => load())
       本地规则不联网。{{
         provider
           ? `可选模型：${provider}`
-          : '启用 AI 请在服务端设置 LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY，使用兼容 Chat Completions 的接口。'
+          : '使用 AI 识别前，请先填写模型地址、模型名和密钥。'
       }}
+      <VBtn variant="text" size="small" to="/setting?tab=ai" prepend-icon="mdi-creation">AI 配置</VBtn>
     </p>
     <div class="d-flex flex-wrap align-center gap-2 my-4">
       <VTextField v-model="q" label="文件名" clearable hide-details density="compact" @keyup.enter="load()" />
