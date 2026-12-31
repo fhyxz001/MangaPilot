@@ -346,7 +346,8 @@ body,
   background: var(--mp-hatch-soft) var(--mp-paper-alt) !important;
   color: var(--mp-ink) !important;
 }
-/* 选中态保持成对的油墨背景与纸色文字，悬停时也不回退到浅底按钮规则。 */
+/* 选中态保持成对的油墨背景与纸色文字，覆盖 _semantic-tonal 的同色前景规则，悬停时也不回退到浅底按钮规则。 */
+html[data-theme] .v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-toggle .v-btn--active),
 .v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-toggle .v-btn--active) {
   background: var(--mp-ink) !important;
   color: var(--mp-paper) !important;
