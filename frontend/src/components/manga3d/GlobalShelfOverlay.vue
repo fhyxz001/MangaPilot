@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { doujinApi } from '@/api/doujin'
+import { exactTag, toWork, type Work } from '@/components/manga/doujin'
 import { mangaApi, type MangaSeries } from '@/api/manga'
 import { mangaU115Api, type U115IndexSeries } from '@/api/mangaU115'
 import {
   mapSeriesToShelfBook,
   mapU115IndexToShelfBook,
+  mapWorkToShelfBook,
   type ShelfBookData,
   type ShelfLayoutMode,
   type ShelfSource,
@@ -25,6 +28,7 @@ const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string
 const sourceOptions: Array<{ value: ShelfSource; label: string; icon: string }> = [
   { value: 'local', label: '本地', icon: 'mdi-bookshelf' },
   { value: '115', label: '115 云', icon: 'mdi-cloud-outline' },
+  { value: 'doujin', label: '同人志', icon: 'mdi-book-open-page-variant-outline' },
 ]
 
 function readStoredLayout(): ShelfLayoutMode {
@@ -38,10 +42,10 @@ function readStoredLayout(): ShelfLayoutMode {
 }
 
 function readStoredSource(): ShelfSource {
-  if (props.initialSource === '115' || props.initialSource === 'local') return props.initialSource
+  if (props.initialSource) return props.initialSource
   try {
     const val = localStorage.getItem(SOURCE_KEY)
-    if (val === 'local' || val === '115') return val
+    if (val === 'local' || val === '115' || val === 'doujin') return val
   } catch {
     // 忽略隐私模式读取失败
   }
@@ -59,28 +63,55 @@ watch(layoutMode, val => {
   }
 })
 
-watch(shelfSource, val => {
-  if (!props.initialSource) {
-    try {
-      localStorage.setItem(SOURCE_KEY, val)
-    } catch {
-      // 忽略隐私模式写入失败
+watch(
+  shelfSource,
+  val => {
+    if (!props.initialSource) {
+      try {
+        localStorage.setItem(SOURCE_KEY, val)
+      } catch {
+        // 忽略隐私模式写入失败
+      }
     }
-  }
-  hovered.value = null
-  void load()
-})
+    groups.value = []
+    author.value = ''
+    page.value = 1
+  },
+  { flush: 'sync' },
+)
 
 const loading = ref(false)
 const opening = ref(false)
 const failed = ref(false)
 const series = ref<MangaSeries[]>([])
 const cloudSeries = ref<U115IndexSeries[]>([])
-const books = computed(() =>
-  shelfSource.value === '115'
-    ? cloudSeries.value.map(mapU115IndexToShelfBook)
-    : series.value.map(mapSeriesToShelfBook),
+const works = shallowRef<Work[]>([])
+const groups = shallowRef<{ author: string; count: number }[]>([])
+const total = ref(0)
+const author = ref('')
+const page = ref(1)
+const pageSize = 24
+const allCount = computed(() => groups.value.reduce((sum, group) => sum + group.count, 0))
+const pages = computed(() => Math.ceil(total.value / pageSize))
+watch(
+  author,
+  () => {
+    page.value = 1
+  },
+  { flush: 'sync' },
 )
+watch([shelfSource, author, page], () => {
+  hovered.value = null
+  void load()
+})
+const books = computed(() => {
+  if (shelfSource.value === 'doujin') {
+    return works.value.map(mapWorkToShelfBook)
+  }
+  return shelfSource.value === '115'
+    ? cloudSeries.value.map(mapU115IndexToShelfBook)
+    : series.value.map(mapSeriesToShelfBook)
+})
 const hovered = ref<ShelfBookData | null>(null)
 let reqId = 0
 
@@ -89,7 +120,26 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
-    if (shelfSource.value === '115') {
+    if (shelfSource.value === 'doujin') {
+      // 只取当前展示的 24 本，作者汇总不需要拉取每本的元数据和标签。
+      const readable = 'pages:>0'
+      const query = author.value ? `${readable} ${exactTag('author', author.value)}` : readable
+      const [result, summary] = await Promise.all([
+        doujinApi.listItems(page.value, query, 'title', pageSize),
+        groups.value.length ? null : doujinApi.authors(readable),
+      ])
+      if (id !== reqId) return
+      if (summary) groups.value = summary.authors
+      total.value = result.total
+      if (page.value > Math.max(1, pages.value)) {
+        page.value = Math.max(1, pages.value)
+        return
+      }
+      works.value = result.items.flatMap(item => {
+        const work = toWork(item)
+        return work && !work.is_corrupt && work.availability === 'available' ? [work] : []
+      })
+    } else if (shelfSource.value === '115') {
       const res = await mangaU115Api.listIndexSeries({ page: 1, count: 48, sort: 'updated_at' })
       if (!Array.isArray(res.items)) throw new Error('invalid')
       if (id === reqId) cloudSeries.value = res.items
@@ -107,7 +157,13 @@ async function load() {
 
 /** 选书后直达阅读模式（115 来源读取索引直达阅读器，零列举请求）。 */
 async function handleSelect(book: ShelfBookData) {
-  if (opening.value) return
+  if (opening.value || book.source !== shelfSource.value) return
+  if (book.source === 'doujin') {
+    if (book.doujinId == null) return
+    emit('close')
+    await router.push({ path: '/manga/reader', query: { id: String(book.doujinId), source: 'doujin' } })
+    return
+  }
   opening.value = true
   try {
     if (book.source === '115') {
@@ -142,14 +198,14 @@ async function handleSelect(book: ShelfBookData) {
   }
 }
 
-function openCloudConfig() {
+function openSourcePage() {
   emit('close')
-  void router.push('/manga/115')
+  void router.push(shelfSource.value === 'doujin' ? '/manga/doujin' : '/manga/115')
 }
 
 function openSearch() {
   emit('close')
-  void router.push('/resource')
+  void router.push(shelfSource.value === 'doujin' ? '/manga/doujin' : '/resource')
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -162,6 +218,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  reqId++
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -178,19 +235,21 @@ onBeforeUnmount(() => {
                 ? '书架加载失败'
                 : shelfSource === '115'
                   ? '115 本地索引暂无漫画，请先配置漫画目录并建立索引'
-                  : '书架暂无漫画'
+                  : shelfSource === 'doujin'
+                    ? '暂无可阅读的同人志，请先扫描作品目录'
+                    : '书架暂无漫画'
           }}
         </p>
         <div class="overlay-state-actions">
           <button type="button" class="overlay-pill" @click="emit('close')">退出</button>
           <button v-if="failed" type="button" class="overlay-pill" @click="load">重试</button>
           <button
-            v-else-if="!loading && shelfSource === '115'"
+            v-else-if="!loading && shelfSource !== 'local'"
             type="button"
             class="overlay-pill"
-            @click="openCloudConfig"
+            @click="openSourcePage"
           >
-            去配置 115 目录
+            {{ shelfSource === 'doujin' ? '前往同人志书架' : '去配置 115 目录' }}
           </button>
         </div>
       </div>
@@ -206,7 +265,7 @@ onBeforeUnmount(() => {
         @select="handleSelect"
       />
 
-      <!-- 极简悬浮控件：退出 / 来源切换（本地 / 115 云索引） / 三模式切换 / 搜索 -->
+      <!-- 来源与布局独立切换，作者筛选仅作用于同人志。 -->
       <div class="overlay-controls">
         <button type="button" class="overlay-pill" @click="emit('close')">
           <VIcon icon="mdi-arrow-left" size="16" />
@@ -221,6 +280,7 @@ onBeforeUnmount(() => {
               type="button"
               class="overlay-mode-btn"
               :aria-pressed="shelfSource === opt.value"
+              :disabled="opening"
               @click="shelfSource = opt.value"
             >
               <VIcon :icon="opt.icon" size="15" />
@@ -240,6 +300,32 @@ onBeforeUnmount(() => {
               <VIcon :icon="opt.icon" size="15" />
               <span>{{ opt.label }}</span>
             </button>
+          </div>
+          <div
+            v-if="shelfSource === 'doujin' && !loading && !failed && groups.length"
+            class="overlay-modes doujin-filter"
+          >
+            <select v-model="author" aria-label="筛选同人志作者">
+              <option value="">全部作者 · {{ allCount }} 本</option>
+              <option v-for="group in groups" :key="group.author" :value="group.author">
+                {{ group.author }} · {{ group.count }} 本
+              </option>
+            </select>
+            <template v-if="pages > 1">
+              <button class="overlay-mode-btn" type="button" aria-label="上一页" :disabled="page === 1" @click="page--">
+                ‹
+              </button>
+              <span aria-live="polite">{{ page }}/{{ pages }}</span>
+              <button
+                class="overlay-mode-btn"
+                type="button"
+                aria-label="下一页"
+                :disabled="page === pages"
+                @click="page++"
+              >
+                ›
+              </button>
+            </template>
           </div>
         </div>
 
@@ -343,6 +429,40 @@ onBeforeUnmount(() => {
 .overlay-mode-btn[aria-pressed='true'] {
   background: #f2f2f2;
   color: #111111;
+}
+.doujin-filter {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.doujin-filter select {
+  appearance: auto;
+  color-scheme: dark;
+  background: #111;
+  color: #fff;
+  max-width: min(44vw, 14rem);
+  padding-inline: 10px;
+  height: 32px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.doujin-filter button {
+  font-size: 1.25rem;
+  line-height: 1;
+  min-width: 34px;
+}
+.doujin-filter button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (max-width: 1024px) {
+  .overlay-center-group {
+    order: 1;
+    width: 100%;
+  }
+  .overlay-mode-btn {
+    min-height: 34px;
+    padding-inline: 9px;
+  }
 }
 .overlay-caption {
   position: fixed;

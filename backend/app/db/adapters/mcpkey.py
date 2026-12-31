@@ -4,6 +4,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -14,6 +15,7 @@ from app.application.security.mcpkey import (
     normalize_mcp_key_scopes,
 )
 from app.application.security.admin import DEFAULT_ADMIN, UserSnapshot
+from app.application.security.mcpkey import LOCAL_MCP_OWNER
 from app.db.models.mcpkey import McpApiKey
 from app.db.oper.mcpkey import McpApiKeyOper
 
@@ -59,7 +61,8 @@ class SqlAlchemyMcpKeyUnitOfWork:
         :param lock: 是否为限额核验、签发和吊销持有排他锁
         :return: 已复制的当前用户快照；账号不存在时返回 None
         """
-        return DEFAULT_ADMIN
+        # 单用户版未设置通知身份；仅给 MCP 的固定本地账号赋独立归属，旧账号密钥不继承。
+        return replace(DEFAULT_ADMIN, notification_identity=LOCAL_MCP_OWNER) if user_id == DEFAULT_ADMIN.id else None
 
     def get_key(self, key_id: str) -> McpApiKeyRecord | None:
         """

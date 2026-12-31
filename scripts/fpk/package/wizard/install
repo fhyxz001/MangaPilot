@@ -1,0 +1,33 @@
+[
+  {
+    "stepTitle": "绑定书库",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "请先安装 Docker，确保 6262 端口可用。安装后停止应用，在飞牛应用设置中分别授权主库和同人志目录，保存后启动。下方只填目录最后一级名称，不授予访问权限。未匹配时使用独立空目录；其他授权目录以原路径只读挂载。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_library",
+        "label": "主库目录名",
+        "initValue": "Manga"
+      },
+      {
+        "type": "text",
+        "field": "wizard_doujin",
+        "label": "同人志目录名（只读）",
+        "initValue": "Doujinshi"
+      },
+      {
+        "type": "select",
+        "field": "wizard_library_mode",
+        "label": "主库访问方式",
+        "initValue": "ro",
+        "options": [
+          { "value": "ro", "label": "只读（推荐）" },
+          { "value": "rw", "label": "读写（允许整理入库和修改漫画文件）" }
+        ]
+      }
+    ]
+  }
+]

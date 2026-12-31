@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+case "$1" in
+  start) exec bash "${TRIM_APPDEST:?}/prepare.sh" ;;
+  stop) exit 0 ;;
+  status)
+    if [[ $(docker inspect -f '{{.State.Running}}' mangapilot-fnos 2>/dev/null) == true ]]; then
+      exit 0
+    fi
+    exit 3 ;;
+  *) exit 1 ;;
+esac

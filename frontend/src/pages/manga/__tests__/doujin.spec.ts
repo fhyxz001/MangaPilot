@@ -3,8 +3,9 @@ import { expect, it, vi } from 'vitest'
 import type { MangaItem } from '@/api/manga'
 import api from '@/api'
 import { readerApi, type ReaderBook } from '@/api/mangaReader'
-import { groupWorks } from '@/components/manga/doujin'
+import { exactTag, groupWorks, toWork } from '@/components/manga/doujin'
 import Doujin from '../doujin.vue'
+import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 
 const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
@@ -24,6 +25,60 @@ it('相同条目编号的页面、进度和书签请求使用独立前缀', asyn
 function item(id: number, file_path: string) {
   return { id, file_path, series_id: 99, availability: 'available', file_size: 1024, page_count: 8 } as MangaItem
 }
+it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人志作品 ID 直达阅读器', async () => {
+  const rows = Array.from({ length: 24 }, (_, i) => item(i + 1, `/doujin/A/${i}.zip`))
+  const autumn = { ...item(25, '/doujin/B/秋.zip'), favorite: true, finished: true }
+  vi.mocked(api.get)
+    .mockResolvedValueOnce({ items: rows, total: 25 })
+    .mockResolvedValueOnce({
+      authors: [
+        { author: 'A', count: 24 },
+        { author: 'B', count: 1 },
+      ],
+    })
+    .mockResolvedValueOnce({ items: [autumn], total: 25 })
+    .mockResolvedValueOnce({ items: rows, total: 24 })
+    .mockResolvedValueOnce({ items: [autumn], total: 1 })
+  const wrapper = shallowMount(GlobalShelfOverlay, {
+    props: { initialSource: 'doujin' },
+    global: {
+      stubs: {
+        teleport: true,
+        VIcon: true,
+        MangaShelf3D: { name: 'MangaShelf3D', props: ['books'], template: '<div />' },
+      },
+    },
+  })
+  try {
+    await flushPromises()
+    expect(wrapper.text()).toContain('全部作者 · 25 本')
+    const shelf = () => wrapper.getComponent({ name: 'MangaShelf3D' })
+    expect(shelf().props('books')).toHaveLength(24)
+    await wrapper.get('[aria-label="下一页"]').trigger('click')
+    await flushPromises()
+    expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
+      params: { page: 2, count: 24, q: 'pages:>0', sort: 'title' },
+    })
+    expect(wrapper.text()).toContain('2/2')
+    expect(shelf().props('books')[0].author).toBe('B')
+    await wrapper.get('select').setValue('A')
+    await flushPromises()
+    expect(shelf().props('books')).toHaveLength(24)
+    await wrapper.get('select').setValue('B')
+    await flushPromises()
+    expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
+      params: { page: 1, count: 24, q: 'pages:>0 author:"B"$', sort: 'title' },
+    })
+    expect(shelf().props('books')).toHaveLength(1)
+    expect(shelf().props('books')[0].volumeLabel).toBe('已收藏 · 已读')
+    shelf().vm.$emit('select', shelf().props('books')[0], 0)
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '25', source: 'doujin' } })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  } finally {
+    wrapper.unmount()
+  }
+})
 it('只按直属作者目录收录，排除相似根目录、散本与更深的子目录', () => {
   const rows = ['甲/第10篇.zip', '甲/第2篇.cbz', '乙/冬.pdf', '单本.zip', '甲/合集/冬.zip', '../其他.zip'].map((p, i) =>
     item(i, `/本/${p}`),
@@ -34,19 +89,42 @@ it('只按直属作者目录收录，排除相似根目录、散本与更深的�
   expect(groupWorks(rows, '/本', '').flatMap(g => g.works)).toHaveLength(3)
   expect(groupWorks([item(1, 'D:\\本\\甲\\春.1.ZIP')], 'd:/本', '')[0].works[0].title).toBe('春.1')
 })
-it('合并分页索引，切换作者后从作品条目而非系列进入阅读器', async () => {
-  vi.mocked(api.get)
-    .mockResolvedValueOnce({ items: [item(1, '/doujin/A/春.zip')], total: 2 })
-    .mockResolvedValueOnce({ running: false })
-    .mockResolvedValueOnce({
-      items: [{ ...item(2, '/doujin/B/春.zip'), cover_url: '/api/v1/doujin/covers/2.jpg?v=123' }],
-      total: 2,
-    })
-    .mockResolvedValueOnce({ page: 3, total: 8 })
+it('使用索引标题和作者，兼容 7z、cb7、图片文件夹，拒绝不可信封面和跨库路径', () => {
+  const row = {
+    ...item(1, '/doujin/匿名/春.cb7'),
+    title: '春日',
+    author: '作家',
+    cover_url: 'https://other.invalid/a.jpg',
+  }
+  expect(toWork(row)).toMatchObject({ title: '春日', author: '作家', cover_url: null })
+  expect(toWork(item(2, '/doujin/A/冬.7z'))?.title).toBe('冬')
+  expect(toWork(item(3, '/doujin/A/图片.01'))?.title).toBe('图片.01')
+  expect(toWork(item(4, '/doujin/A/..'))).toBeUndefined()
+  expect(exactTag('artist', 'a "b"')).toBe('artist:"a \\"b\\""$')
+})
+it('切换作者后仅加载作者当前页，从作品条目而非系列进入阅读器', async () => {
+  vi.mocked(api.get).mockClear()
+  const second = { ...item(2, '/doujin/B/春.zip'), cover_url: '/api/v1/doujin/covers/2.jpg?v=123' }
+  vi.mocked(api.get).mockImplementation(async (path, config) => {
+    if (path === 'doujin/authors')
+      return {
+        authors: [
+          { author: 'A', count: 50 },
+          { author: 'B', count: 1 },
+        ],
+      }
+    if (path === 'doujin/groups') return { collections: [], filters: [] }
+    if (path === 'doujin/scan/status') return { running: false }
+    if (path === 'doujin/items/2') return second
+    if (path === 'doujin/reader/2') return { page: 3, total: 8 }
+    if (config?.params?.q === 'author:"B"$') return { items: [second], total: 1 }
+    return { items: [item(1, '/doujin/A/春.zip')], total: 50 }
+  })
   const wrapper = shallowMount(Doujin, {
     global: {
       renderStubDefaultSlot: true,
       stubs: {
+        DoujinWorkDetail: false,
         VSelect: true,
         VTextField: true,
         MangaShelf3D: { name: 'MangaShelf3D', props: ['books'], template: '<div />' },
@@ -55,7 +133,9 @@ it('合并分页索引，切换作者后从作品条目而非系列进入阅读�
   })
   try {
     await flushPromises()
+    expect(vi.mocked(api.get).mock.calls.filter(([p]) => p === 'doujin/items')).toHaveLength(1)
     await wrapper.get('[data-author="B"]').trigger('click')
+    await flushPromises()
     const shelf = wrapper.getComponent({ name: 'MangaShelf3D' })
     const book = shelf.props('books')[0]
     expect(book.author).toBe('B')
@@ -64,12 +144,10 @@ it('合并分页索引，切换作者后从作品条目而非系列进入阅读�
     expect(wrapper.text()).toContain('继续阅读')
     await wrapper.get('[data-read]').trigger('click')
     expect(book.coverUrl).toBe('/api/v1/doujin/covers/2.jpg?v=123')
-    expect(vi.mocked(api.get).mock.calls.map(args => args[0])).toEqual([
-      'doujin/items',
-      'doujin/scan/status',
-      'doujin/items',
-      'doujin/reader/2',
-    ])
+    expect(api.get).toHaveBeenCalledWith('doujin/items', {
+      params: expect.objectContaining({ page: 1, count: 24, q: 'author:"B"$' }),
+    })
+    expect(vi.mocked(api.get).mock.calls.map(args => args[0])).toContain('doujin/reader/2')
     expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '2', source: 'doujin' } })
   } finally {
     wrapper.unmount()

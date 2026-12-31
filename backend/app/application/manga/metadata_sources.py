@@ -1,4 +1,4 @@
-"""AniList GraphQL 与 MangaDex REST 漫画元数据映射。"""
+"""AniList、MangaDex、MangaUpdates 和 Kitsu 元数据映射。"""
 
 import re
 import time
@@ -11,7 +11,7 @@ from uuid import UUID
 
 from app.application.manga.bangumi import BangumiError, BangumiNotFound
 
-SOURCES = ("bangumi", "anilist", "mangadex")
+SOURCES = ("bangumi", "anilist", "mangadex", "mangaupdates", "kitsu")
 Transport = Callable[[str, str, dict[str, Any]], tuple[int, Any, str]]
 _transport: Transport | None = None
 _locks = {key: Lock() for key in SOURCES}
@@ -39,7 +39,9 @@ def normalize_id(source: str, value: str) -> str:
             return str(UUID(value))
         except ValueError as error:
             raise BangumiError("MangaDex 条目 ID 应为 UUID") from error
-    if source not in SOURCES or not re.fullmatch(r"[0-9]{1,10}", value) or not 0 < int(value) <= 2147483647:
+    # MangaUpdates 的七位 base36 网页编号在 API 中以十进制长整数传递。
+    maximum = 36**7 - 1 if source == "mangaupdates" else 2147483647
+    if source not in SOURCES or not re.fullmatch(r"[0-9]{1,11}", value) or not 0 < int(value) <= maximum:
         raise BangumiError("无效的数据源或条目 ID")
     return str(int(value))
 
@@ -66,6 +68,8 @@ def _request(source: str, sid: str, payload: dict) -> dict:
         raise BangumiNotFound("漫画条目不存在")
     if not status:
         raise BangumiError("网络连接失败或请求超时")
+    if status == 200 and source == "mangaupdates" and isinstance(body, dict) and not body.get("errors"):
+        return body
     if status != 200 or not isinstance(body, dict) or body.get("errors") or body.get("data") is None:
         raise BangumiError(f"元数据服务返回异常（HTTP {status}）")
     return body["data"]
@@ -142,6 +146,71 @@ def _mangadex(row: dict) -> dict:
     }
 
 
+def _rating(value: Any, divisor: float = 1) -> float | None:
+    """
+    统一折算为十分制，忽略未知值与越界值。
+
+    :param value: 来源评分。
+    :param divisor: 换算系数。
+    :return: 有效评分或空值。
+    """
+    try:
+        rating = float(value) / divisor
+    except (TypeError, ValueError):
+        return None
+    return rating if 0 < rating <= 10 else None
+
+
+def _kitsu(row: dict) -> dict:
+    """
+    规范化 Kitsu JSON:API 漫画记录。
+
+    :param row: 单条漫画资源。
+    :return: 书架候选。
+    """
+    attrs = row["attributes"]
+    names = attrs.get("titles") or {}
+    cover = attrs.get("posterImage") or {}
+    return {
+        "title": attrs.get("canonicalTitle") or names.get("en") or names.get("en_jp") or names.get("ja_jp"),
+        "title_ja": names.get("ja_jp"), "title_en": names.get("en"), "title_zh": names.get("zh_cn"),
+        "aliases": _unique([*names.values(), *(attrs.get("abbreviatedTitles") or [])]),
+        "authors": [], "tags": [], "year": _count((attrs.get("startDate") or "")[:4]),
+        "summary": attrs.get("synopsis") or attrs.get("description") or "",
+        "volumes": _count(attrs.get("volumeCount")), "chapters": _count(attrs.get("chapterCount")),
+        "rating": _rating(attrs.get("averageRating"), 10),
+        "status": {"finished": "completed", "current": "ongoing", "unreleased": "unknown",
+                   "on_hiatus": "hiatus", "cancelled": "cancelled"}.get(attrs.get("status"), "unknown"),
+        "remote_cover_url": cover.get("large") or cover.get("original") or cover.get("medium"),
+        "url": f"https://kitsu.app/manga/{row['id']}",
+    }
+
+
+def _mangaupdates(row: dict) -> dict:
+    """
+    同时处理 MangaUpdates 精简搜索记录和详情记录，不使用上游可变的外链。
+
+    :param row: 单条系列记录。
+    :return: 书架候选。
+    """
+    number = int(row["series_id"])
+    slug = ""
+    for _ in range(7):
+        number, digit = divmod(number, 36)
+        slug = "0123456789abcdefghijklmnopqrstuvwxyz"[digit] + slug
+    cover = (row.get("image") or {}).get("url") or {}
+    return {
+        "title": row["title"], "aliases": _unique([item.get("title") for item in row.get("associated") or []]),
+        "authors": _unique([item.get("name") for item in row.get("authors") or []]),
+        "tags": _unique([item.get("genre") for item in row.get("genres") or []]),
+        "year": _count(row.get("year")), "rating": _rating(row.get("bayesian_rating") or row.get("rating")),
+        "summary": unescape(re.sub(r"<[^>]*>", "", row.get("description") or "")),
+        "status": "completed" if row.get("completed") is True else "unknown",
+        "remote_cover_url": cover.get("original") or cover.get("thumb"),
+        "url": f"https://www.mangaupdates.com/series/{slug}",
+    }
+
+
 def fetch_candidates(source: str, *, sid: str = "", keyword: str = "", limit: int = 8) -> list[dict]:
     """查询单源列表或详情；单条损坏不影响其他结果，全部损坏时禁止缓存空结果。"""
     try:
@@ -150,6 +219,12 @@ def fetch_candidates(source: str, *, sid: str = "", keyword: str = "", limit: in
                        "variables": {"id": int(sid)} if sid else {"q": keyword, "limit": limit}}
             data = _request(source, sid, payload)
             rows = [data["Media"]] if sid else data["Page"]["media"]
+        elif source == "mangaupdates":
+            data = _request(source, sid, {} if sid else {"search": keyword, "perpage": limit, "page": 1})
+            rows = [data] if sid else [record.get("record") for record in data["results"] if isinstance(record, dict)]
+        elif source == "kitsu":
+            data = _request(source, sid, {} if sid else {"filter[text]": keyword, "page[limit]": limit})
+            rows = [data] if sid else data
         else:
             params = {"includes[]": ["author", "artist", "cover_art"]}
             if not sid:
@@ -163,8 +238,8 @@ def fetch_candidates(source: str, *, sid: str = "", keyword: str = "", limit: in
     results = {}
     for row in rows:
         try:
-            identifier = normalize_id(source, str(row["id"]))
-            item = _anilist(row) if source == "anilist" else _mangadex(row)
+            identifier = normalize_id(source, str(row["series_id" if source == "mangaupdates" else "id"]))
+            item = {"anilist": _anilist, "mangadex": _mangadex, "kitsu": _kitsu, "mangaupdates": _mangaupdates}[source](row)
             if not item["title"] or (sid and identifier != sid):
                 continue
             cover = item["remote_cover_url"]

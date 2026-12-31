@@ -1493,6 +1493,11 @@
       "enum_name": "KzzExploreSettings",
       "source_file": "app/schemas/types.py"
     },
+    "MangaMcpEnabled": {
+      "description": "漫画 MCP 内网接入开关；不随普通书架配置导入或写回。",
+      "enum_name": "MangaMcpEnabled",
+      "source_file": "app/schemas/types.py"
+    },
     "MangaSettings": {
       "description": "漫画书架扫描、元数据刮削与下载整理入库配置；包含可选 Bangumi Token 等敏感信息",
       "enum_name": "MangaSettings",

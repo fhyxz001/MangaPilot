@@ -75,7 +75,7 @@ body,
   color: var(--mp-ink) !important;
   line-height: 1.5;
 }
-.v-application a:not(.v-btn, .reading-entry, .recent-card, .rank-row) {
+.v-application a:where(:not(.v-btn, .reading-entry, .recent-card, .rank-row, [aria-current])) {
   color: var(--mp-ink);
 }
 :is(button, a, [tabindex='0']):focus-visible {
@@ -320,8 +320,7 @@ body,
     outline-offset: 2px;
   }
 }
-.v-btn--variant-flat,
-.v-btn--variant-elevated {
+.v-btn:is(.v-btn--variant-flat, .v-btn--variant-elevated) {
   background: var(--mp-ink) !important;
   color: var(--mp-paper) !important;
   border: 1px solid var(--mp-ink) !important;
@@ -347,16 +346,15 @@ body,
   background: var(--mp-hatch-soft) var(--mp-paper-alt) !important;
   color: var(--mp-ink) !important;
 }
-.v-btn.v-tab--selected,
-.v-btn.footer-nav-btn-active,
-.v-btn-toggle .v-btn.v-btn--active {
-  background: var(--mp-tone) var(--mp-paper-alt) !important;
-  color: var(--mp-ink) !important;
+/* 选中态保持成对的油墨背景与纸色文字，悬停时也不回退到浅底按钮规则。 */
+.v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-toggle .v-btn--active) {
+  background: var(--mp-ink) !important;
+  color: var(--mp-paper) !important;
   font-weight: 800 !important;
   box-shadow: inset 0 -3px var(--mp-ink) !important;
 }
 .v-tab__slider {
-  background: var(--mp-ink) !important;
+  background: currentColor !important;
 }
 .v-field {
   border-radius: 0 !important;
@@ -417,7 +415,17 @@ body,
   color: var(--mp-paper) !important;
   font-weight: 700;
 }
-:is(.v-chip--selected, .v-chip--variant-flat, .v-btn--variant-flat, .v-btn--variant-elevated, .v-btn--active) .v-icon {
+:is(
+    .v-chip--selected,
+    .v-chip--variant-flat,
+    .v-chip.is-selected,
+    .v-btn--variant-flat,
+    .v-btn--variant-elevated,
+    .v-btn--active,
+    .v-tab--selected,
+    .footer-nav-btn-active
+  )
+  :is(.v-icon, .v-btn__content, .v-chip__content, .v-btn__content > span, .v-chip__content > span) {
   color: inherit !important;
 }
 

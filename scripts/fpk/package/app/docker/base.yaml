@@ -1,0 +1,16 @@
+services:
+  mangapilot:
+    image: ghcr.io/fhyxz001/mangapilot:latest
+    container_name: mangapilot-fnos
+    restart: unless-stopped
+    ports:
+      - "${TRIM_SERVICE_PORT:?}:3000"
+    environment:
+      TZ: "${TRIM_SYS_TIMEZONE:-Asia/Shanghai}"
+      CONFIG_DIR: /config
+      PORT: "3001"
+      UMASK: "027"
+      MANGAPILOT_OPDS_TOKEN: "${MANGAPILOT_OPDS_TOKEN:-}"
+    volumes:
+      - "${TRIM_PKGVAR:?}/config:/config"
+      - "${TRIM_PKGVAR:?}/data:/data"

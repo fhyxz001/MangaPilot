@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
 from app.application.manga.ingest import _get_qbittorrent_module
+from app.application.manga.metadata_sources import SOURCES
 from app.application.manga.progress import TaskInterrupted, checkpoint
 from app.application.manga.settings import get_manga_config_dir, load_manga_settings
 from app.db.models.manga import MangaItem, MangaSeries, MangaTask
@@ -318,7 +319,7 @@ def check(sid: int, revision: str) -> dict[str, Any]:
         pending = {k: v for k, v in row["pending"].items() if int(k) not in owned}
         choices = {}
         if rule.search:
-            if not rule.total and series["subject"] and series["source"] in {"bangumi", "mangadex", "anilist"}:
+            if not rule.total and series["subject"] and series["source"] in SOURCES:
                 try:
                     from app.application.manga.metadata import get_metadata_candidate
 

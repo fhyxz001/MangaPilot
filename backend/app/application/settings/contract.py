@@ -507,6 +507,7 @@ SYSTEMCONFIG_CONTRACTS: dict[SystemConfigKey, _SystemConfigContract] = {
     SystemConfigKey.MangaSettings: _internal_contract(
         "manga", Optional[dict[str, JsonData]], sensitive=True
     ),
+    SystemConfigKey.MangaMcpEnabled: _internal_contract("manga", Optional[bool], sensitive=True),
     SystemConfigKey.KzzExploreSettings: _internal_contract(
         "manga", Optional[dict[str, JsonData]], sensitive=True
     ),

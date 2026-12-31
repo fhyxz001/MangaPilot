@@ -127,7 +127,7 @@ async function saveSettings() {
               v-model="settingsForm.preferred_sources"
               multiple
               chips
-              :items="['bangumi', 'anilist', 'mangadex']"
+              :items="['bangumi', 'anilist', 'mangadex', 'mangaupdates', 'kitsu']"
               label="优先来源（依选择顺序，其余备用）"
               density="compact"
             />

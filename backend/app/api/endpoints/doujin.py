@@ -13,15 +13,16 @@ from PIL import Image, ImageOps
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints.manga_reader import Mark, Position
 from app.api.response import ResponseAPIRouter
-from app.application.manga.parser import MANGA_ARCHIVE_EXTENSIONS
+from app.application.manga.doujin_scan import ScanReport, scan_works
 from app.application.manga.reader import ReaderError, read_book
 from app.application.manga.settings import DOUJIN_ROOT
-from app.db.adapters import doujin as index, manga_reader as store
+from app.db.adapters import doujin as index
+from app.db.adapters import manga_reader as store
 from app.schemas.response import Response as Envelope
 
 router = ResponseAPIRouter(dependencies=[Depends(get_current_active_superuser)])
 _lock = threading.Lock()
-_status = {'running': False, 'error': '', 'scanned': 0}
+_status: dict[str, Any] = {'running': False, 'error': '', 'scanned': 0, 'corrupt': 0, 'skipped_count': 0, 'skipped': []}
 
 
 def _scan() -> None:
@@ -30,31 +31,9 @@ def _scan() -> None:
     """
     error = ''
     rows = []
+    report = ScanReport(DOUJIN_ROOT)
     try:
-        if DOUJIN_ROOT.is_symlink() or not DOUJIN_ROOT.is_dir():
-            raise OSError('同人志目录未挂载')
-        known = index.known()
-        for author in DOUJIN_ROOT.iterdir():
-            if author.name.startswith('.') or author.name.lower() in {'@eadir', '#recycle', '__macosx'}:
-                continue
-            if author.is_symlink() or author.is_junction() or not author.is_dir():
-                continue
-            for path in author.iterdir():
-                if path.name.startswith('.') or path.suffix.lower() not in MANGA_ARCHIVE_EXTENSIONS:
-                    continue
-                if path.is_symlink() or not path.is_file():
-                    continue
-                name = path.relative_to(DOUJIN_ROOT).as_posix()
-                stat = path.stat()
-                old = known.get(name)
-                if old and old['pages'] and (old['size'], old['stamp']) == (stat.st_size, stat.st_mtime_ns):
-                    pages = old['pages']
-                else:
-                    try:
-                        pages = read_book(str(path))[0]
-                    except ReaderError:
-                        pages = 0
-                rows.append((name, stat.st_size, stat.st_mtime_ns, pages))
+        rows = list(scan_works(report, index.known()))
         index.publish(rows)
     except OSError:
         error = '无法读取 /doujin，请检查同人志目录挂载和读取权限。'
@@ -65,7 +44,8 @@ def _scan() -> None:
         raise
     finally:
         with _lock:
-            _status.update(running=False, error=error, scanned=len(rows))
+            _status.update(running=False, error=error, scanned=len(rows), corrupt=sum(not row[3] for row in rows),
+                           skipped_count=report.skipped_count, skipped=report.skipped)
 
 
 @router.post('/scan', summary='扫描同人志作者目录')
@@ -77,7 +57,7 @@ def scan(tasks: BackgroundTasks) -> Envelope[dict]:
     """
     with _lock:
         if not _status['running']:
-            _status.update(running=True, error='', scanned=0)
+            _status.update(running=True, error='', scanned=0, corrupt=0, skipped_count=0, skipped=[])
             tasks.add_task(_scan)
         return Envelope(success=True, data=dict(_status))
 
@@ -92,20 +72,44 @@ def status() -> Envelope[dict]:
 
 
 @router.get('/items', summary='按页浏览同人志')
-def items(page: int = Query(1, ge=1), count: int = Query(200, ge=1, le=200)) -> Envelope[dict]:
+def items(
+    page: int = Query(1, ge=1, le=100_000_000),
+    count: int = Query(200, ge=1, le=200),
+    q: str = Query('', max_length=500),
+    sort: str = Query('id', pattern='^(id|created|title|pages|rating|recent)$'),
+    user: Any = Depends(get_current_active_superuser),
+) -> Envelope[dict]:
     """
     仅查询同人志索引，不访问普通漫画系列。
 
     :param page: 从一开始的页码。
     :param count: 每页条数。
+    :param q: 可组合的标签、页数及阅读条件。
+    :param sort: 排序字段。
+    :param user: 当前读者，决定进度与收藏范围。
     """
-    total, rows = index.listing(page, count)
-    return Envelope(success=True, data={'total': total, 'items': [{
-        'id': row['id'], 'file_path': f"/doujin/{row['name']}", 'file_size': row['size'],
+    try:
+        total, rows = index.listing(page, count, q, sort, owner=user.id)
+    except ValueError as exc:
+        raise HTTPException(422, '请检查搜索条件和引号') from exc
+    return Envelope(success=True, data={'total': total, 'items': [public_item(row) for row in rows]})
+
+
+def public_item(row: dict) -> dict:
+    """
+    列表、详情和修改结果共用书架字段，不将数据库内部字段直接暴露给客户端。
+
+    :param row: 含当前读者进度和标签的索引记录。
+    """
+    fields = ('id', 'created', 'title', 'title_locked', 'title_source', 'author', 'tags', 'rating',
+              'scrape_status', 'source_url', 'page_count_hint', 'favorite', 'finished', 'page')
+    return {
+        **{key: row[key] for key in fields},
+        'file_path': f"/doujin/{row['name']}", 'file_size': row['size'],
         'page_count': row['pages'], 'is_corrupt': not row['pages'],
         'availability': 'available' if row['pages'] else 'corrupt',
         'cover_url': f"/api/v1/doujin/covers/{row['id']}.jpg?v={row['stamp']}" if row['pages'] else None,
-    } for row in rows]})
+    }
 
 
 def _item(item_id: int) -> sqlite3.Row:
@@ -118,13 +122,15 @@ def _item(item_id: int) -> sqlite3.Row:
     if not row:
         raise HTTPException(404, '同人志不存在，请重新扫描')
     path = DOUJIN_ROOT / row['name']
-    if (path.parent.parent != DOUJIN_ROOT or '..' in path.parts or DOUJIN_ROOT.is_symlink()
-            or path.parent.is_symlink() or path.parent.is_junction() or path.is_symlink() or not path.is_file()):
+    if (path.parent.parent != DOUJIN_ROOT or '..' in path.parts or DOUJIN_ROOT.is_symlink() or DOUJIN_ROOT.is_junction()
+            or path.parent.is_symlink() or path.parent.is_junction() or path.is_symlink() or path.is_junction()
+            or not (path.is_file() or path.is_dir())):
         raise HTTPException(404, '同人志文件不可用')
     if not row['pages']:
         raise HTTPException(422, '此文件没有可读取的页面')
     stat = path.stat()
-    if (stat.st_size, stat.st_mtime_ns) != (row['size'], row['stamp']):
+    # 图片目录的索引大小是全部页面字节数，不能用目录项本身的大小进行比较。
+    if stat.st_mtime_ns != row['stamp'] or (path.is_file() and stat.st_size != row['size']):
         raise HTTPException(409, '文件已变化，请重新扫描同人志')
     return row
 
@@ -169,7 +175,7 @@ def book(item: sqlite3.Row = Depends(_item), user: Any = Depends(get_current_act
     state = store.state((user.id, item['id'], item['created']), doujin=True)
     state['page'] = min(state['page'], item['pages'])
     state['bookmarks'] = [p for p in state['bookmarks'] if p <= item['pages']]
-    part = {'id': item['id'], 'title': Path(item['name']).stem}
+    part = {'id': item['id'], 'title': item['title'] or Path(item['name']).stem}
     return Envelope(success=True, data={**state, **part, 'series': None, 'series_id': None, 'parts': [part],
                                         'total': item['pages'], 'version': f"{item['stamp']}-{item['size']}"})
 

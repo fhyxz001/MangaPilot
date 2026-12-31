@@ -13,6 +13,8 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   MANGA_STATUS_LABELS,
   availabilityLabels,
+  compareMetadata,
+  metadataPageId,
   type SeriesChange,
   formatBytes,
   mangaApi,
@@ -241,11 +243,15 @@ const sourceLabels: Record<string, string> = {
   bangumi: 'Bangumi',
   anilist: 'AniList',
   mangadex: 'MangaDex',
+  mangaupdates: 'MangaUpdates',
+  kitsu: 'Kitsu',
 }
 const sourceUrls: Record<string, string> = {
   bangumi: 'https://bgm.tv/subject/',
   anilist: 'https://anilist.co/manga/',
   mangadex: 'https://mangadex.org/title/',
+  mangaupdates: 'https://www.mangaupdates.com/series/',
+  kitsu: 'https://kitsu.app/manga/',
 }
 const scrapeSource = ref('all')
 const idSource = computed(() => (scrapeSource.value === 'all' ? 'bangumi' : scrapeSource.value))
@@ -419,6 +425,7 @@ async function runScrapeSearch() {
           const res = await mangaApi.searchMetadata(query, 8, controller.signal, source)
           if (controller.signal.aborted) return
           candidates.value.push(...res.candidates)
+          candidates.value.sort(compareMetadata)
           Object.assign(scrapeErrors.value, res.errors || {})
         } catch (error) {
           if (!controller.signal.aborted)
@@ -563,7 +570,7 @@ onBeforeUnmount(() => {
               variant="text"
               color="primary"
               prepend-icon="mdi-open-in-new"
-              :href="sourceUrls[series.metadata_source] + encodeURIComponent(series.metadata_id)"
+              :href="sourceUrls[series.metadata_source] + metadataPageId(series.metadata_source, series.metadata_id)"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -1094,6 +1101,14 @@ onBeforeUnmount(() => {
               </template>
               <VListItemTitle class="font-weight-bold">
                 <VChip color="primary" size="x-small" class="mr-1">{{ sourceLabels[cand.source] }}</VChip>
+                <VChip
+                  v-if="cand.confidence != null"
+                  size="x-small"
+                  class="mr-1"
+                  :color="cand.needs_review ? 'warning' : 'success'"
+                >
+                  匹配 {{ Math.round(cand.confidence * 100) }}%{{ cand.needs_review ? ' · 请核对' : '' }}
+                </VChip>
                 <VChip
                   v-if="cand.cache_status"
                   size="x-small"

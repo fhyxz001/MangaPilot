@@ -355,6 +355,8 @@ class SystemConfigKey(Enum):
 
     # 漫画书架扫描、元数据刮削与下载整理入库配置；包含可选 Bangumi Token 等敏感信息
     MangaSettings = "MangaSettings"
+    # 漫画 MCP 内网接入开关；不随普通书架配置导入或写回。
+    MangaMcpEnabled = "MangaMcpEnabled"
     # kzz.moe 探索模块配置；包含用户浏览器 Cookie，不向普通调用方下发
     KzzExploreSettings = "KzzExploreSettings"
     # Suwayomi-Server GraphQL 对接配置；包含可选登录密码/令牌

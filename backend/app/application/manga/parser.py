@@ -46,6 +46,7 @@ _CHAPTER_PATTERNS = [
 ]
 
 _BRACKET_RE = re.compile(r"\[([^\[\]]{1,80})\]|\(([^()]{1,80})\)|【([^【】]{1,80})】|（([^（）]{1,80})）")
+_CIRCLE_AUTHOR = re.compile(r"^([^()]+?)\s*\(([^()]+)\)$")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 _LEADING_NUM_RE = re.compile(r"^(\d+(?:\.\d+)?)(?:\s*[\-_.·]\s*|\s*$|\s+)")
 _PURE_NUM_RE = re.compile(r"^(\d+(?:\.\d+)?)$")
@@ -225,7 +226,7 @@ def _extract_brackets(text: str) -> tuple[str, Optional[str], Optional[str], Opt
             tags_hint.append(content)
             return " "
         # 同人常见格式：[Circle (Author)]
-        inner_author = re.match(r"^([^()]+?)\s*\(([^()]+)\)$", content)
+        inner_author = _CIRCLE_AUTHOR.match(content)
         if inner_author and not circle_hint:
             circle_hint = inner_author.group(1).strip()
             author_hint = inner_author.group(2).strip()
@@ -242,6 +243,43 @@ def _extract_brackets(text: str) -> tuple[str, Optional[str], Optional[str], Opt
         stripped = re.sub(pat, " ", stripped)
     stripped = _MULTISPACE_RE.sub(" ", stripped).strip(" -_.,~")
     return stripped, author_hint, circle_hint, year_hint, tags_hint
+
+
+def parse_doujin_name(name: str) -> tuple[str, list[tuple[str, str]]]:
+    """
+    按同人志发布顺序拆分活动、署名、原作及语言；保留标题中的卷号和其他数字。
+
+    :param name: 相对路径，可能是压缩包或图片文件夹。
+    :return: 标题和命名空间标签，未识别的后缀归入其他。
+    """
+    path = Path(name)
+    raw = path.stem if path.suffix.lower() in MANGA_ARCHIVE_EXTENSIONS | {'.7z', '.cb7'} else path.name
+    text = raw.translate(str.maketrans('（）【】［］', '()[][]')).strip()
+    tags = []
+    if event := re.match(r'^\(([^()]+)\)\s*(?=\[)', text):
+        tags.append(('event', event[1].strip()))
+        text = text[event.end():]
+    if credit := re.match(r'^\[([^\[\]]+)\]\s*(?=\S)', text):
+        content = credit[1].strip()
+        if pair := _CIRCLE_AUTHOR.match(content):
+            tags.extend([('group', pair[1].strip()), ('artist', pair[2].strip())])
+        else:
+            tags.append(('artist', content))
+        text = text[credit.end():]
+    languages = {
+        'chinese': r'汉化|漢化|中文|简体|繁体|繁體|簡體|chinese|^ch[ns]$|^zh(?:-cn|-tw)?$',
+        'english': r'english|英文|^eng?$', 'japanese': r'日本語|日文|japanese|^jpn?$|^ja$',
+        'korean': r'韓文|韩文|korean|^ko$',
+    }
+    while suffix := re.search(r'\[([^\[\]]+)\]$', text):
+        label = suffix[1].strip()
+        language = next((key for key, pattern in languages.items() if re.search(pattern, label, re.I)), None)
+        tags.append(('language', language) if language else ('other', label))
+        text = text[:suffix.start()].rstrip()
+    if parody := re.search(r'\(([^()]+)\)$', text):
+        tags.append(('parody', parody[1].strip()))
+        text = text[:parody.start()].rstrip()
+    return text or raw, [(namespace, value) for namespace, value in tags if value]
 
 
 def _clean_series_name(name: str) -> str:

@@ -13,11 +13,12 @@ from xml.etree import ElementTree as ET
 from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.api.dependencies.auth import get_current_active_superuser
+from app.api.endpoints import manga_opds
 from app.api.response import ResponseAPIRouter
-from app.application.manga.settings import load_manga_settings
+from app.application.manga.settings import DOUJIN_ROOT, load_manga_settings
 from app.db.adapters import manga_social as store
 from app.db.models.manga import MangaItem, MangaSeries
 from app.db.session import SessionFactory
@@ -109,7 +110,10 @@ def _authenticate(request: Request) -> None:
 _MIME = {"cbz": "application/vnd.comicbook+zip", "zip": "application/zip", "cbr": "application/vnd.comicbook-rar",
          "rar": "application/vnd.rar", "pdf": "application/pdf"}
 _FILES = (MangaItem.missing.is_(False), MangaItem.removed_at.is_(None), MangaItem.is_corrupt.is_(False),
-          MangaItem.availability == "available", MangaItem.file_format.in_(tuple(_MIME)))
+          ~MangaItem.file_path.startswith(f"{DOUJIN_ROOT.as_posix()}/"),
+          MangaItem.availability == "available",
+          or_(MangaItem.file_format.in_(tuple(_MIME)),
+              and_(MangaItem.file_format == "folder", MangaItem.page_count > 0)))
 _FEED = "application/atom+xml;profile=opds-catalog;kind="
 _PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Authorization", "X-Content-Type-Options": "nosniff"}
 _catalog = ResponseAPIRouter(prefix="/opds", dependencies=[Depends(_authenticate)])
@@ -133,11 +137,13 @@ def _feed(request: Request, page: int, sid: int | None) -> Response:
     kind = _FEED + ("navigation" if sid is None else "acquisition")
     title = "MangaPilot · 本地漫画"
     with SessionFactory() as db:
+        exists = select(1).where(MangaItem.series_id == MangaSeries.id, *_FILES).exists()
         if sid is None:
-            exists = select(1).where(MangaItem.series_id == MangaSeries.id, *_FILES).exists()
             stmt = select(MangaSeries).where(exists).order_by(MangaSeries.title, MangaSeries.id)
         else:
-            series = db.get(MangaSeries, sid)
+            if not 0 < sid <= 2**63 - 1:
+                raise HTTPException(404, "未找到系列")
+            series = db.scalar(select(MangaSeries).where(MangaSeries.id == sid, exists))
             if not series:
                 raise HTTPException(404, "未找到系列")
             title = series.title_zh or series.title
@@ -145,6 +151,8 @@ def _feed(request: Request, page: int, sid: int | None) -> Response:
                 MangaItem.volume_no.asc().nullslast(), MangaItem.chapter_no.asc().nullslast(), MangaItem.id)
         rows = db.scalars(stmt.offset((page - 1) * size).limit(size + 1)).all()
         feed = ET.Element("feed", xmlns="http://www.w3.org/2005/Atom")
+        if sid is not None:
+            feed.set("xmlns:pse", manga_opds.PSE_NAMESPACE)
         _text(feed, "id", f"urn:mangapilot:catalog:{sid or 'library'}:{page}")
         _text(feed, "title", title)
         _text(feed, "updated", _date(max((r.updated_at for r in rows), default=0)))
@@ -166,8 +174,10 @@ def _feed(request: Request, page: int, sid: int | None) -> Response:
                 _text(entry, "summary", row.title or title)
                 for author in series.authors or []:
                     _text(ET.SubElement(entry, "author"), "name", str(author))
-                ET.SubElement(entry, "link", rel="http://opds-spec.org/acquisition", type=_MIME[row.file_format],
-                              href=f"{root}/download/{row.id}", length=str(row.file_size))
+                if row.file_format in _MIME:
+                    ET.SubElement(entry, "link", rel="http://opds-spec.org/acquisition", type=_MIME[row.file_format],
+                                  href=f"{root}/download/{row.id}", length=str(row.file_size))
+                manga_opds.add_stream(entry, root, row.id, row.page_count)
     return Response(ET.tostring(feed, encoding="utf-8", xml_declaration=True), media_type=kind, headers=_PRIVATE)
 
 
@@ -183,25 +193,62 @@ def volumes(request: Request, series_id: int, page: int = Query(1, ge=1, le=1000
     return _feed(request, page, series_id)
 
 
-@_catalog.api_route("/download/{item_id}", methods=["GET", "HEAD"], response_class=FileResponse,
-                    response_model=None, summary="OPDS 原始漫画下载")
-def download(item_id: int) -> FileResponse:
-    """只提供已索引且位于配置书库下的普通文件，不接收客户端路径。"""
+def _source(item_id: int) -> tuple[Path, str | None, int]:
+    """
+    下载和逐页串流共用主库权限边界。释放会话后再检查磁盘。
+
+    :param item_id: 主库卷册编号。
+    :return: 经校验的路径、媒体类型及索引页数。
+    :raises HTTPException: 卷册不在书库、不可用或位于同人志目录。
+    """
+    if not 0 < item_id <= 2**63 - 1:
+        raise HTTPException(404, "未找到卷册")
     with SessionFactory() as db:
-        row = db.execute(select(MangaItem.file_path, MangaItem.file_format).where(
+        row = db.execute(select(MangaItem.file_path, MangaItem.file_format, MangaItem.page_count).where(
             MangaItem.id == item_id, MangaItem.series_id.is_not(None), *_FILES)).first()
     if row:
         cfg = load_manga_settings()
         source = Path(row.file_path)
         try:
             path = source.resolve(strict=True)
-            if (source == path and path.is_file() and path.suffix.lower() == f".{row.file_format}"
-                    and any(path.is_relative_to(Path(root).resolve()) for root in
-                            [*cfg.library_dirs, cfg.ingest_library_dir] if root.strip())):
-                return FileResponse(path, filename=path.name, media_type=_MIME[row.file_format], headers=_PRIVATE)
+            roots = [*cfg.library_dirs, cfg.ingest_library_dir]
+            if (source == path and not path.is_relative_to(DOUJIN_ROOT.resolve())
+                    and any(path.is_relative_to(Path(root).resolve()) for root in roots if root.strip())):
+                if row.file_format == "folder" and path.is_dir():
+                    return path, None, row.page_count
+                if row.file_format in _MIME and path.is_file() and path.suffix.lower() == f".{row.file_format}":
+                    return path, _MIME[row.file_format], row.page_count
         except (OSError, RuntimeError):
             pass
     raise HTTPException(404, "文件不可用或不在书库目录")
+
+
+@_catalog.api_route("/download/{item_id}", methods=["GET", "HEAD"], response_class=FileResponse,
+                    response_model=None, summary="OPDS 原始漫画下载")
+def download(item_id: int) -> FileResponse:
+    """
+    返回书库中的原始漫画文件。
+
+    :param item_id: 主库卷册编号。
+    """
+    path, mime, _ = _source(item_id)
+    if mime is None:
+        raise HTTPException(404, "图片目录仅支持逐页阅读")
+    return FileResponse(path, filename=path.name, media_type=mime, headers=_PRIVATE)
+
+
+@_catalog.get("/stream/{item_id}", response_class=Response, response_model=None, summary="OPDS-PSE 逐页阅读")
+def stream(item_id: int, page: int = Query(..., ge=0, description="从 0 开始的页号")) -> Response:
+    """
+    仅按编号访问已发布的页面，不修改任何用户的进度。
+
+    :param item_id: 主库卷册编号。
+    :param page: 从零开始的页号。
+    """
+    path, _, pages = _source(item_id)
+    if page >= pages:
+        raise HTTPException(404, "该页不在目录范围内")
+    return Response(manga_opds.render_page(path, page), media_type="image/jpeg", headers=_PRIVATE)
 
 
 router.include_router(_catalog)

@@ -88,7 +88,7 @@ class MangaSettings(BaseModel):
     )
     preferred_sources: list[str] = Field(
         default_factory=lambda: ["bangumi"],
-        description="优先刮削来源，其余来源作为备选（bangumi、anilist、mangadex）",
+        description="优先刮削来源，其余来源作为备选（bangumi、anilist、mangadex、mangaupdates、kitsu）",
     )
     bangumi_token: str = Field(
         default="",

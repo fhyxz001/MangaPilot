@@ -4,7 +4,7 @@
 MangaPilot 第一批去除后仅保留：用户（默认管理员桩）、站点、消息、Webhook、
 资源搜索、下载历史、规则、系统、GitHub 查询、通知、Widget、下载、
 仪表盘、存储与种子。认证/插件/订阅/影视/音乐/工作流/媒体整理及
-Agent/MCP/LLM 路由均已摘除（Agent 代码保留但不挂载）。
+旧 Agent/MCP/LLM 路由均已摘除；书库专用 MCP 单独鉴权、默认关闭。
 """
 
 from typing import NamedTuple
@@ -14,10 +14,13 @@ from fastapi import APIRouter
 from app.api.endpoints import (
     dashboard,
     doujin,
+    doujin_eh,
+    doujin_library,
     download,
     github,
     history,
     manga,
+    manga_mcp,
     message,
     notification,
     rule,
@@ -54,7 +57,10 @@ API_V1_ROUTER_SPECS: tuple[RouterSpec, ...] = (
     RouterSpec(search.router, "/search", ("search",)),
     RouterSpec(history.router, "/history", ("history",)),
     RouterSpec(manga.router, "/manga", ("manga",)),
+    RouterSpec(manga_mcp.router, "/manga-mcp", ("manga-mcp",)),
     RouterSpec(doujin.router, "/doujin", ("doujin",)),
+    RouterSpec(doujin_library.router, "/doujin", ("doujin",)),
+    RouterSpec(doujin_eh.router, "/doujin", ("doujin",)),
     RouterSpec(rule.router, "/rule", ("rule",)),
     RouterSpec(system.router, "/system", ("system",)),
     RouterSpec(github.router, "/github", ("github",)),

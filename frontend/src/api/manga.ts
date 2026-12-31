@@ -183,6 +183,9 @@ export interface MangaItem {
 /** 多源搜索候选，来源与 ID 共同标识作品。 */
 export interface MetadataCandidate {
   source: string
+  /** 标题及别名匹配度（0 至 1）；低于服务端阈值时需人工核对。 */
+  confidence?: number
+  needs_review?: boolean
   cache_status?: 'hit' | 'stale'
   id: string
   title: string
@@ -206,6 +209,17 @@ export interface MetadataCandidate {
   remote_cover_url?: string | null
   language?: string | null
   url?: string | null
+}
+
+/** 多源请求独立返回，不能让较快的低分结果挤掉高分结果。 */
+export function compareMetadata(a: Pick<MetadataCandidate, 'source' | 'confidence'>, b: typeof a) {
+  return (b.confidence ?? 0) - (a.confidence ?? 0) || Number(b.source === 'bangumi') - Number(a.source === 'bangumi')
+}
+
+/** MangaUpdates API 的十进制系列 ID 对应网页中的七位 base36 编号。 */
+export function metadataPageId(source: string, id: string) {
+  if (source === 'mangaupdates' && /^\d{1,11}$/.test(id)) return Number(id).toString(36).padStart(7, '0')
+  return encodeURIComponent(id)
 }
 
 export interface DuplicateGroup {

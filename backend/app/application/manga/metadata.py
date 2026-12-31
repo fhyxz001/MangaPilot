@@ -1,5 +1,5 @@
 """
-漫画元数据刮削服务（Bangumi、AniList、MangaDex）。
+漫画元数据刮削服务（Bangumi、AniList、MangaDex、MangaUpdates、Kitsu）。
 
 能力：
 - 通过 Bangumi API 检索候选条目并归一化标题/别名/作者/社团/标签/连载状态/册数/话数/评分
@@ -15,14 +15,14 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 
 from app.application.manga.archive import compute_fast_hash, compute_full_hash
 from app.application.manga.bangumi import (
     BangumiError,
     BangumiNotFound,
-    download_cover_to_cache,
     _resolve_api_base,
+    download_cover_to_cache,
     fetch_bangumi_candidate,
     get_bangumi_api_key,
     search_bangumi_candidates,
@@ -97,7 +97,10 @@ def search_metadata_candidates(
         except Exception as error:
             logger.warning(f"{source} 检索异常：{error}")
             errors[source] = str(error) or "元数据检索失败"
-    candidates.sort(key=lambda item: title_match_score(keyword, item), reverse=True)
+    for item in candidates:
+        item["confidence"] = title_match_score(keyword, item)
+        item["needs_review"] = item["confidence"] < AUTO_MATCH_THRESHOLD
+    candidates.sort(key=lambda item: (item["confidence"], item.get("source") == "bangumi"), reverse=True)
     return candidates, errors
 
 
@@ -165,6 +168,16 @@ def apply_candidate_to_series(
             )
             if score < AUTO_MATCH_THRESHOLD or changed_binding:
                 return {"series_id": series_id, "skipped": True, "reason": "刷新后候选与原系列不符"}
+            # 自动任务只补空缺。源和编号仍需成对保存，防止下一轮改绑其他作品。
+            candidate = dict(candidate)
+            for field in ("title_zh", "title_ja", "title_en", "publisher", "year", "summary", "rating", "language"):
+                if getattr(series, field) not in (None, ""):
+                    candidate.pop(field, None)
+            if series.status != "unknown":
+                candidate.pop("status", None)
+            for field in ("authors", "circles", "tags"):
+                if candidate.get(field):
+                    candidate[field] = [*(getattr(series, field) or []), *candidate[field]]
         remember(session, series, "自动刮削" if automatic else "手动匹配")
 
         if candidate.get("title_zh"):
@@ -212,7 +225,7 @@ def apply_candidate_to_series(
             series.metadata_locked = lock
         series.scrape_status = "matched"
         series.scrape_error = series.next_retry_at = None
-        custom_cover = (series.cover_path or "").startswith("custom-")
+        preserve_cover = bool(series.cover_path) if automatic else (series.cover_path or "").startswith("custom-")
         applied_at = series.metadata_updated_at = time.time()
         series.updated_at = time.time()
         session.commit()
@@ -221,7 +234,7 @@ def apply_candidate_to_series(
 
     # 封面下载失败不影响元数据入库；新的封面文件名带 URL 摘要，避免浏览器缓存旧图
     cover_downloaded = False
-    if not custom_cover and (candidate.get("remote_cover_url") or candidate.get("cover_url")):
+    if not preserve_cover and (candidate.get("remote_cover_url") or candidate.get("cover_url")):
         try:
             remote_url = candidate.get("remote_cover_url") or candidate.get("cover_url")
             filename = download_cover_to_cache(
@@ -237,7 +250,7 @@ def apply_candidate_to_series(
                         or_(MangaSeries.cover_path.is_(None), ~MangaSeries.cover_path.startswith("custom-")),
                     )
                     if automatic:
-                        stmt = stmt.where(MangaSeries.metadata_locked.is_(False))
+                        stmt = stmt.where(MangaSeries.metadata_locked.is_(False), func.coalesce(MangaSeries.cover_path, "") == "")
                     cover_downloaded = bool(session.execute(stmt.values(cover_path=filename)).rowcount)
                     session.commit()
                 finally:

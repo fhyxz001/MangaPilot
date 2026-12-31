@@ -332,6 +332,7 @@ def test_quality_copy_and_isolation(shelf, monkeypatch, tmp_path):
 def test_updates_and_preflight(shelf, monkeypatch, tmp_path):
     """在没有外部服务时，查重、追更提醒与日历仍可使用。"""
     from datetime import datetime, timedelta, timezone
+
     from app.startup.composition import manga_follow, manga_preflight, manga_updates
 
     api, factory, _, _ = shelf
@@ -362,9 +363,9 @@ def test_ai_settings_and_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     :param tmp_path: 测试专用配置目录
     """
     monkeypatch.setenv('CONFIG_DIR', str(tmp_path))
+    from app.adapters.external import manga_identify
     from app.api.endpoints import manga_health as health
     from app.runtime import config
-    from app.adapters.external import manga_identify
 
     for field in ('LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL'):
         monkeypatch.delenv(field, raising=False)
@@ -395,6 +396,7 @@ def test_ai_settings_and_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 def test_management_health_and_identification(shelf, monkeypatch):
     """检查未归属条目、AI 回退、确认归属和重复提交保护，不调用远程服务。"""
     from fastapi import HTTPException
+
     from app.api.endpoints import manga_health as health
     from app.application.manga import scanner
 
@@ -423,9 +425,11 @@ def test_personal_library_and_opds(shelf, monkeypatch, tmp_path):
     """验证收藏、阅读历史及 OPDS 目录的独立认证、权限和实际链接。"""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from app.api.endpoints import manga_social
     from app.application.manga import scanner
-    from app.db.adapters import manga_reader, manga_social as social
+    from app.db.adapters import manga_reader
+    from app.db.adapters import manga_social as social
 
     api, factory, root, cfg = shelf
     monkeypatch.setattr(manga_social, 'SessionFactory', factory)
@@ -566,6 +570,120 @@ def test_ingest_retry_and_unsupported(shelf, tmp_path, monkeypatch):
     assert not unsupported.success and unsupported.data["status"] == "skipped_unsupported" and text.exists()
 
 
+def test_series_fts_migration_and_edits(shelf, monkeypatch):
+    """
+    旧库升级后能按中文标签、英文别名、短词和字面量检索，更新删除不遗留结果。
+
+    :param shelf: 隔离数据库和漫画书架。
+    :param monkeypatch: 绑定迁移到临时库。
+    """
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = import_module("database.versions.20261231_manga_fts")
+    api, factory, _, _ = shelf
+    with factory.begin() as db:
+        db.add(api.MangaSeries(title="旧标题", tags=["冒险故事", "星空"], aliases=['A"BC%']))
+    with factory.begin() as db:
+        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(db.connection())))
+        migration.upgrade()
+        migration.upgrade()
+        assert db.connection().exec_driver_sql("SELECT count(*) FROM mangaseries_fts").scalar() == 1
+        db.add(api.MangaSeries(title="新增", authors=["江户川乱步"]))
+
+    def hits(term):
+        """
+        调用书架分页查询并返回匹配总数。
+
+        :param term: 字面检索词。
+        """
+        return api.list_series(term, "all", None, None, False, "title", 1, 20).data["total"]
+
+    for term in ("旧标题", "险故事", "星空", 'a"bc%', "江户川", "%"):
+        assert hits(term) == 1
+    assert hits('" OR *') == 0
+    with factory.begin() as db:
+        db.get(api.MangaSeries, 1).tags = ["更新内容"]
+        db.delete(db.get(api.MangaSeries, 2))
+    assert hits("冒险故事") == hits("江户川") == 0
+    assert hits("更新内容") == 1
+    with factory.begin() as db:
+        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(db.connection())))
+        migration.downgrade()
+    assert hits("更新内容") == 1
+
+
+def test_additional_metadata_sources(shelf, monkeypatch):
+    """
+    搜索与详情使用同一来源编号；五源部分失败时仍按可信度返回可用候选。
+
+    :param shelf: 书架隔离环境。
+    :param monkeypatch: 注入离线响应和独立限流状态。
+    """
+    from app.application.manga import metadata
+    from app.application.manga import metadata_sources as sources
+
+    updates = {"series_id": 51000000001, "title": "Ocean", "associated": [{"title": "海洋"}],
+               "authors": [{"name": "Joe"}], "genres": [{"genre": "Adventure"}]}
+    kitsu = {"id": "8", "attributes": {"canonicalTitle": "Open Sky", "titles": {"en": "Sky"},
+                                         "averageRating": "86.2", "chapterCount": 42}}
+
+    def transport(source, sid, payload):
+        """
+        模拟两种上游响应格式。
+
+        :param source: 来源标识。
+        :param sid: 详情编号。
+        :param payload: 查询参数。
+        """
+        if source == "mangaupdates":
+            assert sid or payload["search"] == "Ocean"
+            return 200, updates if sid else {"results": [{"record": updates}]}, ""
+        assert source == "kitsu" and (sid or payload["filter[text]"] == "Ocean")
+        return 200, {"data": kitsu if sid else [kitsu]}, ""
+
+    monkeypatch.setattr(sources, "_transport", transport)
+    monkeypatch.setattr(sources, "_next", dict.fromkeys(sources.SOURCES, 0))
+    monkeypatch.setattr(metadata, "cached_candidates", lambda *_args, **kw: _args[2]())
+    rows, errors = metadata.search_metadata_candidates("Ocean", sources=["kitsu", "mangaupdates", "unknown"])
+    assert list(errors) == ["unknown"]
+    assert rows[0]["confidence"] == 1 > rows[1]["confidence"]
+    assert rows[0]["id"] == "51000000001" and rows[0]["aliases"] == ["海洋"]
+    details = sources.fetch_candidates("mangaupdates", sid=rows[0]["id"])[0]
+    assert details["authors"] == ["Joe"] and details["tags"] == ["Adventure"]
+    assert sources.fetch_candidates("kitsu", sid="8")[0]["chapters"] == 42
+    assert rows[1]["rating"] == pytest.approx(8.62)
+    with pytest.raises(sources.BangumiError):
+        sources.normalize_id("mangaupdates", "../1")
+
+
+def test_auto_scrape_only_fills_missing_metadata(shelf, monkeypatch):
+    """
+    自动补全只追加标签、作者和空字段，不覆盖已有本地数据及封面。
+
+    :param shelf: 临时书架。
+    :param monkeypatch: 注入无网络的详情响应。
+    """
+    from app.application.manga import metadata
+
+    api, factory, _, _ = shelf
+    with factory.begin() as db:
+        db.add(api.MangaSeries(title="Ocean", title_zh="海", authors=["作者"], tags=["自定义"],
+                               summary="原文", status="ongoing", cover_path="local.jpg"))
+    candidate = {"id": "7", "source": "kitsu", "title": "Ocean", "title_zh": "大海", "title_en": "Ocean",
+                 "summary": "新简介", "authors": ["Joe"], "tags": ["Sea"], "status": "completed", "cover_url": "url"}
+    monkeypatch.setattr(metadata, "get_metadata_candidate", lambda *_: candidate)
+    monkeypatch.setattr(metadata, "download_cover_to_cache", lambda *_a, **_kw: pytest.fail("不得替换本地封面"))
+    metadata.apply_candidate_to_series(1, candidate, lock=False, sync_comicinfo=False)
+    with factory() as db:
+        row = db.get(api.MangaSeries, 1)
+        assert row.title_zh == "海" and row.title_en == "Ocean" and row.status == "ongoing"
+        assert row.summary == "原文" and row.authors == ["作者", "Joe"] and row.tags == ["自定义", "Sea"]
+        assert row.metadata_source == "kitsu" and row.metadata_id == "7"
+
+
 def test_scrape_lock_threshold_and_fairness(shelf, monkeypatch):
     """
     首批全部未命中时优先处理第 21 个系列；相近候选、低分、写入前人工锁定均不覆盖。
@@ -675,8 +793,10 @@ def test_doujin_module(shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     :param tmp_path: 专用临时目录。
     """
     from types import SimpleNamespace
+
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from app.api.endpoints import doujin
     from app.api.routers import API_V1_ROUTER_SPECS
     from app.application.manga import scanner

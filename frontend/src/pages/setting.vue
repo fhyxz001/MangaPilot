@@ -12,6 +12,8 @@ const settingTabs = computed(() => getSettingTabs(t))
 const AccountSettingSystem = defineAsyncComponent(() => import('@/views/setting/AccountSettingSystem.vue'))
 const LibrarySettings = defineAsyncComponent(() => import('@/views/setting/LibrarySettings.vue'))
 const AiSettings = defineAsyncComponent(() => import('@/views/setting/AiSettings.vue'))
+const DoujinEhSettings = defineAsyncComponent(() => import('@/components/manga/DoujinEhSettings.vue'))
+const MangaMcpSettings = defineAsyncComponent(() => import('@/components/manga/MangaMcpSettings.vue'))
 const ReadingSettings = defineAsyncComponent(() => import('@/views/setting/ReadingSettings.vue'))
 const AccountSettingSite = defineAsyncComponent(() => import('@/views/setting/AccountSettingSite.vue'))
 const AccountSettingSearch = defineAsyncComponent(() => import('@/views/setting/AccountSettingSearch.vue'))
@@ -21,7 +23,9 @@ const visitedTabs = ref(new Set<string>())
 const settingTabComponents = [
   { value: 'system', component: AccountSettingSystem },
   { value: 'library', component: LibrarySettings },
+  { value: 'doujin', component: DoujinEhSettings },
   { value: 'ai', component: AiSettings },
+  { value: 'mcp', component: MangaMcpSettings },
   { value: 'reading', component: ReadingSettings },
   { value: 'site', component: AccountSettingSite },
   { value: 'search', component: AccountSettingSearch },

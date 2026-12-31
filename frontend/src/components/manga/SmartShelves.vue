@@ -37,6 +37,8 @@ const metadata = [
   ['bangumi', 'Bangumi'],
   ['anilist', 'AniList'],
   ['mangadex', 'MangaDex'],
+  ['mangaupdates', 'MangaUpdates'],
+  ['kitsu', 'Kitsu'],
   ['comicinfo', 'ComicInfo'],
   ['manual', '人工编辑'],
 ].map(([value, title]) => ({ title, value }))

@@ -37,6 +37,10 @@ _BANGUMI_IMAGE_HOSTS = frozenset({
 })
 _ALLOWED_COVER_HOSTS = frozenset({
     "uploads.mangadex.org",
+    "img.kitsu.app",
+    "media.kitsu.io",
+    "cdn.mangaupdates.com",
+    "www.mangaupdates.com",
     "s4.anilist.co",
     "s.anilist.co",
     "lain.bgm.tv",

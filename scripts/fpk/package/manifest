@@ -1,0 +1,14 @@
+appname=mangapilot
+version=1.0.0
+display_name=MangaPilot
+desc=漫画书架、同人志阅读与追更。使用 GHCR 单容器镜像，请先安装 Docker 并在应用设置中授权书库目录。
+source=thirdparty
+platform=x86
+maintainer=fhyxz001
+distributor=fhyxz001
+desktop_uidir=ui
+desktop_applaunchname=mangapilot.main
+service_port=6262
+checkport=true
+ctl_stop=true
+disable_authorization_path=false

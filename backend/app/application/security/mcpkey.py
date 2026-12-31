@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeAlias, cast
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from app.application.security.admin import UserSnapshot
 from app.domain.authorization import WEB_PERMISSION_CATEGORIES, normalize_web_permissions
@@ -26,6 +26,8 @@ from app.schemas.mcpkey import McpApiKeyCreated, McpApiKeyInfo, McpKeyScope
 
 # 个人 MCP API 密钥固定前缀，与主 JWT、全局 API_TOKEN 及小组件凭据严格区分。
 MCP_API_KEY_PREFIX = "mpm_"
+# 单用户版稳定的非秘密归属标识，与旧多用户密钥隔离；不作为认证凭据。
+LOCAL_MCP_OWNER = uuid5(NAMESPACE_URL, "urn:mangapilot:local:manga-mcp").hex
 # 每个用户允许同时持有的未过期个人 MCP 密钥上限。
 MCP_API_KEY_LIMIT = 20
 # 允许设置的最长有效天数（约十年）。

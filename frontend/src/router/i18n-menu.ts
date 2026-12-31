@@ -149,10 +149,22 @@ export function getSettingTabs(t: Composer['t']): NavMenuTabItem[] {
       description: t('navItems.librarySettingsHint'),
     },
     {
+      title: '同人志',
+      icon: 'mdi-tag-multiple-outline',
+      tab: 'doujin',
+      description: 'E-Hentai 刮削与标签翻译',
+    },
+    {
       title: t('navItems.aiSettings'),
       icon: 'mdi-creation',
       tab: 'ai',
       description: 'Base URL · API Key · Model',
+    },
+    {
+      title: 'MCP 接入',
+      icon: 'mdi-lan-connect',
+      tab: 'mcp',
+      description: '内网 AI 客户端、令牌权限与调用记录',
     },
     {
       title: t('navItems.readingPreferences'),

@@ -1,16 +1,24 @@
 import type { MangaSeries } from '@/api/manga'
+import type { U115IndexSeries } from '@/api/mangaU115'
 import type { Work } from '@/components/manga/doujin'
 
 /** 同人志每个文件对应一本，不显示漫画系列的卷话提示。 */
 export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
   const artKind = ART_KINDS[index % ART_KINDS.length]
+  const progress = work.finished
+    ? '已读'
+    : work.page
+      ? `读至 ${work.page}/${work.page_count} 页`
+      : `${work.page_count} 页`
   return {
     id: `doujin-${work.id}`,
     seriesId: work.series_id ?? 0,
-    source: 'local',
+    source: 'doujin',
+    doujinId: work.id,
     title: work.title,
     author: work.author,
-    volumeLabel: `${work.page_count} 页`,
+    volumeLabel: work.favorite ? `已收藏 · ${progress}` : progress,
+    rating: work.rating,
     volumeNumber: String(index + 1).padStart(2, '0'),
     publisher: '同人志',
     summary: work.title,
@@ -19,9 +27,8 @@ export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
     ...PRINT_PALETTES[artKind],
   }
 }
-import type { U115IndexSeries } from '@/api/mangaU115'
 
-export type ShelfSource = 'local' | '115'
+export type ShelfSource = 'local' | '115' | 'doujin'
 export type ShelfLayoutMode = 'gallery' | 'spine' | 'arc'
 export type StageMood = 'obsidian' | 'alabaster'
 export type WavePreset = 'gentle' | 'dramatic' | 'surge'
@@ -45,8 +52,10 @@ export interface ShelfBookData {
   id: string
   /** 后端系列 ID（本地书架或 115 索引系列 ID）。 */
   seriesId: number
-  /** 书架来源：本地书库或 115 本地索引。 */
+  /** 书架来源决定阅读器使用的索引与进度空间。 */
   source?: ShelfSource
+  /** 同人志按文件而非漫画系列进入阅读器。 */
+  doujinId?: number
   /** 115 索引对应的直达阅读参数。 */
   cloudBookId?: number | null
   cloudCid?: string

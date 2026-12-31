@@ -75,6 +75,7 @@ from app.application.manga.settings import (
     save_manga_settings,
 )
 from app.db.adapters.manga import METADATA_FIELDS, duplicate_keys, recompute_duplicates, recycle_missing, remember
+from app.db.adapters.manga_search import array_contains, series_search_filter
 from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
 from app.db.oper.manga import dashboard_series
 from app.db.session import SessionFactory
@@ -576,29 +577,13 @@ def list_series(
         if reading_status and reading_status != "all":
             stmt = stmt.where(MangaSeries.reading_status == reading_status)
 
-        def array_contains(column, value: str):
-            """
-            从 JSON 数组解码后匹配，避免 SQLite 的中文转义和跨元素误命中。
-            """
-            if session.get_bind().dialect.name == "postgresql":
-                rows = func.json_array_elements_text(column).table_valued("value").render_derived()
-            else:
-                rows = func.json_each(column).table_valued("value")
-            return select(1).select_from(rows).where(rows.c.value.icontains(value, autoescape=True)).exists()
-
         if q and q.strip():
-            keyword = q.strip()
-            stmt = stmt.where(or_(
-                *(col.icontains(keyword, autoescape=True) for col in (MangaSeries.title, MangaSeries.title_zh,
-                    MangaSeries.title_ja, MangaSeries.title_en, MangaSeries.summary)),
-                *(array_contains(col, keyword) for col in (MangaSeries.aliases, MangaSeries.authors,
-                                                           MangaSeries.circles, MangaSeries.tags)),
-            ))
+            stmt = stmt.where(series_search_filter(session, q))
         if tag and tag.strip():
-            stmt = stmt.where(array_contains(MangaSeries.tags, tag.strip()))
+            stmt = stmt.where(array_contains(session, MangaSeries.tags, tag.strip()))
         if author and author.strip():
-            stmt = stmt.where(or_(array_contains(MangaSeries.authors, author.strip()),
-                                  array_contains(MangaSeries.circles, author.strip())))
+            stmt = stmt.where(or_(array_contains(session, MangaSeries.authors, author.strip()),
+                                  array_contains(session, MangaSeries.circles, author.strip())))
         if year_from is not None and year_to is not None and year_from > year_to:
             raise HTTPException(status_code=422, detail="起始年份不能大于截止年份")
         if min_mb is not None and max_mb is not None and min_mb > max_mb:
@@ -1079,7 +1064,7 @@ def api_convert_item_cbz(
 def api_search_metadata(
     q: str = Query(..., min_length=1),
     limit: int = Query(default=8, ge=1, le=20),
-    sources: Optional[str] = Query(default=None, description="检索来源，逗号分隔：bangumi、anilist、mangadex"),
+    sources: Optional[str] = Query(default=None, description="检索来源，逗号分隔：bangumi、anilist、mangadex、mangaupdates、kitsu"),
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
     src_list = [s.strip() for s in sources.split(",") if s.strip()] if sources else None
@@ -1091,7 +1076,7 @@ def api_search_metadata(
 def api_get_bangumi_subject(
     subject_id: str,
     _: Any = Depends(get_current_active_superuser),
-    source: Literal["bangumi", "anilist", "mangadex"] = "bangumi",
+    source: Literal["bangumi", "anilist", "mangadex", "mangaupdates", "kitsu"] = "bangumi",
 ) -> _SchemaResponse[dict[str, Any]]:
     sid = subject_id.strip()
     if source != "mangadex" and not sid.isdigit():

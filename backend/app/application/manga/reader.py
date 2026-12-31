@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import io
-import zlib
 import shutil
 import subprocess
 import threading
 import zipfile
+import zlib
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
@@ -27,6 +27,7 @@ from app.application.manga.parser import natural_sort_key
 _MAX_BYTES = 48 * 1024 * 1024
 _RENDER_LIMIT = threading.BoundedSemaphore(3)
 _PDF_LOCK = threading.Lock()
+SEVEN_ZIP_EXTENSIONS = frozenset({'.7z', '.cb7'})
 
 
 class ReaderError(Exception):
@@ -38,7 +39,9 @@ def _catalog(path: Path, stamp: int, size: int) -> tuple[str, tuple[str | int, .
     """通过路径、修改时间和大小缓存自然排序的页索引。"""
     kind = detect_format(path)
     if kind == "folder":
-        return kind, tuple(p.name for p in list_folder_images(path))
+        return kind, tuple(p.name for p in list_folder_images(path) if not p.name.startswith('.'))
+    if path.suffix.lower() in SEVEN_ZIP_EXTENSIONS:
+        return '7z', _seven_pages(path)
     if kind in ("zip", "cbz"):
         with zipfile.ZipFile(path) as archive:
             entries = archive.infolist()
@@ -80,14 +83,64 @@ def _command(args: list[str]) -> bytes:
                 proc.kill()
 
 
-def _rar(path: Path, member: str) -> bytes:
-    """只将归档成员名称传给解包工具，不允许作为选项、通配符或外部列表。"""
+def _seven_tool() -> str:
+    """
+    查找能够按页读取 7z 的系统工具。
+
+    :return: 系统工具路径。
+    """
+    tool = shutil.which('7z') or shutil.which('7zz')
+    if not tool:
+        raise ReaderError('读取 7z 或 CB7 需要安装 7z 或 7zz')
+    return tool
+
+
+def _seven_pages(path: Path) -> tuple[str, ...]:
+    """
+    使用无标题技术列表保留文件名中的空格，忽略目录并拒绝加密条目。
+
+    :param path: 归档路径。
+    :return: 自然排序后的图片成员名。
+    """
+    listing = _command([_seven_tool(), 'l', '-t7z', '-slt', '-ba', '-sccUTF-8', '--', str(path)])
+    pages = []
+    for record in listing.decode('utf-8').replace('\r\n', '\n').split('\n\n'):
+        fields = dict(line.split(' = ', 1) for line in record.split('\n') if ' = ' in line)
+        name = fields.get('Path', '')
+        if fields.get('Attributes', '').startswith('D') or fields.get('Folder') == '+' or not _is_image_name(name):
+            continue
+        if fields.get('Encrypted') == '+':
+            raise ReaderError('7z 图片已加密，请先解除密码')
+        _check_member(name)
+        pages.append(name)
+    return tuple(sorted(pages, key=natural_sort_key))
+
+
+def _check_member(member: str) -> None:
+    """
+    拒绝被命令行解释为选项、通配符、外部列表或越界路径的成员名。
+
+    :param member: 归档成员名称。
+    """
     if (
         member.startswith(("-", "@", "/", "\\"))
-        or any(c in member for c in "*?\r\n")
+        or any(c in member for c in "*?\r\n\x00:")
         or ".." in member.replace("\\", "/").split("/")
     ):
         raise ReaderError("压缩包内文件名异常，请转换为 CBZ")
+
+
+def _archive_page(path: Path, member: str) -> bytes:
+    """
+    仅向标准输出解压目标页，7z 强制限定格式，不接受外部列表。
+
+    :param path: 归档路径。
+    :param member: 图片成员名称。
+    :return: 图片字节。
+    """
+    _check_member(member)
+    if path.suffix.lower() in SEVEN_ZIP_EXTENSIONS:
+        return _command([_seven_tool(), 'x', '-t7z', '-so', '-spd', '--', str(path), member])
     unar = shutil.which("unar")
     if unar:
         return _command([unar, "-q", "-o", "-", str(path), member])
@@ -138,7 +191,7 @@ def read_book(filename: str, page: int | None = None) -> tuple[int, bytes, str, 
     """
     path = Path(filename).absolute()
     try:
-        if path.is_symlink():
+        if path.is_symlink() or path.is_junction():
             raise ReaderError("请使用真实漫画文件路径")
         stat = path.stat()
         version = f"{stat.st_mtime_ns}-{stat.st_size}"
@@ -153,7 +206,7 @@ def read_book(filename: str, page: int | None = None) -> tuple[int, bytes, str, 
             entry = entries[page - 1]
             if kind == "folder":
                 child = path / str(entry)
-                if child.is_symlink() or not child.is_file():
+                if child.is_symlink() or child.is_junction() or not child.is_file():
                     raise ReaderError("页面已移动，请刷新")
                 with child.open("rb") as stream:
                     raw = stream.read(_MAX_BYTES + 1)
@@ -167,7 +220,7 @@ def read_book(filename: str, page: int | None = None) -> tuple[int, bytes, str, 
             elif kind == "pdf":
                 raw = _pdf(path, int(entry))
             else:
-                raw = _rar(path, str(entry))
+                raw = _archive_page(path, str(entry))
             data, mime = _image(raw)
             return len(entries), data, mime, version
     except (

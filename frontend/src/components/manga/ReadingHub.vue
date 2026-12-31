@@ -132,7 +132,10 @@ async function copyAddress() {
             在其他阅读器打开本地漫画
             <VChip size="small" :color="enabled ? 'success' : 'secondary'">{{ enabled ? '已启用' : '未启用' }}</VChip>
           </h3>
-          <p>支持 OPDS 1.2 的阅读器可按系列浏览，并下载书库内原始 CBZ、ZIP、CBR、RAR、PDF 文件。图片目录不提供下载。</p>
+          <p>
+            使用支持 OPDS-PSE 的阅读器可逐页阅读本地漫画和图片目录，无需下载整卷。普通 OPDS 阅读器可下载原始
+            CBZ、ZIP、CBR、RAR、PDF 文件。目录不包含同人志和 115 云书架。
+          </p>
           <VTextField
             label="OPDS 目录地址"
             :model-value="url"
@@ -148,7 +151,7 @@ async function copyAddress() {
             字符（无空格），重启后端生效。移除变量并重启即可关闭。
           </p>
           <VAlert type="info" variant="tonal"
-            >令牌仅保护 OPDS 目录和下载，请使用 HTTPS，避免将令牌放入地址或公开其他管理接口。</VAlert
+            >令牌仅保护 OPDS 目录、逐页阅读和下载，请使用 HTTPS，避免将令牌放入地址或公开其他管理接口。</VAlert
           >
         </div>
         <template v-else>
