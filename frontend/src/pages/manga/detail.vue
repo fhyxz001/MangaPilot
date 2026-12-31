@@ -660,11 +660,6 @@ onBeforeUnmount(() => {
                 :to="{ path: '/manga/manage', query: { tab: 'collection', ids: series.id } }"
               />
               <VListItem
-                title="质量检测"
-                prepend-icon="mdi-image-search-outline"
-                :to="{ path: '/manga/manage', query: { tab: 'quality', ids: series.id } }"
-              />
-              <VListItem
                 v-if="canArchive"
                 title="归档到 115"
                 prepend-icon="mdi-cloud-upload-outline"
@@ -680,13 +675,7 @@ onBeforeUnmount(() => {
             </MoreActions>
           </div>
           <p v-if="series.summary" class="series-summary mt-3 mb-0 text-break">{{ series.summary }}</p>
-          <VersionHub
-            ref="versions"
-            hide-trigger
-            :key="`version-${series.id}`"
-            :series-id="series.id"
-            @changed="loadDetail"
-          />
+          <VersionHub ref="versions" :key="`version-${series.id}`" :series-id="series.id" @changed="loadDetail" />
           <BatchRename ref="organize" hide-trigger :series-ids="[series.id]" @changed="loadDetail" />
           <SeriesBinding ref="merge" hide-trigger :source-id="seriesId" @saved="afterBinding" />
         </VCol>

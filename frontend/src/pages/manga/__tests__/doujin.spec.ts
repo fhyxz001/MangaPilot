@@ -8,7 +8,9 @@ import Doujin from '../doujin.vue'
 import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 
 const push = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push, currentRoute: { value: { fullPath: '/manga/doujin' } }, afterEach: () => vi.fn() }),
+}))
 vi.mock('@/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 it('相同条目编号的页面、进度和书签请求使用独立前缀', async () => {
   const book = { id: 5, version: 'v' } as ReaderBook
@@ -45,14 +47,15 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
       stubs: {
         teleport: true,
         VIcon: true,
-        MangaShelf3D: { name: 'MangaShelf3D', props: ['books'], template: '<div />' },
+        CabinetRoom: { name: 'CabinetRoom', props: ['books'], template: '<div />' },
+        BookPreview: { name: 'BookPreview', props: ['book'], template: '<div />' },
       },
     },
   })
   try {
     await flushPromises()
     expect(wrapper.text()).toContain('全部作者 · 25 本')
-    const shelf = () => wrapper.getComponent({ name: 'MangaShelf3D' })
+    const shelf = () => wrapper.getComponent({ name: 'CabinetRoom' })
     expect(shelf().props('books')).toHaveLength(24)
     await wrapper.get('[aria-label="下一页"]').trigger('click')
     await flushPromises()
@@ -62,10 +65,10 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     expect(wrapper.text()).toContain('2/2')
     expect(shelf().props('books')[0].author).toBe('B')
     expect(shelf().props('books')[0].title).toBe('秋')
-    await wrapper.get('select').setValue('A')
+    await wrapper.get('[aria-label="筛选同人志作者"]').setValue('A')
     await flushPromises()
     expect(shelf().props('books')).toHaveLength(24)
-    await wrapper.get('select').setValue('B')
+    await wrapper.get('[aria-label="筛选同人志作者"]').setValue('B')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
       params: { page: 1, count: 24, q: 'pages:>0 author:"B"$', sort: 'title' },
@@ -73,6 +76,10 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     expect(shelf().props('books')).toHaveLength(1)
     expect(shelf().props('books')[0].volumeLabel).toBe('已收藏 · 已读')
     shelf().vm.$emit('select', shelf().props('books')[0], 0)
+    await flushPromises()
+    const preview = wrapper.getComponent({ name: 'BookPreview' })
+    expect(preview.props('book').doujinId).toBe(25)
+    preview.vm.$emit('navigate', { path: '/manga/reader', query: { id: '25', source: 'doujin' } })
     await flushPromises()
     expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '25', source: 'doujin' } })
     expect(wrapper.emitted('close')).toHaveLength(1)

@@ -73,8 +73,7 @@ const router = createRouter({
         },
         {
           path: '/manga/ingest',
-          component: () => import('../pages/manga/ingest.vue'),
-          meta: { keepAlive: false, permission: 'manage' },
+          redirect: { path: '/manga', query: {} },
         },
         {
           path: '/explore',

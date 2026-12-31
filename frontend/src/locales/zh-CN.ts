@@ -906,7 +906,6 @@ export default {
     readingPreferences: '阅读偏好',
     readingPreferencesHint: '默认阅读方向、布局和背景',
     librarySettingsHint: '漫画目录、自动扫描、元数据与入库策略',
-    mangaIngest: '整理入库',
     mangaSuwayomi: '追更中心',
     mediaInfo: '媒体库',
     recommend: '推荐',

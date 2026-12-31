@@ -382,7 +382,7 @@ watch(
   },
 )
 onActivated(() => {
-  // 从详情或入库页返回时同步人工调整，首次挂载不重复请求。
+  // 从详情页返回时同步人工调整，首次挂载不重复请求。
   if (activated) {
     readReturnPosition()
     tasksRevision.value++
@@ -405,7 +405,6 @@ onDeactivated(() => {
           to="/manga/manage"
           :subtitle="`${stats?.series_count ?? 0} 部 · ${stats?.item_count ?? 0} 卷 / 话 · ${formatBytes(stats?.total_size ?? 0)} · ComicInfo ${stats?.comicinfo_count ?? 0}`"
         />
-        <VListItem title="下载入库" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest" />
         <VListItem
           v-for="(title, key) in tools"
           :key="key"
@@ -725,8 +724,6 @@ onDeactivated(() => {
               <VBtn variant="flat" to="/setting?tab=library">配置书架目录</VBtn>
               <VBtn variant="outlined" @click="triggerScan(false)">扫描已有目录</VBtn>
             </div>
-            <p>下载的文件需要改名、归类或转换格式？</p>
-            <VBtn variant="outlined" to="/manga/ingest">整理入库</VBtn>
           </div>
         </template>
       </div>

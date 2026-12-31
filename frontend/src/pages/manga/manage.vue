@@ -26,18 +26,6 @@ const sections = [
     view: defineAsyncComponent(() => import('@/components/manga/CollectionTools.vue')),
   },
   {
-    id: 'versions',
-    icon: 'mdi-bookshelf',
-    name: '版本与分类',
-    view: defineAsyncComponent(() => import('@/components/manga/VersionHub.vue')),
-  },
-  {
-    id: 'quality',
-    icon: 'mdi-image-search-outline',
-    name: '质量与空间',
-    view: defineAsyncComponent(() => import('@/components/manga/QualityHub.vue')),
-  },
-  {
     id: 'identify',
     icon: 'mdi-auto-fix',
     name: '辅助识别',
@@ -64,16 +52,14 @@ function switchPanel(event: Event) {
   void router.push(panelLink((event.target as HTMLSelectElement).value))
 }
 const section = computed(() => sections.find(s => s.id === route.query.tab) ?? sections[0])
-const scoped = computed(() => ['collection', 'identify', 'quality'].includes(section.value.id))
+const scoped = computed(() => ['collection', 'identify'].includes(section.value.id))
 const ids = computed(() => {
   if (route.query.ids === undefined) return undefined
   const values = String(route.query.ids).split(',')
   if (values.length > 500 || values.some(v => !/^[1-9]\d{0,14}$/.test(v))) return []
   return [...new Set(values.map(Number))]
 })
-const panelProps = computed(() =>
-  scoped.value ? { seriesIds: ids.value } : section.value.id === 'versions' ? { embedded: true } : {},
-)
+const panelProps = computed(() => (scoped.value ? { seriesIds: ids.value } : {}))
 </script>
 
 <template>

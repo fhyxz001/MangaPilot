@@ -340,8 +340,9 @@ function drawHinge(ctx: CanvasRenderingContext2D) {
 }
 
 /** 没有真实封面时印制书名页。卷号和作者印在纸上，评分留给详情界面。 */
-export function generateFrontCoverCanvas(book: ShelfBookData): HTMLCanvasElement {
-  const [canvas, ctx] = createCanvas(FRONT_W, FRONT_H)
+export function generateFrontCoverCanvas(book: ShelfBookData, width = FRONT_W): HTMLCanvasElement {
+  const [canvas, ctx] = createCanvas(width, Math.round((width * FRONT_H) / FRONT_W))
+  ctx.scale(width / FRONT_W, canvas.height / FRONT_H)
   drawPrint(ctx, book)
   const vertical = ['bamboo', 'torii', 'forest', 'sakura'].includes(book.artKind || '') && [...book.title].length <= 6
   ctx.textAlign = 'center'
@@ -452,8 +453,11 @@ export function drawRealImageOnFrontCover(canvas: HTMLCanvasElement, img: HTMLIm
   const scale = Math.max(FRONT_W / img.naturalWidth, FRONT_H / img.naturalHeight)
   const w = img.naturalWidth * scale
   const h = img.naturalHeight * scale
+  ctx.save()
+  ctx.setTransform(canvas.width / FRONT_W, 0, 0, canvas.height / FRONT_H, 0, 0)
   ctx.fillStyle = PAPER
   ctx.fillRect(0, 0, FRONT_W, FRONT_H)
   ctx.drawImage(img, (FRONT_W - w) / 2, (FRONT_H - h) / 2, w, h)
   drawHinge(ctx)
+  ctx.restore()
 }

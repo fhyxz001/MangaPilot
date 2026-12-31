@@ -8,9 +8,9 @@ interface Report {
   rows: { id: number; title: string; series_id: number | null }[]
 }
 const checks = [
-  ['corrupt', '损坏文件', 'items', 'quality', '质量检测'],
+  ['corrupt', '损坏文件', 'items', 'corrupt', '查看损坏文件'],
   ['missing', '缺失或待核验', 'items', 'review', '待整理中心'],
-  ['duplicate', '疑似重复', 'items', 'quality', '对比版本'],
+  ['duplicate', '疑似重复', 'items', 'duplicates', '查看重复文件'],
   ['unbound', '未归属系列', 'items', 'identify', '识别文件名'],
   ['cover', '缺少封面', 'series', 'collection', '管理封面'],
   ['metadata', '未绑定数据源', 'series', 'detail', '刮削匹配'],
@@ -80,9 +80,14 @@ async function reviewWithAi() {
     aiBusy.value = false
   }
 }
-function link(row: Report['rows'][number]) {
+function destination(row: Report['rows'][number]) {
   const tab = active.value[3]
-  if (tab === 'review' || (!row.series_id && tab !== 'identify')) return { path: '/manga', query: { tab: 'review' } }
+  if (tab === 'corrupt' || tab === 'duplicates' || tab === 'identify') return tab
+  return row.series_id ? tab : 'review'
+}
+function link(row: Report['rows'][number]) {
+  const tab = destination(row)
+  if (['review', 'corrupt', 'duplicates'].includes(tab)) return { path: '/manga', query: { tab } }
   if (tab === 'detail') return { path: '/manga/detail', query: { id: row.series_id } }
   return {
     path: '/manga/manage',
@@ -160,7 +165,7 @@ watch([active, page], refresh, { immediate: true })
               >{{ row.title }} <small class="text-medium-emphasis">#{{ row.id }}</small></span
             >
             <VBtn :to="link(row)" size="small" variant="tonal" color="primary">{{
-              !row.series_id && active[3] !== 'identify' ? '待整理中心' : active[4]
+              destination(row) === 'review' ? '待整理中心' : active[4]
             }}</VBtn>
           </div>
           <VPagination

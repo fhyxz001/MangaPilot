@@ -50,6 +50,8 @@ export type CoverArtKind =
 
 export interface ShelfBookData {
   id: string
+  /** 归一化阅读进度，未取得记录时留空。 */
+  progress?: number
   /** 后端系列 ID（本地书架或 115 索引系列 ID）。 */
   seriesId: number
   /** 书架来源决定阅读器使用的索引与进度空间。 */
@@ -117,7 +119,7 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
     author: series.authors?.length ? series.authors.join(' / ') : '未知作者',
     publisher: series.publisher || series.metadata_source || 'MangaPilot Library',
     rating: series.rating,
-    summary: series.summary || '点击进入详情页，查看卷话清单、在线刮削元数据或编辑 ComicInfo.xml。',
+    summary: series.summary || '',
     ...PRINT_PALETTES[artKind],
     coverUrl: series.cover_url,
     artKind,

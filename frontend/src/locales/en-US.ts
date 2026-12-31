@@ -930,7 +930,6 @@ export default {
     readingPreferences: 'Reading Preferences',
     readingPreferencesHint: 'Default reading direction, layout and background',
     librarySettingsHint: 'Manga directories, scanning, metadata and import rules',
-    mangaIngest: 'Auto Ingest',
     mangaSuwayomi: 'Suwayomi',
     mediaInfo: 'Media Library',
     recommend: 'Recommend',

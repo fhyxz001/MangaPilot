@@ -906,7 +906,6 @@ export default {
     readingPreferences: '閱讀偏好',
     readingPreferencesHint: '預設閱讀方向、版面和背景',
     librarySettingsHint: '漫畫目錄、自動掃描、中繼資料與入庫策略',
-    mangaIngest: '整理入庫',
     mangaSuwayomi: 'Suwayomi 追更',
     mediaInfo: '媒體庫',
     recommend: '推薦',

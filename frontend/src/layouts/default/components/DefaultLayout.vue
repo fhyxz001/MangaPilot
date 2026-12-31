@@ -30,6 +30,7 @@ import { appUnreadMessageCount } from '@/utils/badge'
 import { NAVBAR_ACTION_TRAY_KEY } from './navbarActionTray'
 import OfflinePage from './OfflinePage.vue'
 import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
+import { takeReturn } from '@/components/manga3d/shelfState'
 import {
   readThemeCustomizerSettings,
   THEME_CUSTOMIZER_CHANGE_EVENT,
@@ -54,7 +55,8 @@ const route = useRoute()
 const router = useRouter()
 const themeLayout = ref(readThemeCustomizerSettings().layout)
 const showThemeCustomizer = ref(false)
-const showGlobalShelf = ref(false)
+const shelfReturn = shallowRef(takeReturn())
+const showGlobalShelf = ref(!!shelfReturn.value)
 let savedScrollTop = 0
 
 function openGlobalShelf() {
@@ -64,6 +66,7 @@ function openGlobalShelf() {
 
 function closeGlobalShelf() {
   showGlobalShelf.value = false
+  shelfReturn.value = undefined
   nextTick(() => window.scrollTo({ top: savedScrollTop, behavior: 'instant' as ScrollBehavior }))
 }
 
@@ -443,6 +446,14 @@ onBeforeUnmount(() => {
 })
 
 onMounted(() => {
+  // 阅读器返回时路由钩子可能晚于布局初始化，挂载后再取一次待恢复的书架。
+  if (!showGlobalShelf.value) {
+    const restored = takeReturn()
+    if (restored) {
+      shelfReturn.value = restored
+      showGlobalShelf.value = true
+    }
+  }
   // 主题定制器由布局统一承载，监听需要尽早注册，避免异步加载菜单期间丢失打开事件。
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeCustomizerChange)
   window.addEventListener(THEME_CUSTOMIZER_OPEN_EVENT, handleThemeCustomizerOpen)
@@ -709,7 +720,12 @@ onMounted(() => {
   <ThemeCustomizer v-if="showThemeCustomizer" @close="showThemeCustomizer = false" />
 
   <!-- 👉 全屏 3D 书架模式（任意页面一键进出，退出回到原位置） -->
-  <GlobalShelfOverlay v-if="showGlobalShelf" @close="closeGlobalShelf" />
+  <GlobalShelfOverlay
+    v-if="showGlobalShelf"
+    :initial-source="shelfReturn?.source"
+    :initial-mode="shelfReturn?.mode"
+    @close="closeGlobalShelf"
+  />
 
   <!-- 👉 Agent Assistant -->
 </template>

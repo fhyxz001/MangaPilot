@@ -81,7 +81,7 @@ it('从详情返回加载原分页，过期的进度响应不覆盖新页', asyn
   wrapper.unmount()
 })
 
-it('空书架提供配置目录、扫描和整理入库入口，不请求空进度', async () => {
+it('空书架提供配置目录和扫描入口，不请求空进度', async () => {
   vi.mocked(api.get).mockImplementation(async path =>
     path === 'manga/series' ? { items: [], total: 0 } : { series_count: 0 },
   )
@@ -89,7 +89,7 @@ it('空书架提供配置目录、扫描和整理入库入口，不请求空进�
   await flushPromises()
   expect(wrapper.get('.shelf-empty').text()).toContain('扫描已有目录')
   expect(wrapper.get('.shelf-empty [to="/setting?tab=library"]').text()).toBe('配置书架目录')
-  expect(wrapper.get('.shelf-empty [to="/manga/ingest"]').text()).toBe('整理入库')
+  expect(wrapper.find('[to="/manga/ingest"]').exists()).toBe(false)
   expect(api.get).toHaveBeenCalledTimes(2)
   wrapper.unmount()
 })

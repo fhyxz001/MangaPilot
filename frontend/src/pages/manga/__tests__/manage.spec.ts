@@ -52,6 +52,23 @@ it('切换管理工具保留系列选择，批量操作去重', async () => {
   wrapper.unmount()
 })
 
+it.each(['versions', 'quality'])('已移除面板 %s 的旧链接回退到待处理事项', tab => {
+  query.tab = tab
+  const wrapper = shallowMount(Manage, { global })
+  try {
+    expect(wrapper.get('select').element.value).toBe('health')
+    expect(wrapper.findAll('option').map(option => option.element.value)).toEqual([
+      'health',
+      'stats',
+      'collection',
+      'identify',
+    ])
+  } finally {
+    wrapper.unmount()
+    query.tab = 'health'
+  }
+})
+
 it('非法选择不允许回退到全库批量操作', () => {
   query.ids = '0,9'
   const wrapper = shallowMount(Manage, { global })

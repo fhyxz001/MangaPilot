@@ -83,15 +83,6 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       feature: PERMISSION_FEATURE.MANAGE_DOWNLOADING,
     },
     {
-      title: t('navItems.mangaIngest'),
-      icon: 'mdi-inbox-arrow-down',
-      iconColor: 'info',
-      to: '/manga/ingest',
-      header: t('menu.management'),
-      admin: false,
-      permission: 'manage',
-    },
-    {
       title: t('navItems.libraryManager'),
       icon: 'mdi-book-cog-outline',
       iconColor: 'primary',
