@@ -27,6 +27,7 @@ const failed = ref(false)
 const aiBusy = ref(false)
 const aiSummary = ref('')
 const aiError = ref('')
+const confirmAi = ref(false)
 let seq = 0
 async function refresh() {
   const request = ++seq
@@ -61,7 +62,11 @@ function selectIssue(check: string[]) {
 }
 async function reviewWithAi() {
   if (aiBusy.value || !report.value?.rows.length) return
-  if (!window.confirm('将当前页的条目名称发送给已配置的 AI 模型进行核对分析（不上传文件内容），确认继续？')) return
+  if (!confirmAi.value) {
+    confirmAi.value = true
+    return
+  }
+  confirmAi.value = false
   aiBusy.value = true
   const request = seq
   aiSummary.value = ''
@@ -120,9 +125,9 @@ watch([active, page], refresh, { immediate: true })
         </div>
       </div>
       <p class="text-caption text-medium-emphasis mb-3">依据最近一次扫描。文件变动后，请先在书架扫描。</p>
-      <VAlert v-if="!pending.length" type="success" variant="tonal">{{
+      <p v-if="!pending.length" class="text-body-2">{{
         report.counts.series || report.counts.items ? '检查完成，暂无待处理事项。' : '书库暂无内容，请先扫描书架目录。'
-      }}</VAlert>
+      }}</p>
       <template v-else>
         <div class="checks" role="group" aria-label="待处理事项">
           <button
@@ -155,11 +160,9 @@ watch([active, page], refresh, { immediate: true })
           >
         </div>
         <VAlert v-if="aiError" type="error" variant="tonal" class="mb-3">{{ aiError }}</VAlert>
-        <VAlert v-if="aiSummary" type="info" variant="tonal" class="mb-3" style="white-space: pre-line">{{
-          aiSummary
-        }}</VAlert>
+        <p v-if="aiSummary" class="text-body-2 mb-3" style="white-space: pre-line">{{ aiSummary }}</p>
         <template v-if="!loading">
-          <VAlert v-if="!report.rows.length" variant="tonal" type="success">此项没有待处理记录。</VAlert>
+          <p v-if="!report.rows.length" class="text-body-2 text-medium-emphasis">此项没有待处理记录。</p>
           <div v-for="row in report.rows" :key="row.id" class="line">
             <span class="title"
               >{{ row.title }} <small class="text-medium-emphasis">#{{ row.id }}</small></span

@@ -244,9 +244,17 @@ function readImage(event: Event) {
   }
   reader.readAsDataURL(file)
 }
+const confirmCoverReset = ref(false)
+const confirmRepair = ref(false)
 async function setCover(automatic: boolean) {
   if (!current.value || !coverVersion.value) return
-  if (automatic && !window.confirm('将以第一本可读卷的首页替换当前封面并解除自定义保护，继续吗？')) return
+  if (automatic) {
+    if (!confirmCoverReset.value) {
+      confirmCoverReset.value = true
+      return
+    }
+    confirmCoverReset.value = false
+  }
   const input = automatic
     ? { automatic: true }
     : image.value
@@ -257,11 +265,12 @@ async function setCover(automatic: boolean) {
 }
 async function repair() {
   const list = [...selected.value]
-  if (
-    !list.length ||
-    !window.confirm(`检查 ${list.length} 部漫画，仅修复缺失或损坏的封面，保留自定义和已锁定系列。继续吗？`)
-  )
+  if (!list.length) return
+  if (!confirmRepair.value) {
+    confirmRepair.value = true
     return
+  }
+  confirmRepair.value = false
   stopped.value = false
   repairing.value = true
   repairs.value = []
@@ -342,8 +351,8 @@ async function apply() {
   <VCard class="collection-tools" :loading="busy">
     <div class="toolbar">
       <h2>收藏工具</h2>
-      <VChip size="small" color="primary"
-        >{{ props.seriesIds === undefined ? '全库' : '指定范围' }} · {{ catalog.length }} 部</VChip
+      <span class="text-caption text-medium-emphasis"
+        >{{ props.seriesIds === undefined ? '全库' : '指定范围' }} · {{ catalog.length }} 部</span
       >
       <VSpacer />
       <VBtn icon="mdi-refresh" title="刷新" aria-label="刷新收藏工具" variant="text" :disabled="busy" @click="load()" />
@@ -355,7 +364,7 @@ async function apply() {
     </VTabs>
     <VDivider />
     <VAlert v-if="error" class="ma-3" type="error" variant="tonal" role="alert">{{ error }}</VAlert>
-    <VAlert v-if="notice" class="ma-3" type="success" variant="tonal">{{ notice }}</VAlert>
+    <p v-if="notice" class="ma-3 text-body-2">{{ notice }}</p>
     <div v-if="!catalog.length" class="pa-6 text-center">
       {{ loading ? '正在读取系列…' : '当前范围没有可管理的系列' }}
     </div>
@@ -422,7 +431,7 @@ async function apply() {
         </VVirtualScroll>
       </aside>
       <section v-if="tab === 'cover' && current">
-        <h3>{{ current.title }} <VChip v-if="current.custom" size="small" color="primary">自定义保护</VChip></h3>
+        <h3>{{ current.title }} <span v-if="current.custom" class="text-caption text-medium-emphasis">· 自定义保护</span></h3>
         <small>点击左侧书名切换当前系列。勾选框仅用于批量操作。</small>
         <VAlert v-if="bookError" type="warning" variant="tonal">{{ bookError }}</VAlert>
         <div class="covers">
@@ -475,9 +484,14 @@ async function apply() {
             @click="run(() => setCover(false))"
             >设为自定义封面</VBtn
           >
-          <VBtn variant="text" :disabled="busy || !coverVersion || !books.length" @click="run(() => setCover(true))"
-            >恢复自动封面</VBtn
+          <VBtn
+            :variant="confirmCoverReset ? 'flat' : 'text'"
+            :color="confirmCoverReset ? 'warning' : undefined"
+            :disabled="busy || !coverVersion || !books.length"
+            @click="run(() => setCover(true))"
+            >{{ confirmCoverReset ? '确认恢复自动封面？' : '恢复自动封面' }}</VBtn
           >
+          <VBtn v-if="confirmCoverReset" variant="text" @click="confirmCoverReset = false">取消</VBtn>
         </div>
         <VDivider />
         <div class="actions">

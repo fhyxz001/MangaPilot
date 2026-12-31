@@ -49,7 +49,6 @@ defineExpose({ refresh })
   <aside class="standing-book-panel" aria-label="继续阅读">
     <div class="standing-head">
       <h2>继续阅读</h2>
-      <span aria-hidden="true">つづきから</span>
       <RouterLink v-if="showHistoryLink" class="history-link" to="/manga/history">阅读历史 →</RouterLink>
       <VBtn
         icon="mdi-refresh"
@@ -124,7 +123,18 @@ defineExpose({ refresh })
         </div>
       </RouterLink>
     </div>
-    <div v-else class="standing-skeleton" aria-label="加载阅读记录" />
+    <div v-else class="standing-grid" style="--book-columns: 3" aria-label="加载阅读记录">
+      <div v-for="n in 4" :key="n" class="standing-book" :class="{ 'standing-lead': n === 1 }">
+        <div :class="{ 'book-stage': n === 1 }">
+          <div class="standing-cover standing-skel-surface" />
+        </div>
+        <div class="standing-meta">
+          <div class="standing-skel-line" style="inline-size: 72%" />
+          <div class="standing-skel-line" style="inline-size: 52%; block-size: 0.78rem" />
+          <div class="standing-skel-line" style="inline-size: 100%; block-size: 0.45rem" />
+        </div>
+      </div>
+    </div>
   </aside>
 </template>
 
@@ -371,10 +381,13 @@ defineExpose({ refresh })
   border-bottom: 2px solid;
   background: var(--mp-paper);
 }
-.standing-skeleton {
-  flex: 1;
-  min-height: 200px;
-  background: var(--mp-tone);
+.standing-skel-surface,
+.standing-skel-line {
+  background: var(--mp-tone-soft);
+}
+.standing-skel-line {
+  block-size: 1rem;
+  border-radius: 2px;
 }
 @container (max-width: 530px) {
   .standing-grid {

@@ -23,6 +23,11 @@ const router = createRouter({
       meta: { keepAlive: false, permission: 'manage' },
     },
     {
+      path: '/manga/suwayomi/reader',
+      component: () => import('../pages/manga/suwayomi-reader.vue'),
+      meta: { keepAlive: false, permission: 'manage' },
+    },
+    {
       path: '/',
       component: () => import('../layouts/default.vue'),
       children: [
@@ -39,6 +44,11 @@ const router = createRouter({
         {
           path: '/manga/doujin',
           component: () => import('../pages/manga/doujin.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
+          path: '/manga/doujin/detail',
+          component: () => import('../pages/manga/doujin-detail.vue'),
           meta: { keepAlive: false, permission: 'manage' },
         },
         {
@@ -59,6 +69,11 @@ const router = createRouter({
         {
           path: '/manga/suwayomi',
           component: () => import('../pages/manga/suwayomi.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
+          path: '/manga/suwayomi/detail',
+          component: () => import('../pages/manga/suwayomi-detail.vue'),
           meta: { keepAlive: false, permission: 'manage' },
         },
         {

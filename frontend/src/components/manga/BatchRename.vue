@@ -124,9 +124,14 @@ async function run(apply: boolean) {
     busy.value = false
   }
 }
+const confirmAi = ref(false)
 async function suggestWithAi() {
   if (busy.value || aiBusy.value || !plan.value?.rows.length) return
-  if (!window.confirm('将当前页前 30 个文件名发送给已配置的 AI 模型生成命名建议（仅参考，不会直接修改文件），确认继续？')) return
+  if (!confirmAi.value) {
+    confirmAi.value = true
+    return
+  }
+  confirmAi.value = false
   aiBusy.value = true
   error.value = ''
   try {
@@ -156,7 +161,8 @@ async function suggestWithAi() {
   <VDialog v-model="open" max-width="1000" scrollable :persistent="busy">
     <VCard :loading="busy">
       <VCardTitle class="d-flex align-center flex-wrap gap-2">
-        智能重命名 <VChip size="small" color="primary">{{ undo ? '整批撤销 · 不限当前选择' : scope }}</VChip>
+        <span>智能重命名</span>
+        <span class="text-caption text-medium-emphasis">{{ undo ? '整批撤销 · 不限当前选择' : scope }}</span>
         <VSpacer /><VBtn icon="mdi-close" variant="text" aria-label="关闭" :disabled="busy" @click="open = false" />
       </VCardTitle>
       <VCardText>
@@ -192,21 +198,21 @@ async function suggestWithAi() {
             作者、{year} 年份、{translator} 汉化组、{original} 原文件名、{id} 编号
           </p>
         </template>
-        <VAlert type="info" variant="tonal" density="compact" class="mb-3">
+        <p class="text-caption text-medium-emphasis mb-3">
           {{
             undo
               ? '撤销会恢复整个批次的原路径，任一条目发生变化或冲突时暂停整批撤销。'
               : '仅整理普通文件及配套 XML，跳过下载源、未确认的保种文件、原始收藏与冲突项。需要磁盘支持硬链接。'
           }}
-        </VAlert>
-        <VAlert v-if="aiSuggestions.length" type="info" variant="tonal" class="mb-3">
+        </p>
+        <div v-if="aiSuggestions.length" class="text-body-2 mb-3">
           <div class="font-weight-bold mb-1">AI 命名建议（仅供参考）</div>
-          <div v-for="item in aiSuggestions" :key="item.id" class="text-body-2">
+          <div v-for="item in aiSuggestions" :key="item.id">
             {{ item.before }} → <strong>{{ item.after }}</strong>
           </div>
-        </VAlert>
+        </div>
         <VAlert v-if="error" type="error" variant="tonal" role="alert">{{ error }}</VAlert>
-        <VAlert v-if="success" type="success" variant="tonal">{{ success }}</VAlert>
+        <p v-if="success" class="text-body-2 mb-2">{{ success }}</p>
         <template v-if="plan">
           <VBtnToggle v-model="filter" mandatory variant="tonal" color="primary" density="compact" class="mb-2">
             <VBtn value="all" size="small">全部 {{ plan.rows.length }}</VBtn>
@@ -256,14 +262,15 @@ async function suggestWithAi() {
         <VSpacer />
         <VBtn
           v-if="plan && plan.rows.length && !undo"
-          variant="tonal"
-          color="primary"
+          :variant="confirmAi ? 'flat' : 'tonal'"
+          :color="confirmAi ? 'warning' : 'primary'"
           prepend-icon="mdi-creation"
           :loading="aiBusy"
           :disabled="busy || aiBusy"
           @click="suggestWithAi"
-          >AI 建议</VBtn
+          >{{ confirmAi ? '确认发送前 30 个文件名给 AI？' : 'AI 建议' }}</VBtn
         >
+        <VBtn v-if="confirmAi" variant="text" @click="confirmAi = false">取消</VBtn>
         <VBtn :disabled="busy || (!undo && !template?.trim())" @click="run(false)">预览检查</VBtn>
         <VBtn variant="flat" color="primary" :disabled="!confirmed || !canRun || busy" @click="run(true)">{{
           undo ? '执行撤销' : '执行整理'

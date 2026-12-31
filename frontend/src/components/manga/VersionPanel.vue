@@ -146,8 +146,13 @@ function save(g: Group) {
     await reload(true)
   })
 }
+const confirmDissolveId = ref<string | null>(null)
 function dissolve(g: Group) {
-  if (!window.confirm(`解散「${g.name}」？各系列、阅读进度与文件都会保留。`)) return
+  if (confirmDissolveId.value !== g.id) {
+    confirmDissolveId.value = g.id
+    return
+  }
+  confirmDissolveId.value = null
   void work(async () => {
     await api.delete(`${root}/groups/${g.id}`, { ...quiet, params: { revision: g.revision } })
     active.value = undefined
@@ -282,14 +287,24 @@ function select(m: Member) {
           density="compact"
           hide-details
         />
-        <VAlert v-if="!groups.length" variant="tonal" type="info" class="mt-3">{{
+        <p v-if="!groups.length" class="text-body-2 text-medium-emphasis mt-3">{{
           data.groups.length ? '没有匹配的分组' : '尚未分组。新建版本组，选择各版的语言、统计单位和默认版本。'
-        }}</VAlert>
+        }}</p>
         <VCard v-for="g in groups" :key="g.id" variant="outlined" class="pa-4 my-3">
           <div class="line">
             <h3>{{ g.name }}</h3>
             <VSpacer /><VBtn variant="text" size="small" @click="edit(g)">编辑</VBtn
-            ><VBtn variant="text" size="small" color="error" :disabled="busy" @click="dissolve(g)">解散</VBtn>
+            ><VBtn
+              :variant="confirmDissolveId === g.id ? 'flat' : 'text'"
+              size="small"
+              color="error"
+              :disabled="busy"
+              @click="dissolve(g)"
+              >{{ confirmDissolveId === g.id ? '确认解散？' : '解散' }}</VBtn
+            >
+            <VBtn v-if="confirmDissolveId === g.id" variant="text" size="small" @click="confirmDissolveId = null"
+              >取消</VBtn
+            >
             <VBtn
               v-if="g.default_id"
               color="primary"
@@ -301,12 +316,12 @@ function select(m: Member) {
           <p v-if="g.members.length < 2" class="hint">部分系列已删除，请补充版本或解散分组。</p>
           <div v-for="m in g.members" :key="m.series_id" class="section">
             <div class="line">
-              <VChip color="primary" size="small">{{ m.language }}</VChip
+              <span class="text-caption text-medium-emphasis">{{ m.language }}</span
               ><strong>{{ m.label }}</strong
               ><span>{{ m.title }}</span
               ><small>#{{ m.series_id }}</small
               ><VSpacer />
-              <VChip v-if="g.default_id === m.series_id" size="small" color="success">默认阅读</VChip>
+              <span v-if="g.default_id === m.series_id" class="text-caption font-weight-bold">默认阅读</span>
               <VBtn
                 v-else
                 variant="text"

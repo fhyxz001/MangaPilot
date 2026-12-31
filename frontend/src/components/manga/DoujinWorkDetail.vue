@@ -4,7 +4,7 @@ import { enqueueEh, useEhTags } from '@/api/doujinEh'
 import { readerApi, type ReaderBook } from '@/api/mangaReader'
 import { exactTag, type Tag, type Work } from './doujin'
 
-const props = defineProps<{ work: Work }>()
+const props = defineProps<{ work: Work; isPage?: boolean }>()
 const emit = defineEmits<{ close: []; search: [q: string]; refresh: []; read: [work: Work] }>()
 const current = ref(props.work)
 const progress = ref<ReaderBook>()
@@ -105,9 +105,20 @@ async function scrape() {
 
 <template>
   <VCard class="pa-5 detail">
-    <VBtn class="close" aria-label="关闭" icon="mdi-close" variant="text" size="small" @click="emit('close')" />
+    <VBtn
+      v-if="!isPage"
+      class="close"
+      aria-label="关闭"
+      icon="mdi-close"
+      variant="text"
+      size="small"
+      @click="emit('close')"
+    />
     <div class="overview">
-      <img v-if="current.cover_url" :src="current.cover_url" :alt="current.title" />
+      <div class="mp-cover-frame cover-box">
+        <img v-if="current.cover_url" :src="current.cover_url" :alt="current.title" />
+        <VIcon v-else icon="mdi-book-open-page-variant-outline" size="42" />
+      </div>
       <div>
         <h2>{{ current.title }}</h2>
         <p>{{ current.author }} · {{ current.page_count }} 页 · {{ (current.file_size / 1048576).toFixed(1) }} MB</p>
@@ -202,11 +213,17 @@ async function scrape() {
   flex: 1 1 160px;
   min-inline-size: 0;
 }
-.overview img {
-  inline-size: 32%;
-  max-block-size: 220px;
-  object-fit: contain;
-  border-radius: 4px;
+.cover-box {
+  flex: 0 0 156px;
+  inline-size: 156px;
+  display: grid;
+  place-items: center;
+  background: var(--mp-tone-soft);
+}
+.cover-box img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
 }
 .row :deep(.v-input) {
   flex: 1 1 130px;

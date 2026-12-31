@@ -95,6 +95,14 @@ function locate(id: number) {
   row?.scrollIntoView({ block: 'center' })
 }
 
+function openChapter(item: MangaItem) {
+  if (!readable(item)) return
+  void router.push({
+    path: '/manga/reader',
+    query: { id: item.id, restart: byVolume.value.get(item.id)?.finished ? '1' : undefined },
+  })
+}
+
 function jumpToVolume() {
   const query = jumpQuery.value.trim().normalize('NFKC').toLowerCase()
   if (!query) return
@@ -539,7 +547,23 @@ onBeforeUnmount(() => {
     <VBtn variant="text" prepend-icon="mdi-arrow-left" class="mb-3" @click="backToShelf"> 返回书架 </VBtn>
     <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
 
-    <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
+    <VProgressLinear v-if="loading && series" indeterminate color="primary" class="mb-3" />
+
+    <VCard v-if="loading && !series" class="mb-4 pa-4 detail-hero" aria-label="加载漫画详情">
+      <VRow class="detail-hero__content">
+        <VCol cols="12" sm="4" md="2" class="series-cover">
+          <div class="mp-cover-frame series-jacket detail-skel-block" />
+        </VCol>
+        <VCol cols="12" sm="8" md="7" lg="7" class="series-info">
+          <div class="detail-skel-line detail-skel-line--title mb-3" />
+          <div class="detail-skel-line detail-skel-line--meta mb-2" />
+          <div class="detail-skel-line detail-skel-line--meta mb-4" style="inline-size: 65%" />
+          <div class="detail-skel-line detail-skel-line--btn mb-3" />
+          <div class="detail-skel-line mb-2" />
+          <div class="detail-skel-line" style="inline-size: 80%" />
+        </VCol>
+      </VRow>
+    </VCard>
 
     <VCard v-if="series" class="mb-4 pa-4 detail-hero">
       <div
@@ -558,13 +582,14 @@ onBeforeUnmount(() => {
         <VCol cols="12" sm="8" md="7" lg="7" class="series-info">
           <div class="d-flex flex-wrap align-center gap-2 mb-2">
             <h2 class="series-title text-break">{{ series.title_zh || series.title }}</h2>
-            <VChip :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color" size="small">
+            <VChip
+              v-if="series.status === 'hiatus' || series.status === 'cancelled'"
+              :color="(MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).color"
+              size="small"
+            >
               {{ (MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).label }}
             </VChip>
             <VChip v-if="series.metadata_locked" size="small" color="info" prepend-icon="mdi-lock">已锁定</VChip>
-            <VChip v-if="series.metadata_source" size="small" variant="tonal">
-              {{ series.metadata_source }}
-            </VChip>
             <VBtn
               v-if="series.metadata_source && sourceUrls[series.metadata_source] && series.metadata_id"
               size="x-small"
@@ -575,32 +600,39 @@ onBeforeUnmount(() => {
               target="_blank"
               rel="noopener noreferrer"
             >
-              #{{ series.metadata_id }}
+              {{ series.metadata_source }} #{{ series.metadata_id }}
             </VBtn>
-            <VChip v-if="series.rating" size="small" color="primary" variant="tonal"> ★ {{ series.rating }} </VChip>
           </div>
 
-          <div class="text-body-2 text-medium-emphasis mb-2">
-            <span v-if="series.title_ja" class="mr-3">日：{{ series.title_ja }}</span>
-            <span v-if="series.title_en" class="mr-3">英：{{ series.title_en }}</span>
-            <span v-if="series.year" class="mr-3">年份：{{ series.year }}</span>
-            <span v-if="series.publisher">出版：{{ series.publisher }}</span>
+          <div class="text-body-2 text-medium-emphasis mb-2 d-flex flex-wrap gap-x-3 gap-y-1">
+            <span>{{ (MANGA_STATUS_LABELS[series.status] || MANGA_STATUS_LABELS.unknown).label }}</span>
+            <span v-if="series.rating">★ {{ series.rating }}</span>
+            <span v-if="series.year">{{ series.year }}</span>
+            <span v-if="series.publisher">{{ series.publisher }}</span>
+            <span v-if="series.metadata_source && !(sourceUrls[series.metadata_source] && series.metadata_id)">{{
+              series.metadata_source
+            }}</span>
+            <span v-if="series.title_ja">日：{{ series.title_ja }}</span>
+            <span v-if="series.title_en">英：{{ series.title_en }}</span>
           </div>
 
           <div v-if="series.aliases.length" class="text-caption text-medium-emphasis mb-2">
             别名：{{ series.aliases.join(' / ') }}
           </div>
 
-          <div class="d-flex flex-wrap gap-1 mb-2">
-            <VChip v-for="a in series.authors" :key="`a-${a}`" size="small" color="primary" variant="flat">
-              作者：{{ a }}
-            </VChip>
-            <VChip v-for="c in series.circles" :key="`c-${c}`" size="x-small" color="secondary" variant="tonal">
-              社团：{{ c }}
-            </VChip>
-            <VChip v-for="t in series.tags" :key="`t-${t}`" size="x-small" variant="outlined">
-              {{ t }}
-            </VChip>
+          <div
+            v-if="series.authors.length || series.circles.length || series.tags.length"
+            class="text-body-2 mb-2 d-flex flex-column gap-1"
+          >
+            <div v-if="series.authors.length">
+              <span class="text-medium-emphasis">作者：</span>{{ series.authors.join(' / ') }}
+            </div>
+            <div v-if="series.circles.length">
+              <span class="text-medium-emphasis">社团：</span>{{ series.circles.join(' / ') }}
+            </div>
+            <div v-if="series.tags.length" class="text-caption text-medium-emphasis">
+              {{ series.tags.join(' · ') }}
+            </div>
           </div>
 
           <div v-if="latestBook && progress" class="reading-position mb-3">
@@ -639,32 +671,36 @@ onBeforeUnmount(() => {
             </template>
             <MangaFollow :series-id="series.id" />
             <MoreActions label="管理系列" wide>
-              <VListSubheader>漫画资料</VListSubheader>
               <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />
               <VListItem title="多源刮削 / 手动纠错" prepend-icon="mdi-magnify-scan" @click="openScrape" />
-              <VListItem
-                title="辅助识别"
-                prepend-icon="mdi-auto-fix"
-                :to="{ path: '/manga/manage', query: { tab: 'identify', ids: series.id } }"
-              />
-              <VListItem title="修改历史" prepend-icon="mdi-history" @click="showHistory" />
-              <VListItem title="回写全部 ComicInfo.xml" prepend-icon="mdi-file-xml-box" @click="syncAllComicInfo" />
-              <VDivider class="my-1" />
-              <VListSubheader>版本与文件</VListSubheader>
-              <VListItem title="切换版本" prepend-icon="mdi-bookshelf" @click="versions?.show()" />
-              <VListItem title="合并系列" prepend-icon="mdi-call-merge" @click="merge?.show()" />
-              <VListItem title="批量整理" prepend-icon="mdi-file-edit-outline" @click="organize?.show()" />
-              <VListItem
-                title="封面与备份"
-                prepend-icon="mdi-image-edit-outline"
-                :to="{ path: '/manga/manage', query: { tab: 'collection', ids: series.id } }"
-              />
-              <VListItem
-                v-if="canArchive"
-                title="归档到 115"
-                prepend-icon="mdi-cloud-upload-outline"
-                @click="openArchiveDialog"
-              />
+              <VListItem title="更多工具" prepend-icon="mdi-dots-horizontal" append-icon="mdi-chevron-right">
+                <VMenu activator="parent" location="end" :close-on-content-click="true">
+                  <VList density="compact" min-width="210">
+                    <VListItem
+                      title="辅助识别"
+                      prepend-icon="mdi-auto-fix"
+                      :to="{ path: '/manga/manage', query: { tab: 'identify', ids: series.id } }"
+                    />
+                    <VListItem title="修改历史" prepend-icon="mdi-history" @click="showHistory" />
+                    <VListItem title="回写全部 ComicInfo.xml" prepend-icon="mdi-file-xml-box" @click="syncAllComicInfo" />
+                    <VDivider class="my-1" />
+                    <VListItem title="切换版本" prepend-icon="mdi-bookshelf" @click="versions?.show()" />
+                    <VListItem title="合并系列" prepend-icon="mdi-call-merge" @click="merge?.show()" />
+                    <VListItem title="批量整理" prepend-icon="mdi-file-edit-outline" @click="organize?.show()" />
+                    <VListItem
+                      title="封面与备份"
+                      prepend-icon="mdi-image-edit-outline"
+                      :to="{ path: '/manga/manage', query: { tab: 'collection', ids: series.id } }"
+                    />
+                    <VListItem
+                      v-if="canArchive"
+                      title="归档到 115"
+                      prepend-icon="mdi-cloud-upload-outline"
+                      @click="openArchiveDialog"
+                    />
+                  </VList>
+                </VMenu>
+              </VListItem>
               <VDivider class="my-1" />
               <VListItem
                 title="删除本地漫画"
@@ -685,12 +721,12 @@ onBeforeUnmount(() => {
       </VRow>
     </VCard>
 
-    <VAlert v-if="series?.scrape_error" type="info" variant="tonal" class="mb-3"
-      >{{ series.scrape_error }}
+    <p v-if="series?.scrape_error" class="text-caption text-medium-emphasis mb-3">
+      刮削提示：{{ series.scrape_error }}
       <span v-if="series.next_retry_at">
         · 下次可重试：{{ new Date(series.next_retry_at * 1000).toLocaleString() }}</span
       >
-    </VAlert>
+    </p>
     <VAlert v-if="gaps.volumes.length || gaps.chapters.length" type="warning" variant="tonal" class="mb-3">
       <strong>编号缺口</strong>（按已收录的最大整数编号检查）
       <div v-if="gaps.volumes.length">缺卷：{{ gaps.volumes.join('、') }}</div>
@@ -736,25 +772,20 @@ onBeforeUnmount(() => {
         <VCardTitle>归档到 115 网盘</VCardTitle>
         <VDivider />
         <VCardText>
-          <VAlert type="info" variant="tonal" density="compact" class="mb-3">
+          <p class="text-caption text-medium-emphasis mb-3">
             将本系列可用本地文件上传到指定 115 目录，核验大小后删除本地文件以释放 NAS 空间。归档后可在「115
             云书架」取回。
-          </VAlert>
+          </p>
           <VTextField
             v-model="archiveTarget"
             label="115 归档目录（网盘路径）"
             placeholder="/漫画归档"
             variant="outlined"
             density="compact"
-            persistent-hint
             hint="实际会创建「目标目录 / 系列名」并保留原文件名。"
           />
-          <VAlert v-if="archiveMessage" type="success" variant="tonal" density="compact" class="mt-3">
-            {{ archiveMessage }}
-          </VAlert>
-          <VAlert v-if="archiveProgress" type="info" variant="tonal" density="compact" class="mt-2">
-            {{ archiveProgress }}
-          </VAlert>
+          <p v-if="archiveMessage" class="text-body-2 mt-3 mb-0">{{ archiveMessage }}</p>
+          <p v-if="archiveProgress" class="text-caption text-medium-emphasis mt-2 mb-0">{{ archiveProgress }}</p>
           <VAlert v-if="archiveError" type="error" variant="tonal" density="compact" class="mt-2">
             {{ archiveError }}
           </VAlert>
@@ -825,13 +856,16 @@ onBeforeUnmount(() => {
           v-for="item in directory"
           :key="item.id"
           :data-volume="item.id"
-          tabindex="-1"
+          :tabindex="readable(item) ? 0 : -1"
           class="chapter-row"
           :class="{
             'chapter-issue': item.missing || item.is_corrupt,
             'chapter-selected': selected.includes(item.id),
             'chapter-latest': item.id === latestBook?.id,
+            'chapter-readable': readable(item),
           }"
+          @click="openChapter(item)"
+          @keydown.enter.self="openChapter(item)"
         >
           <VCheckboxBtn
             v-model="selected"
@@ -839,6 +873,7 @@ onBeforeUnmount(() => {
             :aria-label="`选择 ${item.file_name}`"
             :value="item.id"
             :disabled="item.availability === 'archived_115'"
+            @click.stop
           />
           <div class="chapter-name">
             <div class="text-body-2 font-weight-medium text-truncate" :title="item.title">
@@ -868,7 +903,7 @@ onBeforeUnmount(() => {
                 title="含 ComicInfo"
                 aria-label="含 ComicInfo"
               />
-              <span v-if="item.is_corrupt" class="text-error" :title="item.corrupt_reason || ''">坏包</span>
+              <span v-if="item.is_corrupt" class="text-error" :title="item.corrupt_reason || ''">损坏文件</span>
               <span v-else-if="item.availability !== 'available'" class="text-warning">{{
                 availabilityLabels[item.availability]
               }}</span>
@@ -884,24 +919,27 @@ onBeforeUnmount(() => {
               path: '/manga/reader',
               query: { id: item.id, restart: byVolume.get(item.id)?.finished ? '1' : undefined },
             }"
+            @click.stop
             >{{ byVolume.get(item.id)?.finished ? '重读' : byVolume.has(item.id) ? '续读' : '阅读' }}</VBtn
           >
-          <MoreActions compact :label="`${item.file_name} 的操作`">
-            <VListItem title="ComicInfo" prepend-icon="mdi-file-xml-box" @click="openComicInfo(item)" />
-            <VListItem
-              v-if="item.file_format !== 'cbz' && !item.missing"
-              title="转为 CBZ"
-              prepend-icon="mdi-file-convert-outline"
-              @click="convertToCbz(item)"
-            />
-            <VListItem
-              v-if="item.availability !== 'archived_115'"
-              class="text-error"
-              title="删除本地卷册"
-              prepend-icon="mdi-delete-outline"
-              @click="deleteDialog?.open({ item_ids: [item.id] })"
-            />
-          </MoreActions>
+          <div @click.stop>
+            <MoreActions compact :label="`${item.file_name} 的操作`">
+              <VListItem title="ComicInfo" prepend-icon="mdi-file-xml-box" @click="openComicInfo(item)" />
+              <VListItem
+                v-if="item.file_format !== 'cbz' && !item.missing"
+                title="转为 CBZ"
+                prepend-icon="mdi-file-convert-outline"
+                @click="convertToCbz(item)"
+              />
+              <VListItem
+                v-if="item.availability !== 'archived_115'"
+                class="text-error"
+                title="删除本地卷册"
+                prepend-icon="mdi-delete-outline"
+                @click="deleteDialog?.open({ item_ids: [item.id] })"
+              />
+            </MoreActions>
+          </div>
         </div>
       </div>
     </VCard>
@@ -1090,37 +1128,31 @@ onBeforeUnmount(() => {
                   <VIcon v-else icon="mdi-book-open-variant" />
                 </div>
               </template>
-              <VListItemTitle class="font-weight-bold">
-                <VChip color="primary" size="x-small" class="mr-1">{{ sourceLabels[cand.source] }}</VChip>
+              <VListItemTitle class="font-weight-bold d-flex flex-wrap align-center gap-1">
+                <VChip size="x-small" variant="tonal">{{ sourceLabels[cand.source] }}</VChip>
                 <VChip
                   v-if="cand.confidence != null"
                   size="x-small"
-                  class="mr-1"
-                  :color="cand.needs_review ? 'warning' : 'success'"
+                  :color="cand.needs_review ? 'warning' : undefined"
+                  variant="tonal"
                 >
                   匹配 {{ Math.round(cand.confidence * 100) }}%{{ cand.needs_review ? ' · 请核对' : '' }}
                 </VChip>
-                <VChip
-                  v-if="cand.cache_status"
-                  size="x-small"
-                  class="mr-1"
-                  :color="cand.cache_status === 'stale' ? 'warning' : 'success'"
-                >
-                  {{ cand.cache_status === 'stale' ? '离线旧缓存' : '本地缓存' }}
-                </VChip>
-                {{ cand.title }}
-                <VChip v-if="cand.year" size="x-small" class="ml-1">{{ cand.year }}</VChip>
-                <VChip v-if="cand.status !== 'unknown'" size="x-small" class="ml-1">
-                  {{ (MANGA_STATUS_LABELS[cand.status] || MANGA_STATUS_LABELS.unknown).label }}
-                </VChip>
-                <VChip v-if="cand.volumes" size="x-small" class="ml-1" variant="tonal">全 {{ cand.volumes }} 卷</VChip>
-                <VChip v-if="cand.chapters" size="x-small" class="ml-1" variant="tonal">{{ cand.chapters }} 话</VChip>
-                <VChip v-if="cand.rating" size="x-small" class="ml-1" color="primary" variant="tonal">
-                  ★ {{ cand.rating }}
-                  <span v-if="cand.rating_rank"> · #{{ cand.rating_rank }}</span>
-                </VChip>
+                <span class="mr-1">{{ cand.title }}</span>
               </VListItemTitle>
               <VListItemSubtitle>
+                <div class="text-caption text-medium-emphasis d-flex flex-wrap gap-x-2">
+                  <span v-if="cand.year">{{ cand.year }}</span>
+                  <span v-if="cand.status !== 'unknown'">{{
+                    (MANGA_STATUS_LABELS[cand.status] || MANGA_STATUS_LABELS.unknown).label
+                  }}</span>
+                  <span v-if="cand.volumes">全 {{ cand.volumes }} 卷</span>
+                  <span v-if="cand.chapters">{{ cand.chapters }} 话</span>
+                  <span v-if="cand.rating">★ {{ cand.rating }}<span v-if="cand.rating_rank"> · #{{ cand.rating_rank }}</span></span>
+                  <span v-if="cand.cache_status" :class="cand.cache_status === 'stale' ? 'text-warning' : ''">{{
+                    cand.cache_status === 'stale' ? '离线旧缓存' : '本地缓存'
+                  }}</span>
+                </div>
                 <div v-if="cand.title_zh || cand.title_ja" class="text-body-2">
                   <span v-if="cand.title_zh">{{ cand.title_zh }}</span>
                   <span v-if="cand.title_ja" class="ml-2 text-medium-emphasis">{{ cand.title_ja }}</span>
@@ -1131,16 +1163,8 @@ onBeforeUnmount(() => {
                   别名：{{ cand.aliases.slice(0, 5).join(' / ') }}
                 </div>
                 <div v-if="cand.summary" class="text-truncate">{{ cand.summary }}</div>
-                <div v-if="cand.tags.length" class="mt-1">
-                  <VChip
-                    v-for="tag in cand.tags.slice(0, 8)"
-                    :key="tag"
-                    size="x-small"
-                    variant="outlined"
-                    class="mr-1 mb-1"
-                  >
-                    {{ tag }}
-                  </VChip>
+                <div v-if="cand.tags.length" class="mt-1 text-caption text-medium-emphasis">
+                  {{ cand.tags.slice(0, 8).join(' · ') }}
                 </div>
               </VListItemSubtitle>
               <template #append>
@@ -1189,9 +1213,9 @@ onBeforeUnmount(() => {
         <VCardTitle>ComicInfo.xml — {{ ciItem?.file_name }}</VCardTitle>
         <VDivider />
         <VCardText>
-          <VAlert type="info" variant="tonal" density="compact" class="mb-2">
+          <p class="text-caption text-medium-emphasis mb-2">
             兼容 Komga / Kavita / LocalViewer。CBZ/ZIP 会直接写入归档根目录，RAR/PDF 会写入 sidecar 文件。
-          </VAlert>
+          </p>
           <VAlert v-if="ciError" type="error" variant="tonal" density="compact" class="mb-2">
             {{ ciError }}
           </VAlert>
@@ -1313,13 +1337,57 @@ onBeforeUnmount(() => {
   border-inline-end: var(--mp-frame-border);
   font-variant-numeric: tabular-nums;
 }
+.chapter-readable {
+  cursor: pointer;
+}
+.detail-skel-block {
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line {
+  block-size: 0.9rem;
+  border-radius: 3px;
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line--title {
+  block-size: 2rem;
+  inline-size: 55%;
+}
+.detail-skel-line--meta {
+  inline-size: 75%;
+}
+.detail-skel-line--btn {
+  block-size: 2.25rem;
+  inline-size: 11rem;
+}
 .chapter-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
 }
-.chapter-row + .chapter-row {
+.chapter-row + .chapter-readable {
+  cursor: pointer;
+}
+.detail-skel-block {
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line {
+  block-size: 0.9rem;
+  border-radius: 3px;
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line--title {
+  block-size: 2rem;
+  inline-size: 55%;
+}
+.detail-skel-line--meta {
+  inline-size: 75%;
+}
+.detail-skel-line--btn {
+  block-size: 2.25rem;
+  inline-size: 11rem;
+}
+.chapter-row {
   border-block-start: 1px dashed var(--mp-ink-soft);
 }
 .chapter-row:is(:hover, :focus-within),
@@ -1346,7 +1414,29 @@ onBeforeUnmount(() => {
     max-width: 10rem;
     margin-inline: auto;
   }
-  .chapter-row {
+  .chapter-readable {
+  cursor: pointer;
+}
+.detail-skel-block {
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line {
+  block-size: 0.9rem;
+  border-radius: 3px;
+  background: var(--mp-tone-soft);
+}
+.detail-skel-line--title {
+  block-size: 2rem;
+  inline-size: 55%;
+}
+.detail-skel-line--meta {
+  inline-size: 75%;
+}
+.detail-skel-line--btn {
+  block-size: 2.25rem;
+  inline-size: 11rem;
+}
+.chapter-row {
     padding-inline: 0.5rem;
     gap: 0.25rem;
   }

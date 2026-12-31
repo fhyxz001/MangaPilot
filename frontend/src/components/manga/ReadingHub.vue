@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 const sections = [
   ['history', '阅读历史'],
   ['all', '我的书单'],
-  ['recommend', '为你推荐'],
+  ['recommend', '推荐'],
 ]
 const statuses = [
   ['all', '全部标记'],
@@ -30,6 +30,7 @@ const pages = computed(() => Math.ceil(total.value / size))
 const loading = ref(false)
 const error = ref('')
 const clearing = ref(false)
+const confirmClearKey = ref<string | null>(null)
 const entries = ref<(ShelfEntry | HistoryEntry)[]>([])
 const enabled = ref(false)
 const url = `${window.location.origin}/api/v1/manga/social/opds`
@@ -70,12 +71,21 @@ function syncView() {
   void load(1)
 }
 watch(() => route.query.view, syncView)
+function clearKey(item?: HistoryEntry) {
+  return item ? `item-${item.id}-${item.created}` : 'all'
+}
+function openHistory(item: HistoryEntry) {
+  if (!item.available) return
+  void router.push({ path: '/manga/reader', query: { id: item.id, restart: item.finished ? '1' : undefined } })
+}
 async function clear(item?: HistoryEntry) {
-  if (
-    clearing.value ||
-    !window.confirm(`${item ? `移除《${item.title}》的` : '清空全部'}阅读历史和页码进度？保留书签、评分及原文件。`)
-  )
+  if (clearing.value) return
+  const key = clearKey(item)
+  if (confirmClearKey.value !== key) {
+    confirmClearKey.value = key
     return
+  }
+  confirmClearKey.value = null
   clearing.value = true
   try {
     await social.clear(item)
@@ -156,7 +166,7 @@ async function copyAddress() {
             append-inner-icon="mdi-content-copy"
             @click:append-inner="copyAddress"
             :hint="copied"
-            persistent-hint
+            :persistent-hint="Boolean(copied)"
           />
           <p>验证类型：HTTP Basic；用户名：<code>manga</code>；密码：独立 OPDS 令牌。也支持 Bearer 认证。</p>
           <p>
@@ -171,27 +181,32 @@ async function copyAddress() {
           <div class="d-flex gap-2 flex-wrap align-center mb-4 text-medium-emphasis">
             <span v-if="view === 'recommend'">根据阅读足迹推荐的未读漫画</span>
             <span v-else-if="view === 'history'">最近阅读</span>
-            <label v-else
-              >阅读状态
-              <select
-                class="status-filter"
-                :value="view"
-                @change="switchView(($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="[key, title] in statuses" :key="key" :value="key">{{ title }}</option>
-              </select>
-            </label>
+            <VSelect
+              v-else
+              class="status-select"
+              label="阅读状态"
+              :model-value="view"
+              :items="statuses.map(([value, title]) => ({ title, value }))"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="switchView"
+            />
             <VSpacer />
             <span>{{ total }} {{ view === 'history' ? '条' : '部' }}</span>
-            <VBtn
-              v-if="view === 'history' && total"
-              size="small"
-              variant="text"
-              color="error"
-              :loading="clearing"
-              @click="clear()"
-              >清空历史</VBtn
-            >
+            <template v-if="view === 'history' && total">
+              <VBtn
+                size="small"
+                :variant="confirmClearKey === 'all' ? 'flat' : 'text'"
+                color="error"
+                :loading="clearing"
+                @click="clear()"
+                >{{ confirmClearKey === 'all' ? '确认清空？' : '清空历史' }}</VBtn
+              >
+              <VBtn v-if="confirmClearKey === 'all'" size="small" variant="text" @click="confirmClearKey = null"
+                >取消</VBtn
+              >
+            </template>
           </div>
           <div v-if="!loading && !entries.length" class="reading-empty text-center pa-8">
             <VIcon icon="mdi-book-open-blank-variant" size="42" color="secondary" />
@@ -207,8 +222,19 @@ async function copyAddress() {
               v-for="item in entries"
               :key="'created' in item ? `${item.id}-${item.created}` : item.id"
               class="book"
+              :class="{ 'book--clickable': 'created' in item && item.available }"
+              @click="'created' in item && openHistory(item)"
             >
-              <div class="mp-cover-frame cover">
+              <RouterLink
+                v-if="!('created' in item)"
+                class="mp-cover-frame cover"
+                :to="{ path: '/manga/detail', query: { id: item.id } }"
+                :aria-label="item.title"
+              >
+                <VImg v-if="item.cover" :src="item.cover" cover width="100%" height="100%" />
+                <VIcon v-else icon="mdi-book-open-outline" size="32" />
+              </RouterLink>
+              <div v-else class="mp-cover-frame cover">
                 <VImg v-if="item.cover" :src="item.cover" cover width="100%" height="100%" />
                 <VIcon v-else icon="mdi-book-open-outline" size="32" />
               </div>
@@ -223,7 +249,7 @@ async function copyAddress() {
                     :aria-label="`${item.title} 阅读进度`"
                   />
                   <small>{{ item.finished ? '已读完 · ' : '' }}{{ item.page }} / {{ item.total }} 页</small>
-                  <div class="d-flex align-center">
+                  <div class="d-flex align-center gap-1" @click.stop>
                     <VBtn
                       v-if="item.available"
                       color="primary"
@@ -233,7 +259,25 @@ async function copyAddress() {
                       >{{ item.finished ? '再次阅读' : '继续阅读' }}</VBtn
                     >
                     <small v-else>文件暂不可读</small>
-                    <VSpacer /><VBtn
+                    <VSpacer />
+                    <VBtn
+                      v-if="confirmClearKey === clearKey(item)"
+                      size="small"
+                      color="error"
+                      variant="flat"
+                      :disabled="clearing"
+                      @click="clear(item)"
+                      >确认移除</VBtn
+                    >
+                    <VBtn
+                      v-if="confirmClearKey === clearKey(item)"
+                      size="small"
+                      variant="text"
+                      @click="confirmClearKey = null"
+                      >取消</VBtn
+                    >
+                    <VBtn
+                      v-else
                       size="small"
                       variant="text"
                       icon="mdi-close"
@@ -303,12 +347,11 @@ async function copyAddress() {
   font-size: 14px;
   min-height: 40px;
 }
-.status-filter {
-  appearance: auto;
-  padding: 6px 10px;
-  border: var(--mp-thin-border);
-  color: rgb(var(--v-theme-on-surface));
-  background: rgb(var(--v-theme-surface));
+.status-select {
+  max-inline-size: 10rem;
+}
+.book--clickable {
+  cursor: pointer;
 }
 .shelf-grid {
   display: grid;

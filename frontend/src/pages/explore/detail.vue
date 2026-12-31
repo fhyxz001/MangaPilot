@@ -86,9 +86,24 @@ onMounted(loadDetail)
       </div>
     </div>
 
-    <div v-if="loading" class="detail-skeleton">
-      <VSkeletonLoader type="image, article, list-item-two-line" class="rounded-xl" />
-    </div>
+    <VCard v-if="loading" class="detail-card" variant="outlined" aria-label="加载漫画详情">
+      <div class="detail-hero">
+        <div class="detail-cover mp-cover-frame detail-skel-block" />
+        <div class="detail-info">
+          <div class="detail-skel-line detail-skel-line--title mb-4" />
+          <div class="detail-skel-line mb-3" style="inline-size: 55%" />
+          <div class="detail-skel-line mb-3" style="inline-size: 40%" />
+          <div class="detail-skel-line mb-3" style="inline-size: 48%" />
+          <div class="detail-skel-line" style="inline-size: 70%" />
+        </div>
+      </div>
+      <VDivider />
+      <div class="detail-section">
+        <div class="detail-skel-line mb-2" />
+        <div class="detail-skel-line mb-2" style="inline-size: 88%" />
+        <div class="detail-skel-line" style="inline-size: 62%" />
+      </div>
+    </VCard>
 
     <VAlert v-else-if="error" type="error" variant="tonal" class="mb-4">
       <div class="d-flex align-center justify-space-between ga-4 flex-wrap">
@@ -115,22 +130,14 @@ onMounted(loadDetail)
           </div>
 
           <div class="detail-info">
-            <h1 class="text-h5 font-weight-bold mb-3">{{ detail.title || '未知标题' }}</h1>
+            <h1 class="text-h5 font-weight-bold mb-2">{{ detail.title || '未知标题' }}</h1>
 
-            <div class="detail-chips mb-4">
-              <VChip v-if="detail.status" size="small" color="primary" variant="tonal">{{ detail.status }}</VChip>
-              <VChip v-if="detail.language" size="small" variant="tonal">{{ detail.language }}</VChip>
-              <VChip v-if="detail.region" size="small" variant="tonal">{{ detail.region }}</VChip>
-              <VChip
-                v-if="detail.score !== null && detail.score !== undefined"
-                size="small"
-                color="primary"
-                variant="tonal"
-                prepend-icon="mdi-star"
-              >
-                {{ formatScore(detail.score) }}
-              </VChip>
-            </div>
+            <p
+              v-if="detail.status || detail.language || detail.region"
+              class="text-body-2 text-medium-emphasis mb-4"
+            >
+              {{ [detail.status, detail.language, detail.region].filter(Boolean).join(' · ') }}
+            </p>
 
             <div class="detail-field">
               <span class="detail-field__label">作者</span>
@@ -152,11 +159,7 @@ onMounted(loadDetail)
             </div>
             <div v-if="detail.categories?.length" class="detail-field">
               <span class="detail-field__label">分类</span>
-              <div class="detail-field__value detail-tags">
-                <VChip v-for="cat in detail.categories" :key="cat" size="x-small" variant="tonal">
-                  {{ cat }}
-                </VChip>
-              </div>
+              <span class="detail-field__value">{{ detail.categories.join(' / ') }}</span>
             </div>
           </div>
         </div>
@@ -171,7 +174,7 @@ onMounted(loadDetail)
       </VCard>
     </template>
 
-    <VAlert v-else type="info" variant="tonal">未找到漫画信息</VAlert>
+    <p v-else class="text-body-2 text-medium-emphasis pa-6 text-center">未找到漫画信息</p>
   </div>
 </template>
 
@@ -224,10 +227,19 @@ onMounted(loadDetail)
   min-inline-size: 0;
 }
 
-.detail-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+.detail-skel-block {
+  background: var(--mp-tone-soft);
+}
+
+.detail-skel-line {
+  block-size: 0.95rem;
+  border-radius: 3px;
+  background: var(--mp-tone-soft);
+}
+
+.detail-skel-line--title {
+  block-size: 1.85rem;
+  inline-size: 62%;
 }
 
 .detail-field {

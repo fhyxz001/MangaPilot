@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import api from '@/api'
 import { formatBytes, type MangaDashboard } from '@/api/manga'
-import { social } from '@/api/mangaSocial'
 import ContinueReading from '@/components/manga/ContinueReading.vue'
 import { useLibraryDashboard, useMangaPanel } from './useMangaPanel'
 
@@ -20,6 +19,7 @@ interface FollowActivity {
 
 defineEmits<{ shelf: [] }>()
 const reading = ref<InstanceType<typeof ContinueReading>>()
+const recentTab = ref<'updated' | 'new'>('updated')
 const { data: stats, failed, loading, refresh: refreshStats } = useLibraryDashboard()
 const {
   data: follows,
@@ -30,22 +30,10 @@ const {
   const rows = await api.get<FollowActivity[]>('manga/follow/list', { feedback: 'silent' })
   return rows.filter(row => !row.removed).sort((a, b) => (b.last ?? 0) - (a.last ?? 0))
 })
-const {
-  data: picks,
-  failed: picksFailed,
-  loading: picksLoading,
-  refresh: refreshPicks,
-} = useMangaPanel(async () => {
-  const { items } = await social.list('recommend', 1, 6)
-  return items
-    .filter(item => 'reason' in item)
-    .map(item => ({ id: item.id, title: item.title, cover: item.cover, caption: item.reason, dateLabel: '' }))
-})
 function refresh() {
   void reading.value?.refresh()
   void refreshStats()
   void refreshFollow()
-  void refreshPicks()
 }
 
 const taskNames: Record<string, string> = {
@@ -89,32 +77,12 @@ function shelfCards(rows: MangaDashboard['recent_series'], field: 'updated_at' |
     dateLabel: formatUpdatedDate(item[field]),
   }))
 }
-const shelves = computed(() => [
-  {
-    title: '最近更新',
-    tag: 'UPDATE',
-    to: '/manga',
-    items: shelfCards(stats.value?.recent_series, 'updated_at'),
-    busy: loading.value,
-    unavailable: failed.value && !stats.value,
-  },
-  {
-    title: '最近入库',
-    tag: 'NEW',
-    to: '/manga',
-    items: shelfCards(stats.value?.new_series, 'created_at'),
-    busy: loading.value,
-    unavailable: failed.value && !stats.value,
-  },
-  {
-    title: '为你推荐',
-    tag: 'PICK',
-    to: '/manga/history?view=recommend',
-    items: picks.value ?? [],
-    busy: picksLoading.value,
-    unavailable: picksFailed.value && !picks.value,
-  },
-])
+const activeCards = computed(() =>
+  recentTab.value === 'updated'
+    ? shelfCards(stats.value?.recent_series, 'updated_at')
+    : shelfCards(stats.value?.new_series, 'created_at'),
+)
+const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
 </script>
 
 <template>
@@ -122,7 +90,6 @@ const shelves = computed(() => [
     <header class="board-head">
       <div class="board-head__title">
         <h1>首页</h1>
-        <span class="board-head__tag" aria-hidden="true">INDEX</span>
       </div>
       <div class="board-actions">
         <VBtn
@@ -130,7 +97,7 @@ const shelves = computed(() => [
           aria-label="刷新首页"
           variant="text"
           size="small"
-          :loading="loading || followLoading || picksLoading"
+          :loading="loading || followLoading"
           @click="refresh"
         />
         <VBtn size="small" variant="outlined" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
@@ -138,11 +105,11 @@ const shelves = computed(() => [
     </header>
 
     <VAlert v-if="failed" type="error" variant="tonal" role="alert">
-      {{ stats ? '刷新失败，当前显示上次统计。' : '更新、入库与书库概况加载失败。' }}
+      {{ stats ? '刷新失败，当前显示上次统计。' : '更新与书库概况加载失败。' }}
       <VBtn variant="text" size="small" @click="refreshStats">重试</VBtn>
     </VAlert>
 
-    <!-- 斜切线只画在画格间的留白里，内容和点击区域保持矩形。 -->
+    <!-- 首页固定四块：继续阅读、追更动态、最近更新（含入库切换）、书库概况（含大小排行） -->
     <div class="board-grid top-row">
       <ContinueReading ref="reading" class="top-row__book" show-history-link />
 
@@ -150,7 +117,6 @@ const shelves = computed(() => [
         <div class="section-head">
           <div class="section-title-wrap">
             <h2>追更动态</h2>
-            <span class="edition" aria-hidden="true">FOLLOW</span>
           </div>
           <RouterLink to="/manga/suwayomi" class="section-link">追更中心 →</RouterLink>
         </div>
@@ -171,7 +137,13 @@ const shelves = computed(() => [
             <b>{{ followStatus(row) }}</b>
           </RouterLink>
         </div>
-        <div v-else-if="followLoading" class="board-skeleton" aria-label="加载追更动态" />
+        <div v-else-if="followLoading" class="follow-skeleton" aria-label="加载追更动态">
+          <div class="skel-line skel-line--sm mb-2" style="inline-size: 38%" />
+          <div v-for="n in 4" :key="n" class="follow-skel-row">
+            <div class="skel-line" style="inline-size: 62%" />
+            <div class="skel-line skel-line--badge" />
+          </div>
+        </div>
         <div v-else-if="!followFailed" class="follow-empty">
           <span class="mp-empty-bubble">暂无本地追更动态</span>
           <p>在线漫画的未读章节可在追更中心查看。</p>
@@ -201,29 +173,39 @@ const shelves = computed(() => [
         />
       </svg>
 
-      <section v-for="shelf in shelves" :key="shelf.tag" class="mag-panel" :aria-label="shelf.title">
+      <section class="mag-panel" :aria-label="recentTab === 'updated' ? '最近更新' : '最近入库'">
         <div class="section-head">
-          <div class="section-title-wrap">
-            <h2>{{ shelf.title }}</h2>
-            <span class="edition" aria-hidden="true">{{ shelf.tag }}</span>
+          <div class="section-title-wrap recent-tabs" role="tablist" aria-label="更新与入库切换">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="recentTab === 'updated'"
+              :class="{ 'is-active': recentTab === 'updated' }"
+              @click="recentTab = 'updated'"
+            >
+              最近更新
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="recentTab === 'new'"
+              :class="{ 'is-active': recentTab === 'new' }"
+              @click="recentTab = 'new'"
+            >
+              最近入库
+            </button>
           </div>
-          <RouterLink :to="shelf.to" class="section-link"
-            >{{ shelf.tag === 'PICK' ? '更多推荐' : '我的书架' }} →</RouterLink
-          >
-        </div>
-        <div v-if="shelf.tag === 'PICK' && picksFailed" class="empty-line" role="alert">
-          {{ picks ? '刷新失败，显示上次推荐。' : '推荐加载失败。' }}
-          <VBtn size="small" variant="outlined" @click="refreshPicks">重试</VBtn>
+          <RouterLink to="/manga/history?view=recommend" class="section-link">推荐 →</RouterLink>
         </div>
         <div
-          v-if="shelf.items.length"
+          v-if="activeCards.length"
           class="recent-grid"
           tabindex="0"
           role="group"
-          :aria-label="`${shelf.title}，可横向滚动`"
+          :aria-label="`${recentTab === 'updated' ? '最近更新' : '最近入库'}，可横向滚动`"
         >
           <RouterLink
-            v-for="item in shelf.items"
+            v-for="item in activeCards"
             :key="item.id"
             class="recent-card"
             :to="{ path: '/manga/detail', query: { id: item.id } }"
@@ -233,7 +215,7 @@ const shelves = computed(() => [
               <div v-else class="recent-cover-empty">
                 <VIcon icon="mdi-book-outline" size="28" />
               </div>
-              <span v-if="item.dateLabel === '今天'" class="recent-count" aria-hidden="true">NEW</span>
+              <span v-if="item.dateLabel === '今天'" class="recent-count">今天</span>
             </div>
             <div class="recent-meta">
               <strong class="recent-title" :title="item.title">{{ item.title }}</strong>
@@ -244,21 +226,65 @@ const shelves = computed(() => [
             </div>
           </RouterLink>
         </div>
-
-        <div v-else-if="shelf.busy" class="board-skeleton" :aria-label="`加载${shelf.title}`" />
-        <div v-else-if="!shelf.unavailable" class="empty-line">
-          {{ shelf.tag === 'PICK' ? '暂无可推荐的未读漫画' : `暂无${shelf.title}` }}
+        <div v-else-if="loading" class="recent-grid" aria-label="加载最近更新">
+          <div v-for="n in 6" :key="n" class="recent-card">
+            <div class="recent-cover skel-surface" />
+            <div class="recent-meta">
+              <div class="skel-line" style="block-size: 2.35rem" />
+              <div class="skel-line skel-line--sm" style="inline-size: 65%" />
+            </div>
+          </div>
         </div>
-        <div v-else-if="shelf.tag !== 'PICK'" class="empty-line">暂时无法读取书库</div>
+        <div v-else-if="!failed" class="empty-line">
+          {{ recentTab === 'updated' ? '暂无最近更新' : '暂无最近入库' }}
+        </div>
+        <div v-else class="empty-line">暂时无法读取书库</div>
+      </section>
+
+      <section class="mag-panel summary-panel" aria-label="书库概况">
+        <div class="section-head">
+          <div class="section-title-wrap">
+            <h2>书库概况</h2>
+          </div>
+          <RouterLink to="/manga/manage?tab=stats" class="section-link">详细统计 →</RouterLink>
+        </div>
+        <template v-if="stats">
+          <dl class="home-metrics">
+            <div>
+              <dt>系列数</dt>
+              <dd>{{ stats.series_count.toLocaleString() }}</dd>
+            </div>
+            <div>
+              <dt>卷 / 话</dt>
+              <dd>{{ stats.item_count.toLocaleString() }}</dd>
+            </div>
+            <div>
+              <dt>占用空间</dt>
+              <dd>{{ formatBytes(stats.total_size) }}</dd>
+            </div>
+          </dl>
+          <div v-if="topRanking.length" class="home-rank">
+            <RouterLink
+              v-for="(row, idx) in topRanking"
+              :key="row.id"
+              class="home-rank-row"
+              :to="{ path: '/manga/detail', query: { id: row.id } }"
+            >
+              <span class="home-rank-pos num">{{ idx + 1 }}</span>
+              <span class="home-rank-title text-truncate">{{ row.title }}</span>
+              <span class="home-rank-size num">{{ formatBytes(row.size) }}</span>
+            </RouterLink>
+          </div>
+        </template>
+        <div v-else-if="loading" class="summary-skeleton" aria-label="加载书库概况">
+          <div class="home-metrics">
+            <div v-for="n in 3" :key="n" class="skel-line" style="block-size: 2.2rem" />
+          </div>
+          <div v-for="n in 4" :key="n" class="skel-line mt-2" style="block-size: 1.5rem" />
+        </div>
+        <div v-else class="empty-line">暂时无法读取书库概况</div>
       </section>
     </div>
-    <RouterLink v-if="stats" class="library-summary" to="/manga/manage?tab=stats">
-      <strong>书库概况</strong>
-      <span>{{ stats.series_count.toLocaleString() }} 部漫画</span>
-      <span>{{ stats.item_count.toLocaleString() }} 卷/话</span>
-      <span>{{ formatBytes(stats.total_size) }}</span>
-      <b>详细统计 →</b>
-    </RouterLink>
   </main>
 </template>
 
@@ -373,9 +399,103 @@ const shelves = computed(() => [
   container-type: inline-size;
 }
 .lower-grid > .mag-panel:first-of-type {
-  grid-column: 1/-1;
+  grid-column: auto;
   border-top: 0;
   border-bottom-width: 3px;
+}
+.recent-tabs {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.recent-tabs button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--mp-ink-muted);
+  cursor: pointer;
+}
+.recent-tabs button.is-active {
+  font-weight: 900;
+  color: var(--mp-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.follow-skeleton,
+.summary-skeleton {
+  flex: 1;
+  display: grid;
+  align-content: start;
+}
+.follow-skel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 56px;
+  border-top: var(--mp-thin-border);
+}
+.skel-surface,
+.skel-line {
+  background: var(--mp-tone-soft);
+}
+.skel-line {
+  block-size: 1rem;
+  border-radius: 2px;
+}
+.skel-line--sm {
+  block-size: 0.78rem;
+}
+.skel-line--badge {
+  inline-size: 3.8rem;
+  block-size: 1.4rem;
+}
+.home-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  border-block: var(--mp-thin-border);
+  padding-block: 10px;
+  margin-block-end: 10px;
+}
+.home-metrics dt {
+  font-size: 0.75rem;
+  color: var(--mp-ink-muted);
+}
+.home-metrics dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.home-rank {
+  display: grid;
+}
+.home-rank-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--mp-border-line);
+  color: inherit;
+  text-decoration: none;
+  font-size: 0.875rem;
+}
+.home-rank-row:last-child {
+  border-bottom: 0;
+}
+.home-rank-row:hover {
+  background: var(--mp-tone-soft);
+}
+.home-rank-pos {
+  font-weight: 800;
+  color: var(--mp-ink-muted);
+}
+.home-rank-size {
+  font-weight: 700;
+  white-space: nowrap;
 }
 @container (min-width: 961px) {
   .top-row {

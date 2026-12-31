@@ -91,7 +91,6 @@ async function saveSettings() {
             v-model="libraryDirsText"
             label="NAS 漫画书架目录（每行一个）"
             hint="填写服务器可访问的目录。Docker 部署请使用容器内路径，保存后返回书架进行增量扫描。"
-            persistent-hint
             placeholder="/data/library"
             rows="3"
             variant="outlined"
@@ -112,7 +111,6 @@ async function saveSettings() {
                 v-model="settingsForm.u115_restore_dir"
                 label="115 取回本地目录"
                 hint="留空使用入库目标或首个书架目录"
-                persistent-hint
                 placeholder="/data/library"
                 variant="outlined"
                 density="compact"
@@ -126,7 +124,6 @@ async function saveSettings() {
                 type="number"
                 label="增量扫描间隔（分钟）"
                 hint="填 0 仅手动扫描"
-                persistent-hint
                 variant="outlined"
                 density="compact"
               />
@@ -228,7 +225,6 @@ async function saveSettings() {
                 v-model="settingsForm.ingest_library_dir"
                 label="入库目标书架目录"
                 hint="留空使用首个书架目录"
-                persistent-hint
                 variant="outlined"
                 density="compact"
               />
@@ -252,7 +248,6 @@ async function saveSettings() {
                 v-model="targetTagsText"
                 label="自动入库标签"
                 hint="仅入库包含这些标签的种子，用逗号分隔"
-                persistent-hint
                 placeholder="manga, 漫画"
                 variant="outlined"
                 density="compact"
@@ -297,7 +292,6 @@ async function saveSettings() {
                 v-model="settingsForm.ingest_folder_template"
                 label="目录模板"
                 hint="可用：{series} {author} {year}"
-                persistent-hint
                 variant="outlined"
                 density="compact"
               />
@@ -307,7 +301,6 @@ async function saveSettings() {
                 v-model="settingsForm.ingest_file_template"
                 label="文件名模板（不含扩展名）"
                 hint="可用：{series} {number_label} {volume} {chapter} {author} {year}"
-                persistent-hint
                 variant="outlined"
                 density="compact"
               />

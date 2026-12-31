@@ -20,6 +20,7 @@ const global = {
     VIcon: true,
     VSpacer: true,
     VChip: true,
+    VSelect: { name: 'VSelect', props: ['modelValue', 'items'], template: '<select />' },
     VProgressLinear: true,
   },
 }
@@ -47,7 +48,8 @@ it('自动定位首个有记录的类别，按问题切换条目', async () => {
 it('切换管理工具保留系列选择，批量操作去重', async () => {
   const wrapper = shallowMount(Manage, { global })
   expect(wrapper.getComponent({ name: 'BatchRename' }).props('seriesIds')).toEqual([7, 9])
-  await wrapper.get('select').setValue('identify')
+  wrapper.getComponent({ name: 'VSelect' }).vm.$emit('update:modelValue', 'identify')
+  await flushPromises()
   expect(push).toHaveBeenCalledWith({ path: '/manga/manage', query: { tab: 'identify', ids: '7,7,9' } })
   wrapper.unmount()
 })
@@ -56,8 +58,9 @@ it.each(['versions', 'quality'])('已移除面板 %s 的旧链接回退到待处
   query.tab = tab
   const wrapper = shallowMount(Manage, { global })
   try {
-    expect(wrapper.get('select').element.value).toBe('health')
-    expect(wrapper.findAll('option').map(option => option.element.value)).toEqual([
+    const picker = wrapper.getComponent({ name: 'VSelect' })
+    expect(picker.props('modelValue')).toBe('health')
+    expect((picker.props('items') as { value: string }[]).map(option => option.value)).toEqual([
       'health',
       'stats',
       'collection',

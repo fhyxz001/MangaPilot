@@ -7,15 +7,16 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
 </script>
 
 <template>
-  <div class="book-grid" :aria-busy="loading">
-    <template v-if="loading && !items.length">
-      <div v-for="n in 6" :key="n" aria-hidden="true">
-        <div class="mp-cover-frame loading-cover d-flex align-center justify-center">
-          <VIcon icon="mdi-book-outline" color="secondary" />
+  <div>
+    <VProgressLinear v-if="loading && items.length" indeterminate color="primary" class="mb-2" />
+    <div class="book-grid" :aria-busy="loading">
+      <template v-if="loading && !items.length">
+        <div v-for="n in 12" :key="n" class="book skel-book" aria-hidden="true">
+          <div class="cover mp-cover-frame loading-cover" />
+          <div class="skel-line skel-line--title" />
+          <div class="skel-line skel-line--meta" />
         </div>
-        <VProgressLinear indeterminate class="mt-2" />
-      </div>
-    </template>
+      </template>
     <button
       v-for="item in items"
       :key="item.id"
@@ -55,6 +56,7 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
         >
       </span>
     </button>
+    </div>
   </div>
 </template>
 
@@ -81,7 +83,22 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   width: 100%;
 }
 .loading-cover {
-  background: var(--mp-tone);
+  background: var(--mp-tone-soft);
+}
+.skel-book {
+  pointer-events: none;
+}
+.skel-line {
+  background: var(--mp-tone-soft);
+  border-radius: 2px;
+}
+.skel-line--title {
+  margin-block: 0.5rem 0.25rem;
+  block-size: 2.7em;
+}
+.skel-line--meta {
+  block-size: 0.9rem;
+  inline-size: 62%;
 }
 .cover-fallback {
   position: absolute;
@@ -116,6 +133,8 @@ const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+  line-height: 1.35;
+  min-block-size: 2.7em;
 }
 .book:is(:hover, :focus-visible) .book-title {
   text-decoration: underline;

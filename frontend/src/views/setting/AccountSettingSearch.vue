@@ -192,7 +192,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 :items="filterRuleGroupOptions"
                 :label="t('setting.search.filterRuleGroup')"
                 :hint="t('setting.search.filterRuleGroupHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-filter"
               />
             </VCol>
@@ -204,7 +203,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 :label="t('setting.search.downloadLabel')"
                 placeholder="MANGAPILOT"
                 :hint="t('setting.search.downloadLabelHint')"
-                persistent-hint
                 prepend-inner-icon="mdi-tag"
               />
             </VCol>
@@ -213,7 +211,6 @@ useSilentSettingRefresh(() => loadPageData(true), {
                 v-model="SystemSettings.Basic.SEARCH_MULTIPLE_NAME"
                 :label="t('setting.search.multipleNameSearch')"
                 :hint="t('setting.search.multipleNameSearchHint')"
-                persistent-hint
               />
             </VCol>
           </VRow>

@@ -24,7 +24,7 @@ const { coverSize, coverSizes, coverLabels, reading, loadProgress } = useShelfDi
 const query = ref<string | null>('')
 const keyword = ref('')
 const count = 12
-async function load(section: ReturnType<typeof makeSection>, page = section.page) {
+async function load(section: ReturnType<typeof makeSection>, page = section.page, append = false) {
   const seq = ++section.sequence
   section.loading = true
   section.failed = false
@@ -34,10 +34,10 @@ async function load(section: ReturnType<typeof makeSection>, page = section.page
       section.key === 'local' ? await mangaApi.listSeries(params) : await mangaU115Api.listIndexSeries(params)
     if (seq !== section.sequence) return
     const lastPage = Math.max(1, Math.ceil(result.total / count))
-    if (page > lastPage) return void load(section, lastPage)
-    section.books = result.items.map(row =>
+    if (!append && page > lastPage) return void load(section, lastPage)
+    const mapped = result.items.map(row =>
       'book_count' in row
-          ? { id: row.id, title: row.title, author: row.author, count: row.book_count, cover: row.cover_url }
+        ? { id: row.id, title: row.title, author: row.author, count: row.book_count, cover: row.cover_url }
         : {
             id: row.id,
             title: row.title_zh || row.title,
@@ -46,6 +46,9 @@ async function load(section: ReturnType<typeof makeSection>, page = section.page
             cover: row.cover_url,
           },
     )
+    section.books = append
+      ? [...section.books, ...mapped.filter(b => !section.books.some(old => old.id === b.id))]
+      : mapped
     if (section.key === 'local') void loadProgress(result.items.map(item => item.id))
     section.total = result.total
     section.page = page
@@ -109,8 +112,21 @@ onDeactivated(() => {
         </h2>
         <VBtn :to="source.path" variant="text" append-icon="mdi-arrow-right">进入书架</VBtn>
       </header>
-      <VProgressLinear v-if="source.loading" indeterminate :aria-label="`正在读取${source.title}`" />
-      <VAlert v-else-if="source.failed" type="error" variant="tonal"
+      <VProgressLinear v-if="source.loading && source.books.length" indeterminate :aria-label="`正在读取${source.title}`" />
+      <div
+        v-if="source.loading && !source.books.length"
+        class="books shelf-grid"
+        :class="`shelf-size-${coverSize}`"
+        :style="{ '--cover-width': `${coverSizes[coverSize]}px` }"
+        :aria-label="`正在读取${source.title}`"
+      >
+        <div v-for="n in 6" :key="n" class="book">
+          <div class="mp-cover-frame jacket" style="background: var(--mp-tone-soft)" />
+          <div style="block-size: 1rem; margin-block-start: 6px; background: var(--mp-tone-soft)" />
+          <div style="block-size: 0.78rem; inline-size: 60%; margin-block-start: 4px; background: var(--mp-tone-soft)" />
+        </div>
+      </div>
+      <VAlert v-else-if="source.failed && !source.books.length" type="error" variant="tonal"
         >{{ source.title }}加载失败。<VBtn variant="text" @click="load(source)">重试</VBtn></VAlert
       >
       <template v-else-if="source.books.length">

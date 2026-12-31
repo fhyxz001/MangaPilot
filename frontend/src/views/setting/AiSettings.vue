@@ -71,9 +71,16 @@ async function refresh() {
   secret.value = ''
   visible.value = false
 }
+const confirmRemove = ref(false)
 async function run(action: 'load' | 'save' | 'remove' | 'test' | 'models') {
   if (busy.value) return
-  if (action === 'remove' && !window.confirm('确认从服务器移除已保存的 API Key？远程 AI 识别将暂停。')) return
+  if (action === 'remove') {
+    if (!confirmRemove.value) {
+      confirmRemove.value = true
+      return
+    }
+    confirmRemove.value = false
+  }
   error.value = message.value = ''
   busy.value = action
   try {
@@ -159,7 +166,7 @@ watch(
       <VAlert v-if="error" role="alert" type="error" variant="tonal" class="mb-4"
         >{{ error }} <VBtn v-if="!saved" variant="text" @click="run('load')">重试</VBtn></VAlert
       >
-      <VAlert v-if="message" role="status" type="success" variant="tonal" class="mb-4">{{ message }}</VAlert>
+      <p v-if="message" role="status" class="text-body-2 mb-4">{{ message }}</p>
       <form v-if="saved" class="model-form" @submit.prevent="run('save')">
         <VTextField
           v-model="base"
@@ -167,7 +174,6 @@ watch(
           :disabled="!!busy"
           placeholder="https://api.openai.com/v1"
           variant="outlined"
-          persistent-hint
           :hint="base.trim() ? '请求地址：' + endpoint : '请包含服务商要求的版本路径，例如 /v1。'"
         />
         <VCombobox
@@ -177,7 +183,6 @@ watch(
           :disabled="!!busy"
           placeholder="填写或选择服务商提供的模型 ID"
           variant="outlined"
-          :persistent-hint="models.length > 0"
           :hint="models.length > 0 ? `已拉取 ${models.length} 个模型，可直接输入或从下拉列表选择。` : undefined"
           :hide-details="models.length === 0"
         />
@@ -189,7 +194,6 @@ watch(
           autocomplete="new-password"
           :append-inner-icon="visible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
           @click:append-inner="visible = !visible"
-          persistent-hint
           :hint="saved.has_key ? '已配置，留空保留原密钥。' : '只填密钥，不需要 Bearer 前缀。本机服务可留空。'"
           variant="outlined"
         />
@@ -216,11 +220,12 @@ watch(
             v-if="saved.has_key"
             type="button"
             color="error"
-            variant="text"
+            :variant="confirmRemove ? 'flat' : 'text'"
             :disabled="!!busy"
             @click="run('remove')"
-            >移除密钥</VBtn
+            >{{ confirmRemove ? '确认移除？' : '移除密钥' }}</VBtn
           >
+          <VBtn v-if="confirmRemove" type="button" variant="text" @click="confirmRemove = false">取消</VBtn>
         </div>
         <p class="text-body-2 text-medium-emphasis">
           测试使用已保存的配置，仅发送虚构文件名「星海 第02卷.cbz」，可能产生少量费用。由 Docker 环境变量或 Secret

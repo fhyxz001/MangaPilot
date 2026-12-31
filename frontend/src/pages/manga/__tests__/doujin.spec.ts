@@ -5,11 +5,20 @@ import api from '@/api'
 import { readerApi, type ReaderBook } from '@/api/mangaReader'
 import { exactTag, groupWorks, toWork } from '@/components/manga/doujin'
 import Doujin from '../doujin.vue'
+import DoujinDetail from '../doujin-detail.vue'
 import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
 
 const push = vi.hoisted(() => vi.fn())
+const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, currentRoute: { value: { fullPath: '/manga/doujin' } }, afterEach: () => vi.fn() }),
+  useRoute: () => route,
+  useRouter: () => ({
+    push,
+    back: vi.fn(),
+    options: { history: { state: { back: '/manga/doujin' } } },
+    currentRoute: { value: { fullPath: '/manga/doujin' } },
+    afterEach: () => vi.fn(),
+  }),
 }))
 vi.mock('@/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 it('相同条目编号的页面、进度和书签请求使用独立前缀', async () => {
@@ -151,14 +160,30 @@ it('切换作者后仅加载作者当前页，从作品条目而非系列进入�
     expect(book.author).toBe('B')
     shelf.vm.$emit('select', book, 0)
     await flushPromises()
-    expect(wrapper.text()).toContain('继续阅读')
-    await wrapper.get('[data-read]').trigger('click')
+    expect(push).toHaveBeenCalledWith({ path: '/manga/doujin/detail', query: { id: '2' } })
     expect(book.coverUrl).toBe('/api/v1/doujin/covers/2.jpg?v=123')
     expect(api.get).toHaveBeenCalledWith('doujin/items', {
       params: expect.objectContaining({ page: 1, count: 24, q: 'author:"B"$' }),
     })
-    expect(vi.mocked(api.get).mock.calls.map(args => args[0])).toContain('doujin/reader/2')
-    expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '2', source: 'doujin' } })
+
+    // 独立详情页支持直达阅读器
+    route.query = { id: '2' }
+    const detailWrapper = shallowMount(DoujinDetail, {
+      global: {
+        renderStubDefaultSlot: true,
+        stubs: { DoujinWorkDetail: false },
+      },
+    })
+    try {
+      await flushPromises()
+      expect(detailWrapper.text()).toContain('继续阅读')
+      await detailWrapper.get('[data-read]').trigger('click')
+      expect(vi.mocked(api.get).mock.calls.map(args => args[0])).toContain('doujin/reader/2')
+      expect(push).toHaveBeenCalledWith({ path: '/manga/reader', query: { id: '2', source: 'doujin' } })
+    } finally {
+      detailWrapper.unmount()
+      route.query = {}
+    }
   } finally {
     wrapper.unmount()
   }

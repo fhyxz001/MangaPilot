@@ -84,10 +84,19 @@ function updateCover(id: number, url: string) {
   if (detailSeries.value?.id === id) detailSeries.value.cover_url = url
 }
 
+const confirmFillAi = ref(false)
+const confirmActionKey = ref<string | null>(null)
+const confirmDisconnect = ref(false)
 /** 固定启动时的筛选条件，逐页串行处理；停止时只等待当前请求。 */
 async function fillCovers(useAi = false) {
   if (coverBusy.value || !indexTotal.value) return
-  if (useAi && !window.confirm('自动匹配未命中时，将把系列名称发送给已配置的 AI 模型清洗检索词（不会上传图片或文件内容），确认继续？')) return
+  if (useAi) {
+    if (!confirmFillAi.value) {
+      confirmFillAi.value = true
+      return
+    }
+    confirmFillAi.value = false
+  }
   const filter = { q: indexQuery.value?.trim() || undefined, root_cid: indexRootFilter.value, sort: indexSort.value }
   coverBusy.value = true
   coverStop.value = false
@@ -472,20 +481,38 @@ async function startRestore(key: string, payload: { cid: string; item_id?: numbe
 
 async function restoreFolder(folder: U115Folder) {
   if (restoreKey.value) return
-  if (!window.confirm(`将文件夹「${folder.name}」及其内容复制到本地书架？115 网盘中的原目录和文件将保留。`)) return
-  await startRestore(`folder-${folder.id}`, { cid: folder.id, name: folder.name })
+  const key = `folder-${folder.id}`
+  if (confirmActionKey.value !== key) {
+    confirmActionKey.value = key
+    restoreMessage.value = `再次点击以确认将「${folder.name}」复制到本地书架`
+    return
+  }
+  confirmActionKey.value = null
+  await startRestore(key, { cid: folder.id, name: folder.name })
 }
 
 async function restoreBook(book: U115Book) {
   if (restoreKey.value) return
-  if (!window.confirm(`将漫画「${book.name}」复制到本地书架？115 网盘中的原文件将保留。`)) return
-  await startRestore(`book-${book.id}`, { cid: currentCid.value, item_id: book.id, name: book.name })
+  const key = `book-${book.id}`
+  if (confirmActionKey.value !== key) {
+    confirmActionKey.value = key
+    restoreMessage.value = `再次点击以确认将「${book.name}」复制到本地书架`
+    return
+  }
+  confirmActionKey.value = null
+  await startRestore(key, { cid: currentCid.value, item_id: book.id, name: book.name })
 }
 
 async function restoreIndexedItem(item: U115IndexItem) {
   if (restoreKey.value) return
-  if (!window.confirm(`将「${item.name}」复制到本地书架？115 网盘中的原文件将保留。`)) return
-  await startRestore(`idx-${item.id}`, { cid: item.cid, item_id: item.id, name: item.name })
+  const key = `idx-${item.id}`
+  if (confirmActionKey.value !== key) {
+    confirmActionKey.value = key
+    restoreMessage.value = `再次点击以确认将「${item.name}」复制到本地书架`
+    return
+  }
+  confirmActionKey.value = null
+  await startRestore(key, { cid: item.cid, item_id: item.id, name: item.name })
 }
 
 function pollRestoreTask(taskId: number) {
@@ -597,7 +624,12 @@ function schedulePoll(delay = 2000) {
 }
 
 async function disconnect() {
-  if (!window.confirm('确定断开 115 授权并清理本机索引与阅读缓存吗？（不会删除网盘文件）')) return
+  if (!confirmDisconnect.value) {
+    confirmDisconnect.value = true
+    error.value = '再次点击以确认断开 115 授权并清理本机索引与阅读缓存（不删除网盘文件）'
+    return
+  }
+  confirmDisconnect.value = false
   stopPolling()
   stopIndexPolling()
   try {
@@ -891,7 +923,17 @@ onBeforeUnmount(() => {
           <span class="text-caption text-medium-emphasis">仅在本地缓存封面，不修改网盘文件</span>
         </div>
 
-        <VProgressLinear v-if="loadingIndex" indeterminate color="primary" class="mb-3" />
+        <VProgressLinear v-if="loadingIndex && indexSeries.length" indeterminate color="primary" class="mb-3" />
+
+        <div v-if="loadingIndex && !indexSeries.length" class="cloud-shelf-grid" aria-label="加载 115 云书架">
+          <div v-for="n in 12" :key="n" class="cloud-shelf-cell">
+            <div class="mp-cover-frame cloud-cover-frame" style="background: var(--mp-tone-soft)" />
+            <div class="pa-2">
+              <div style="block-size: 2.6em; background: var(--mp-tone-soft); border-radius: 2px" />
+              <div style="block-size: 0.78rem; inline-size: 58%; margin-block-start: 6px; background: var(--mp-tone-soft); border-radius: 2px" />
+            </div>
+          </div>
+        </div>
 
         <div v-if="indexSeries.length" class="cloud-shelf-grid">
           <div v-for="item in indexSeries" :key="item.id" class="cloud-shelf-cell">
@@ -1211,7 +1253,9 @@ onBeforeUnmount(() => {
         <VCardSubtitle class="pb-2">
           {{ detailSeries.path }}
         </VCardSubtitle>
-        <VImg v-if="detailSeries.cover_url" :src="detailSeries.cover_url" height="140" class="mb-2" />
+        <div v-if="detailSeries.cover_url" class="mp-cover-frame ma-3" style="inline-size: 96px">
+          <VImg :src="detailSeries.cover_url" cover height="100%" />
+        </div>
         <VDivider />
         <VCardText class="pa-0">
           <div v-if="detailLoading" class="pa-8 text-center">
@@ -1333,7 +1377,6 @@ onBeforeUnmount(() => {
                 step="100"
                 label="目录请求间隔 (毫秒)"
                 hint="建议 1000~2000ms，自动叠加随机抖动"
-                persistent-hint
                 density="compact"
                 variant="outlined"
               />
@@ -1346,7 +1389,6 @@ onBeforeUnmount(() => {
                 max="10"
                 label="最大递归深度"
                 hint="单次最多请求 500 个目录，连续失败自动熔断"
-                persistent-hint
                 density="compact"
                 variant="outlined"
               />

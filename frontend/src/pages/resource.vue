@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { MANGA_STATUS_LABELS, formatBytes, mangaApi, type MetadataCandidate } from '@/api/manga'
 import type { SuwayomiManga } from '@/api/mangaSuwayomi'
-import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
 import { useSuwayomiSearch } from '@/composables/useSuwayomiSearch'
 
 interface TorrentPayload {
@@ -66,13 +65,8 @@ const router = useRouter()
 const searchQuery = ref(String(route.query.keyword || ''))
 const submittedKeyword = ref('')
 const { books, loading: onlineLoading, partial, search: searchOnline, clear: clearOnline } = useSuwayomiSearch()
-const onlineDetail = ref<InstanceType<typeof SuwayomiDetail>>()
-const onlineQueued = ref<number[]>([])
-function followChanged(id: number, inLibrary: boolean) {
-  for (const book of books.value) if (book.id === id) book.in_library = inLibrary
-}
 function openOnline(book: SuwayomiManga) {
-  onlineDetail.value?.open(book)
+  void router.push({ path: '/manga/suwayomi/detail', query: { id: String(book.id) } })
 }
 const hasSearched = ref(false)
 const searchLoading = ref(false)
@@ -365,7 +359,6 @@ function searchSelected() {
 async function searchResources(keywords: string[]) {
   const token = ++resourceToken
   selectedDownload.value = null
-  onlineQueued.value = []
   chosen.value = null
   order.value = 'default'
   void searchOnline(keywords[0])
@@ -683,12 +676,6 @@ watch(
             <template #append><VIcon icon="mdi-chevron-right" /></template>
           </VListItem>
         </VList>
-        <SuwayomiDetail
-          ref="onlineDetail"
-          :queued-ids="onlineQueued"
-          @follow="followChanged"
-          @queued="onlineQueued.push($event)"
-        />
       </section>
       <section v-else-if="current === 'site'">
         <div v-if="resourcesLoading" class="pa-5 text-body-2">

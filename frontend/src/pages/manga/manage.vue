@@ -48,8 +48,8 @@ function panelLink(tab: string) {
     query: { tab, ids: route.query.ids, q: tab === 'identify' ? route.query.q : undefined },
   }
 }
-function switchPanel(event: Event) {
-  void router.push(panelLink((event.target as HTMLSelectElement).value))
+function switchPanel(value: string) {
+  void router.push(panelLink(value))
 }
 const section = computed(() => sections.find(s => s.id === route.query.tab) ?? sections[0])
 const scoped = computed(() => ['collection', 'identify'].includes(section.value.id))
@@ -75,7 +75,7 @@ const panelProps = computed(() => (scoped.value ? { seriesIds: ids.value } : {})
     >
     <template v-else>
       <div v-if="ids" class="selection-bar d-flex align-center flex-wrap gap-2">
-        <VChip color="primary" prepend-icon="mdi-checkbox-marked-circle-outline">已选 {{ ids.length }} 部</VChip>
+        <strong class="text-body-2">已选 {{ ids.length }} 部</strong>
         <span class="text-body-2">{{
           scoped ? '当前面板使用所选系列' : '当前面板展示全库，保留所选系列用于批量操作'
         }}</span>
@@ -100,11 +100,16 @@ const panelProps = computed(() => (scoped.value ? { seriesIds: ids.value } : {})
             </RouterLink>
           </div>
         </nav>
-        <select class="panel-picker" aria-label="切换管理工具" :value="section.id" @change="switchPanel">
-          <optgroup v-for="group in groups" :key="group.name" :label="group.name">
-            <option v-for="s in group.tools" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </optgroup>
-        </select>
+        <VSelect
+          class="panel-picker"
+          aria-label="切换管理工具"
+          :model-value="section.id"
+          :items="sections.map(s => ({ title: s.name, value: s.id }))"
+          density="compact"
+          variant="outlined"
+          hide-details
+          @update:model-value="switchPanel"
+        />
         <div class="panel">
           <Suspense :key="JSON.stringify([section.id, route.query.ids, route.query.q])">
             <component :is="section.view" v-bind="panelProps" />

@@ -301,7 +301,7 @@ export const availabilityLabels = {
   pending_verify: '待核验',
   unreachable: '暂不可达',
   missing: '已缺失',
-  corrupt: '坏包',
+  corrupt: '损坏文件',
   archived_115: '已归档115',
 }
 

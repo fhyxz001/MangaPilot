@@ -259,10 +259,6 @@ async function saveCookie() {
   }
 }
 
-function openDetail(item: ExploreComic) {
-  router.push({ path: '/explore/detail', query: { id: item.comic_id } })
-}
-
 function formatScore(score?: number | null): string {
   if (score === null || score === undefined || Number.isNaN(Number(score))) return ''
   return Number(score).toFixed(1)
@@ -350,9 +346,14 @@ onMounted(connect)
         {{ error }} <VBtn variant="text" @click="loadList">重试</VBtn>
         <VBtn variant="text" @click="openCookieDialog">更新登录信息</VBtn>
       </VAlert>
-      <div v-else-if="loading && !items.length" class="explore-grid">
-        <div v-for="n in 12" :key="n" class="explore-skeleton">
-          <VSkeletonLoader type="image, article" class="rounded-lg" />
+      <VProgressLinear v-if="loading && items.length" indeterminate color="primary" class="mb-3" />
+      <div v-else-if="loading && !items.length" class="explore-grid" aria-label="加载探索列表">
+        <div v-for="n in 12" :key="n" class="explore-card explore-skeleton-card">
+          <div class="explore-cover mp-cover-frame explore-skeleton-box" />
+          <div class="explore-meta">
+            <div class="explore-skeleton-line explore-skeleton-line--title" />
+            <div class="explore-skeleton-line explore-skeleton-line--author" />
+          </div>
         </div>
       </div>
 
@@ -362,13 +363,11 @@ onMounted(connect)
       </div>
 
       <div v-else class="explore-grid">
-        <article
+        <RouterLink
           v-for="item in items"
           :key="item.comic_id"
           class="explore-card"
-          tabindex="0"
-          @click="openDetail(item)"
-          @keydown.enter="openDetail(item)"
+          :to="{ path: '/explore/detail', query: { id: item.comic_id } }"
         >
           <div class="explore-cover mp-cover-frame">
             <VImg v-if="coverSrc(item.cover_url)" :src="coverSrc(item.cover_url)" :alt="item.title" cover>
@@ -395,7 +394,7 @@ onMounted(connect)
             <div class="explore-title" :title="item.title">{{ item.title }}</div>
             <div class="explore-author">{{ item.authors?.[0] || '未知作者' }}</div>
           </div>
-        </article>
+        </RouterLink>
       </div>
 
       <div v-if="items.length" class="explore-pager">
@@ -528,9 +527,34 @@ onMounted(connect)
 .explore-card {
   display: flex;
   flex-direction: column;
+  color: inherit;
+  text-decoration: none;
   cursor: pointer;
   outline: none;
   transition: transform 0.18s ease;
+}
+
+.explore-skeleton-card {
+  cursor: default;
+}
+
+.explore-skeleton-box {
+  background: var(--mp-tone-soft);
+}
+
+.explore-skeleton-line {
+  border-radius: 3px;
+  background: var(--mp-tone-soft);
+}
+
+.explore-skeleton-line--title {
+  block-size: 2.7em;
+}
+
+.explore-skeleton-line--author {
+  margin-block-start: 0.35rem;
+  block-size: 0.9rem;
+  inline-size: 62%;
 }
 
 .explore-card:hover,
@@ -614,6 +638,7 @@ onMounted(connect)
   font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.35;
+  min-block-size: 2.7em;
 }
 
 .explore-author {

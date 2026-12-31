@@ -292,10 +292,16 @@ async function changePart(id?: number) {
   } else if (cloudSource.value?.source === 'doujin') query.source = 'doujin'
   await router.replace({ path: '/manga/reader', query })
 }
-async function leave(toShelf = false) {
+const confirmLeaveUnsaved = ref(false)
+async function leave(toShelf = false, force = false) {
   endPanel.value?.close()
   await persist()
-  if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
+  if (conflict.value) return
+  if (saveFailed.value && !force) {
+    confirmLeaveUnsaved.value = true
+    return
+  }
+  confirmLeaveUnsaved.value = false
   if (!toShelf && router.options.history.state.back) router.back()
   else if (cloudSource.value?.source === 'doujin') await router.replace('/manga/doujin')
   else if (cloudSource.value?.source === '115') {
@@ -575,6 +581,11 @@ onBeforeUnmount(stop)
           </div>
         </div>
         <footer v-show="tools" class="chrome bottom">
+          <div v-if="confirmLeaveUnsaved" class="unsaved-bar" role="alert">
+            <span>阅读进度尚未同步，仍然离开？</span>
+            <button type="button" @click="leave(false, true)">仍然离开</button>
+            <button type="button" @click="confirmLeaveUnsaved = false">留在当前页</button>
+          </div>
           <button title="上一页" @click="turn(-1)"><VIcon icon="mdi-chevron-left" /></button>
           <input
             type="range"
@@ -772,9 +783,22 @@ aside,
   padding: 6px max(12px, env(safe-area-inset-left));
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   background-image: radial-gradient(circle, #ffffff1a 1px, transparent 1.1px);
   background-size: 7px 7px;
+}
+.unsaved-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 6px 10px;
+  border: 1px solid #f5f5f5;
+  background: #222;
+  font-size: 0.875rem;
 }
 .top {
   top: 0;

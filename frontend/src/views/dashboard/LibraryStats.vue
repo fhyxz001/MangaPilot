@@ -94,7 +94,6 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
         <div class="section-head">
           <div class="section-title-wrap">
             <h2>书库概况</h2>
-            <span class="edition" aria-hidden="true">DATA</span>
           </div>
         </div>
 
@@ -121,7 +120,6 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
         <div class="section-head">
           <div class="section-title-wrap">
             <h2>本地漫画库大小排行</h2>
-            <span class="edition" aria-hidden="true">RANK</span>
           </div>
           <span v-if="stats.ranking.length" class="meta-label num">
             共 {{ formatBytes(rankedSize) }} · {{ ((100 * rankedSize) / (stats.total_size || 1)).toFixed(1) }}%

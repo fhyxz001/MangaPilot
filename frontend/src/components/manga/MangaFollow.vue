@@ -90,16 +90,25 @@ async function load(initial = false) {
   }
 }
 
+const confirmAction = ref<string | null>(null)
 async function change(row: Follow, action: 'save' | 'check' | 'remove') {
   if (busy.value) return
-  if (action === 'remove' && !window.confirm(`取消《${row.title}》追更？已提交的下载将保留。`)) return
-  if (
-    action === 'save' &&
-    draft.value?.download &&
-    (!row.rule.download || reset.value) &&
-    !window.confirm('允许检查时将匹配资源自动提交到 qBittorrent？每轮最多 3 项，使用下载器默认目录。')
-  )
-    return
+  if (action === 'remove') {
+    const key = `remove-${row.id}`
+    if (confirmAction.value !== key) {
+      confirmAction.value = key
+      return
+    }
+    confirmAction.value = null
+  }
+  if (action === 'save' && draft.value?.download && (!row.rule.download || reset.value)) {
+    const key = `download-${row.id}`
+    if (confirmAction.value !== key) {
+      confirmAction.value = key
+      return
+    }
+    confirmAction.value = null
+  }
   clearTimeout(timer)
   const current = ++sequence
   busy.value = true
@@ -155,18 +164,13 @@ onBeforeUnmount(stop)
         <section v-for="row in rows" :key="row.id" class="follow-row mb-4 pa-4">
           <div class="follow-header d-flex align-center flex-wrap ga-2">
             <strong class="text-h6 text-wrap">{{ row.title }}</strong>
-            <VChip size="small" :color="row.rule.enabled ? 'success' : 'default'">{{
-              row.removed
-                ? '系列已移除'
-                : !row.saved
-                  ? '未添加'
-                  : row.rule.enabled
-                    ? `每 ${row.rule.hours} 小时`
-                    : '仅手动'
-            }}</VChip>
+            <VChip v-if="row.removed" size="small" color="warning">系列已移除</VChip>
+            <VChip v-else-if="row.saved && !row.rule.enabled" size="small">仅手动</VChip>
+            <span v-else-if="!row.saved" class="text-caption text-medium-emphasis">未添加</span>
+            <span v-else class="text-caption text-medium-emphasis">每 {{ row.rule.hours }} 小时</span>
             <VChip v-if="row.task" size="small" color="info">{{ taskNames[row.task] || row.task }}</VChip>
             <VChip v-if="row.rule.download" size="small" color="warning">自动下载</VChip>
-            <VChip v-else-if="row.rule.search" size="small" color="primary">仅搜索</VChip>
+            <span v-else-if="row.rule.search" class="text-caption text-medium-emphasis">仅搜索</span>
           </div>
           <template v-if="!row.removed">
             <div class="my-3">
@@ -201,8 +205,8 @@ onBeforeUnmount(stop)
               :type="row.error ? 'error' : 'warning'"
               >{{ row.error || row.warning }}</VAlert
             >
-            <div v-if="Object.keys(row.pending).length" class="d-flex ga-1 flex-wrap mt-2">
-              <VChip v-for="(status, n) in row.pending" :key="n" size="small">#{{ n }} {{ status }}</VChip>
+            <div v-if="Object.keys(row.pending).length" class="d-flex ga-2 flex-wrap mt-2 text-caption text-medium-emphasis">
+              <span v-for="(status, n) in row.pending" :key="n">#{{ n }} {{ status }}</span>
             </div>
             <details v-if="row.hits.length" class="mt-3">
               <summary>上次匹配 {{ row.hits.length }} 项（最多显示 20 项） · 新提交 {{ row.added || 0 }} 项</summary>
@@ -236,11 +240,14 @@ onBeforeUnmount(stop)
             <VBtn
               v-if="row.saved"
               size="small"
-              variant="text"
+              :variant="confirmAction === `remove-${row.id}` ? 'flat' : 'text'"
               color="error"
               :disabled="busy"
               @click="change(row, 'remove')"
-              >取消追更</VBtn
+              >{{ confirmAction === `remove-${row.id}` ? '确认取消追更？' : '取消追更' }}</VBtn
+            >
+            <VBtn v-if="confirmAction === `remove-${row.id}`" size="small" variant="text" @click="confirmAction = null"
+              >保留</VBtn
             >
           </div>
           <div v-if="draft && selected?.id === row.id" class="mt-4">

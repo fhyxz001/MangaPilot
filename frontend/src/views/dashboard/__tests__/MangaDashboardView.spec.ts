@@ -40,15 +40,18 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-it('区分更新与新入库，续读、历史及管理入口不等待慢推荐', async () => {
-  requests.picks.mockReturnValueOnce(new Promise(() => {}))
+it('首页保留四块口径：续读、追更、更新与入库合并切换、书库概况含大小排行', async () => {
   const wrapper = mount(MangaDashboardView, { global })
   try {
     await flushPromises()
     expect(wrapper.get('[aria-label="最近更新"]').text()).toContain('续卷')
+    await wrapper.get('[role="tablist"] button:nth-child(2)').trigger('click')
     expect(wrapper.get('[aria-label="最近入库"]').text()).toContain('入库首卷')
-    expect(wrapper.text()).not.toContain('空间排行作品')
+    expect(wrapper.get('[aria-label="书库概况"]').text()).toContain('空间排行作品')
     expect(wrapper.get('[aria-label="继续阅读"]').text()).toContain('我的进度')
+    // 首页「我的书架」入口仅保留页眉一处，不重复出现
+    const shelfLinks = wrapper.findAllComponents(RouterLinkStub).filter(link => link.props('to') === '/manga')
+    expect(shelfLinks.length).toBeLessThanOrEqual(1)
     expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual(
       expect.arrayContaining([
         '/manga/history',
@@ -59,7 +62,7 @@ it('区分更新与新入库，续读、历史及管理入口不等待慢推荐'
       ]),
     )
     expect(requests.follow).toHaveBeenCalledExactlyOnceWith('manga/follow/list', { feedback: 'silent' })
-    expect(requests.picks).toHaveBeenCalledExactlyOnceWith('recommend', 1, 6)
+    expect(requests.picks).not.toHaveBeenCalled()
   } finally {
     wrapper.unmount()
   }
@@ -85,21 +88,14 @@ it('追更失败时单独重试，展示本地缺号并过滤已移除系列', a
   }
 })
 
-it('统计与推荐失败不误报空书库，推荐可独立恢复', async () => {
+it('统计失败不误报空书库，追更仍独立展示', async () => {
   requests.dashboard.mockRejectedValueOnce(new Error())
-  requests.picks
-    .mockRejectedValueOnce(new Error())
-    .mockResolvedValueOnce({ items: [{ id: 1, title: '未读漫画', reason: '相同作者' }] })
   const wrapper = mount(MangaDashboardView, { global })
   try {
     await flushPromises()
     expect(wrapper.text()).not.toContain('暂无最近更新')
     expect(wrapper.text()).toContain('暂无本地追更动态')
-    const picks = wrapper.get('[aria-label="为你推荐"]')
-    expect(picks.text()).not.toContain('暂无可推荐')
-    await picks.get('[role="alert"] button').trigger('click')
-    await flushPromises()
-    expect(picks.text()).toContain('相同作者')
+    expect(wrapper.get('[aria-label="书库概况"]').text()).toContain('暂时无法读取书库概况')
     expect(requests.dashboard).toHaveBeenCalledTimes(1)
   } finally {
     wrapper.unmount()

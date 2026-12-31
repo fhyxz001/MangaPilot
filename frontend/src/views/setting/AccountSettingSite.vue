@@ -187,7 +187,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   :label="t('setting.site.siteDataRefreshInterval')"
                   :items="SiteDataRefreshIntervalItems"
                   :hint="t('setting.site.siteDataRefreshIntervalHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-refresh"
                 />
               </VCol>
@@ -200,7 +199,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   step="1"
                   :label="t('setting.site.searchResourcePages')"
                   :hint="t('setting.site.searchResourcePagesHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-file-search"
                 />
               </VCol>
@@ -211,7 +209,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   :items="BrowserEmulationItems"
                   :label="t('setting.site.browserEmulation')"
                   :hint="t('setting.site.browserEmulationHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-web"
                 />
               </VCol>
@@ -221,7 +218,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   :label="t('setting.site.flaresolverrUrl')"
                   :placeholder="'http://127.0.0.1:8191'"
                   :hint="t('setting.site.flaresolverrUrlHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-server"
                 />
               </VCol>
@@ -231,7 +227,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   :label="t('setting.site.siteUserAgent')"
                   :placeholder="t('setting.site.siteUserAgentPlaceholder')"
                   :hint="t('setting.site.siteUserAgentHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-web-box"
                 />
               </VCol>
@@ -242,7 +237,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
                   v-model="siteSetting.Site.SITE_MESSAGE"
                   :label="t('setting.site.readSiteMessage')"
                   :hint="t('setting.site.readSiteMessageHint')"
-                  persistent-hint
                 />
               </VCol>
             </VRow>
@@ -329,7 +323,6 @@ useSilentSettingRefresh(() => loadSiteSettings(true), {
             v-model="isConfirmResetSites"
             :label="t('setting.site.confirmReset')"
             :hint="t('setting.site.confirmResetHint')"
-            persistent-hint
           />
         </VCardText>
         <div class="mp-setting-card-footer">

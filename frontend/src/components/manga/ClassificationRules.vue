@@ -129,14 +129,25 @@ async function generateRuleWithAi() {
     aiBusy.value = false
   }
 }
+const confirmRuleAction = ref<string | null>(null)
 async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = payload.value) {
   if (busy.value || !rule) return
-  if (action === 'remove' && !window.confirm(`删除「${rule.name}」规则？已添加的分类和标签保留。`)) return
-  if (
-    action === 'apply' &&
-    (!preview.value || !window.confirm(`将为全库 ${preview.value.count} 部漫画追加标签，确认执行？`))
-  )
-    return
+  if (action === 'remove') {
+    const key = `remove-${rule.id}`
+    if (confirmRuleAction.value !== key) {
+      confirmRuleAction.value = key
+      return
+    }
+    confirmRuleAction.value = null
+  }
+  if (action === 'apply') {
+    if (!preview.value) return
+    if (confirmRuleAction.value !== 'apply') {
+      confirmRuleAction.value = 'apply'
+      return
+    }
+    confirmRuleAction.value = null
+  }
   busy.value = true
   error.value = message.value = ''
   try {
@@ -170,7 +181,7 @@ async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = pa
 <template>
   <div class="mt-4">
     <VAlert v-if="error" variant="tonal" type="error" class="mb-3">{{ error }}</VAlert>
-    <VAlert v-if="message" variant="tonal" type="success" class="mb-3">{{ message }}</VAlert>
+    <p v-if="message" class="text-body-2 mb-3">{{ message }}</p>
     <div class="row mb-4">
       <span class="text-body-2">作用范围：全库。只追加标签，不覆盖现有分类、锁定系列或磁盘文件。</span><VSpacer /><VBtn
         v-if="!draft"
@@ -181,23 +192,34 @@ async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = pa
       >
     </div>
     <template v-if="!draft">
-      <VAlert v-if="!props.rules.length" variant="tonal" type="info"
-        >还没有分类规则。例：选择「已完结」且「评分至少 8」，添加分类「高分完结」。</VAlert
-      >
+      <p v-if="!props.rules.length" class="text-body-2 text-medium-emphasis">
+        还没有分类规则。例：选择「已完结」且「评分至少 8」，添加分类「高分完结」。
+      </p>
       <VCard v-for="r in props.rules" :key="r.id" class="pa-4 mb-3" variant="outlined">
         <div class="row">
           <strong>{{ r.name }}</strong
-          ><VChip :color="r.automatic ? 'success' : 'secondary'" size="small">{{
-            r.automatic ? '自动' : '仅手动'
-          }}</VChip
+          ><VChip v-if="!r.automatic" size="small">仅手动</VChip
           ><VSpacer /><VBtn size="small" variant="tonal" :disabled="busy" @click="edit(r)">编辑与执行</VBtn
-          ><VBtn size="small" color="error" variant="text" :disabled="busy" @click="submit('remove', r)">删除</VBtn>
+          ><VBtn
+            size="small"
+            color="error"
+            :variant="confirmRuleAction === `remove-${r.id}` ? 'flat' : 'text'"
+            :disabled="busy"
+            @click="submit('remove', r)"
+            >{{ confirmRuleAction === `remove-${r.id}` ? '确认删除？' : '删除' }}</VBtn
+          >
+          <VBtn
+            v-if="confirmRuleAction === `remove-${r.id}`"
+            size="small"
+            variant="text"
+            @click="confirmRuleAction = null"
+            >取消</VBtn
+          >
         </div>
-        <div class="row mt-3">
+        <div class="row mt-3 text-body-2 text-medium-emphasis">
           <span>{{ r.mode === 'all' ? '满足全部' : '满足任一' }} {{ r.conditions.length }} 项条件</span
-          ><VIcon icon="mdi-arrow-right" /><VChip v-if="r.category" color="primary" size="small"
-            >分类：{{ r.category }}</VChip
-          ><VChip v-for="t in r.tags" :key="t" size="small">{{ t }}</VChip>
+          ><VIcon icon="mdi-arrow-right" /><span v-if="r.category" class="font-weight-medium">分类：{{ r.category }}</span
+          ><span v-if="r.tags?.length">{{ r.tags.join(' · ') }}</span>
         </div>
       </VCard>
     </template>
@@ -314,9 +336,9 @@ async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = pa
           >
         </div>
         <div class="preview">
-          <div v-for="r in preview.rows" :key="r.id" class="row mt-2">
+          <div v-for="r in preview.rows" :key="r.id" class="row mt-2 text-body-2">
             <strong>{{ r.title }} · #{{ r.id }}</strong
-            ><VChip v-for="tag in r.tags" :key="tag" color="success" size="small">+ {{ tag }}</VChip>
+            ><span class="text-medium-emphasis">{{ r.tags.map(tag => `+ ${tag}`).join(' · ') }}</span>
           </div>
         </div>
       </template>
@@ -348,8 +370,8 @@ async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = pa
 @media (max-width: 720px) {
   .condition {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    border-left: 2px solid rgb(var(--v-theme-primary));
-    padding-left: 8px;
+    border-inline-start: 2px solid var(--mp-ink);
+    padding-inline-start: 8px;
   }
 }
 </style>

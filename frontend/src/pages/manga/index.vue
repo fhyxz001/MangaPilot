@@ -21,7 +21,7 @@ import {
 
 const router = useRouter()
 
-const tools = { corrupt: '坏包', duplicates: '重复漫画', review: '待整理中心', tasks: '任务中心' } as const
+const tools = { corrupt: '损坏文件', duplicates: '重复漫画', review: '待整理中心', tasks: '任务中心' } as const
 const activeTab = ref<'shelf' | keyof typeof tools>('shelf')
 const loading = ref(false)
 const stats = ref<MangaStats | null>(null)
@@ -295,15 +295,16 @@ async function purgeMissing() {
   await loadActiveTab()
 }
 
+const confirmAiScrape = ref(false)
 async function scrapeAllUnmatched(useAi = false, force = false) {
   if (scrapingAll.value || isScraping.value) return
-  if (
-    useAi &&
-    !window.confirm(
-      '未命中或存在相近候选时，将把漫画标题发送给已配置的 AI 模型清洗检索词并消歧（不上传文件内容），确认继续？',
-    )
-  )
-    return
+  if (useAi) {
+    if (!confirmAiScrape.value) {
+      confirmAiScrape.value = true
+      return
+    }
+    confirmAiScrape.value = false
+  }
   scrapingAll.value = true
   try {
     const status = await mangaApi.scrapeAll(force ? 200 : 20, force, useAi)
@@ -476,7 +477,7 @@ onDeactivated(() => {
           <span>
             {{ (stats?.scan?.scanned ?? 0) + (stats?.scan?.skipped ?? 0) }} /
             {{ stats?.scan?.total_discovered ?? 0 }} （新增 {{ stats?.scan?.added ?? 0 }} / 跳过
-            {{ stats?.scan?.skipped ?? 0 }} / 坏包 {{ stats?.scan?.corrupt ?? 0 }}）
+            {{ stats?.scan?.skipped ?? 0 }} / 损坏文件 {{ stats?.scan?.corrupt ?? 0 }}）
           </span>
         </div>
         <VProgressLinear :model-value="scanProgressPercent" color="primary" rounded height="6" />
@@ -620,7 +621,22 @@ onDeactivated(() => {
           >多选</VBtn
         >
       </div>
-      <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
+      <VProgressLinear v-if="loading && seriesList.length" indeterminate color="primary" class="mb-3" />
+      <div
+        v-if="loading && !seriesList.length"
+        class="shelf-grid"
+        :class="`shelf-size-${coverSize}`"
+        :style="{ '--cover-width': `${coverSizes[coverSize]}px` }"
+        aria-label="加载书架"
+      >
+        <div v-for="n in 12" :key="n" class="shelf-cell">
+          <div class="mp-cover-frame manga-cover-wrap" style="background: var(--mp-tone-soft)" />
+          <div class="pa-2">
+            <div style="block-size: 1rem; background: var(--mp-tone-soft); border-radius: 2px" />
+            <div style="block-size: 0.78rem; inline-size: 62%; margin-block-start: 6px; background: var(--mp-tone-soft); border-radius: 2px" />
+          </div>
+        </div>
+      </div>
       <div
         v-if="seriesList.length > 0"
         class="shelf-grid"
@@ -628,7 +644,12 @@ onDeactivated(() => {
         :style="{ '--cover-width': `${coverSizes[coverSize]}px` }"
       >
         <div v-for="series in seriesList" :key="series.id" class="shelf-cell">
-          <VCard class="h-100 cursor-pointer manga-card" hover @click="openSeries(series.id)">
+          <VCard
+            class="h-100 cursor-pointer manga-card"
+            hover
+            @click="openSeries(series.id)"
+            @contextmenu.prevent="startSelection(series.id)"
+          >
             <div class="mp-cover-frame manga-cover-wrap">
               <VCheckboxBtn
                 v-if="picking"
@@ -650,7 +671,9 @@ onDeactivated(() => {
                 <VIcon icon="mdi-book-open-page-variant-outline" size="42" color="grey" />
               </div>
               <div class="manga-badges">
-                <span v-if="series.corrupt_count > 0" class="mp-speech-badge"> 坏包 {{ series.corrupt_count }} </span>
+                <span v-if="series.corrupt_count > 0" class="mp-speech-badge">
+                  损坏文件 {{ series.corrupt_count }}
+                </span>
                 <span v-if="series.duplicate_count > 0" class="mp-speech-badge">
                   重复 {{ series.duplicate_count }}
                 </span>
@@ -733,7 +756,7 @@ onDeactivated(() => {
       </div>
     </div>
 
-    <!-- 坏包列表 -->
+    <!-- 损坏文件列表 -->
     <VCard v-else-if="activeTab === 'corrupt'">
       <VTable density="comfortable">
         <thead>
@@ -748,16 +771,14 @@ onDeactivated(() => {
         <tbody>
           <tr v-for="item in corruptItems" :key="item.id">
             <td>{{ item.file_name }}</td>
-            <td>
-              <VChip size="x-small">{{ item.file_format }}</VChip>
-            </td>
+            <td class="text-uppercase text-caption">{{ item.file_format }}</td>
             <td>{{ formatBytes(item.file_size) }}</td>
             <td class="text-error">{{ item.corrupt_reason || '未知错误' }}</td>
             <td class="text-caption text-medium-emphasis">{{ item.file_path }}</td>
           </tr>
           <tr v-if="!corruptItems.length">
             <td colspan="5" class="text-center text-medium-emphasis py-6">
-              <VIcon icon="mdi-check-circle-outline" /> 未检测到坏包
+              <VIcon icon="mdi-check-circle-outline" /> 未检测到损坏文件
             </td>
           </tr>
         </tbody>
@@ -772,15 +793,13 @@ onDeactivated(() => {
         <VCardTitle class="text-subtitle-1 d-flex align-center gap-2">
           <VIcon icon="mdi-content-duplicate" color="warning" size="20" />
           <span>{{ group.reason }}</span>
-          <VChip size="x-small" color="warning">{{ group.items.length }} 项</VChip>
+          <span class="text-caption text-medium-emphasis">{{ group.items.length }} 项</span>
         </VCardTitle>
         <VTable density="compact">
           <tbody>
             <tr v-for="item in group.items" :key="item.id">
               <td>{{ item.file_name }}</td>
-              <td>
-                <VChip size="x-small">{{ item.file_format }}</VChip>
-              </td>
+              <td class="text-uppercase text-caption">{{ item.file_format }}</td>
               <td>{{ item.page_count }} 页</td>
               <td>{{ item.resolution || '尺寸未知' }}</td>
               <td>{{ item.translator || '汉化组未知' }}</td>
@@ -801,9 +820,9 @@ onDeactivated(() => {
           </tbody>
         </VTable>
       </VCard>
-      <VAlert v-if="!duplicateGroups.length && !loading" type="success" variant="tonal">
+      <p v-if="!duplicateGroups.length && !loading" class="text-body-2 text-medium-emphasis pa-4">
         当前未检测到重复漫画。
-      </VAlert>
+      </p>
     </div>
   </div>
 </template>

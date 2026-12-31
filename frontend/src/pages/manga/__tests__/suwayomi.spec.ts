@@ -3,14 +3,15 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import client from '@/api'
 import { mangaSuwayomiApi, type SuwayomiManga, type SuwayomiSettings } from '@/api/mangaSuwayomi'
 import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
-import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
 import MangaFollow from '@/components/manga/MangaFollow.vue'
 import Suwayomi from '../suwayomi.vue'
 
 const route = vi.hoisted(() => ({ query: { q: '', tab: '' } }))
+const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', async importOriginal => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => route,
+  useRouter: () => ({ push }),
 }))
 
 vi.mock('@/api', async importOriginal => ({
@@ -104,7 +105,7 @@ async function switchTab(wrapper: ReturnType<typeof mountPage>, label: string) {
   await flushPromises()
 }
 
-it('从空书架进入检索，加入追更与阅读进度同步到已打开的面板', async () => {
+it('从空书架进入检索，点选漫画跳转独立详情页', async () => {
   route.query.tab = 'library'
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValueOnce([
     { id: '1', name: '甲', lang: 'zh', supports_latest: true, is_nsfw: false },
@@ -121,29 +122,19 @@ it('从空书架进入检索，加入追更与阅读进度同步到已打开的�
     await clickButton(wrapper, '去检索漫画')
     wrapper.getComponent({ name: 'VTextField' }).vm.$emit('update:modelValue', '星海')
     await clickButton(wrapper, '检索')
-    expect(wrapper.getComponent(SuwayomiGrid).props('items')[0].in_library).toBe(false)
-    vi.mocked(mangaSuwayomiApi.listLibrary).mockResolvedValueOnce({ categories: [], items: [{ ...book }] })
-    const detail = wrapper.getComponent(SuwayomiDetail)
-    detail.vm.$emit('follow', book.id, true)
-    await switchTab(wrapper, '在线书架')
-    expect(wrapper.getComponent(SuwayomiGrid).props('items')).toEqual([book])
-    await wrapper.get('[aria-pressed="false"]').trigger('click')
-    detail.vm.$emit('progress', book.id, -2)
+    const grid = wrapper.getComponent(SuwayomiGrid)
+    expect(grid.props('items')[0].in_library).toBe(false)
+    grid.vm.$emit('select', book)
     await flushPromises()
-    expect(wrapper.text()).toContain('没有匹配的漫画')
-    await switchTab(wrapper, '在线检索')
-    expect(wrapper.getComponent(SuwayomiGrid).props('items')).toEqual([{ ...book, unread_count: 0 }])
-    await switchTab(wrapper, '在线书架')
-    expect(wrapper.get('[aria-pressed="true"]').text()).toContain('只看未读')
+    expect(push).toHaveBeenCalledWith({ path: '/manga/suwayomi/detail', query: { id: String(book.id) } })
     expect(mangaSuwayomiApi.listSources).toHaveBeenCalledTimes(1)
     expect(mangaSuwayomiApi.search).toHaveBeenCalledTimes(1)
-    expect(mangaSuwayomiApi.listLibrary).toHaveBeenCalledTimes(2)
   } finally {
     wrapper.unmount()
   }
 })
 
-it('保存新连接后不复用旧服务的队列和迟到的书架结果', async () => {
+it('保存新连接后不复用旧服务的迟到书架结果', async () => {
   route.query.tab = 'library'
   type Library = Awaited<ReturnType<typeof mangaSuwayomiApi.listLibrary>>
   let resolveOld!: (value: Library) => void
@@ -156,23 +147,7 @@ it('保存新连接后不复用旧服务的队列和迟到的书架结果', asyn
   const wrapper = mountPage()
   try {
     await flushPromises()
-    vi.mocked(mangaSuwayomiApi.getDownloads).mockResolvedValueOnce({
-      state: 'STARTED',
-      queue: [
-        {
-          chapter_id: 2,
-          chapter_name: '第2话',
-          manga_id: 1,
-          manga_title: book.title,
-          state: 'QUEUED',
-          progress: 0,
-          tries: 1,
-        },
-      ],
-    })
-    wrapper.getComponent(SuwayomiDetail).vm.$emit('queued', 2)
     await switchTab(wrapper, '连接设置')
-    expect(wrapper.get('.queue-count').text()).toBe('1')
     wrapper
       .findAllComponents({ name: 'VTextField' })
       .find(field => field.props('label') === '服务地址')!

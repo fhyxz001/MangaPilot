@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { doujinApi, type ScanStatus, type ShelfGroups } from '@/api/doujin'
 import { useEhTags } from '@/api/doujinEh'
 import { exactTag, toWork, type Work } from '@/components/manga/doujin'
 import DoujinOrganizer from '@/components/manga/DoujinOrganizer.vue'
-import DoujinWorkDetail from '@/components/manga/DoujinWorkDetail.vue'
 import DoujinEhQueue from '@/components/manga/DoujinEhQueue.vue'
 import { mapWorkToShelfBook, type ShelfBookData } from '@/components/manga3d/types'
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
+const route = useRoute()
 const router = useRouter()
 const { formatTag } = useEhTags()
 const key = 'mp-doujin-author-v2'
@@ -19,8 +19,11 @@ const scanError = ref('')
 const report = ref<ScanStatus>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let debounce: ReturnType<typeof setTimeout> | undefined
-const input = ref('')
-const query = ref('')
+const initialQuery = typeof route.query.q === 'string' ? route.query.q : ''
+const input = ref(initialQuery)
+const query = ref(initialQuery)
+const showReport = ref(false)
+const showSyntax = ref(false)
 const sort = ref('created')
 const state = ref('')
 const favorite = ref(false)
@@ -55,12 +58,14 @@ const groups = shallowRef<ShelfGroups>({ collections: [], filters: [] })
 const loading = ref(false)
 const failed = ref(false)
 const hovered = ref('')
-const selected = ref<Work>()
 const checked = ref<number[]>([])
 const page = ref(1)
 const pageSize = 24
 const total = ref(0)
 const pages = computed(() => Math.ceil(total.value / pageSize))
+const hasMore = computed(() => visible.value.length < total.value)
+const sentinel = ref<HTMLElement>()
+let observer: IntersectionObserver | undefined
 const books = computed(() => visible.value.map(mapWorkToShelfBook))
 let disposed = false
 let generation = 0
@@ -84,7 +89,6 @@ function chooseAuthor(value: string) {
 }
 function search(value: string) {
   clearTimeout(debounce)
-  selected.value = undefined
   input.value = query.value = value
   favorite.value = false
   state.value = ''
@@ -107,12 +111,14 @@ watch(
   },
   { flush: 'sync' },
 )
-watch([predicate, sort, page], () => void load())
+watch([predicate, sort, page], ([nextPred, nextSort, nextPage], [oldPred, oldSort]) => {
+  void load(nextPage > 1 && nextPred === oldPred && nextSort === oldSort)
+})
 watch(base, () => void loadAuthors())
 watch(books, () => {
   hovered.value = ''
 })
-async function load() {
+async function load(append = false) {
   const request = ++generation
   loading.value = true
   failed.value = false
@@ -120,16 +126,22 @@ async function load() {
     const result = await doujinApi.listItems(page.value, predicate.value, sort.value, pageSize)
     if (request !== generation || disposed) return
     total.value = result.total
-    if (page.value > Math.max(1, pages.value)) {
+    if (!append && page.value > Math.max(1, pages.value)) {
       page.value = Math.max(1, pages.value)
       return
     }
-    visible.value = result.items.map(item => toWork(item)).filter((item): item is Work => !!item)
+    const items = result.items.map(item => toWork(item)).filter((item): item is Work => !!item)
+    visible.value = append
+      ? [...visible.value, ...items.filter(item => !visible.value.some(old => old.id === item.id))]
+      : items
   } catch {
     if (request === generation) failed.value = true
   } finally {
     if (request === generation) loading.value = false
   }
+}
+function loadMore() {
+  if (!loading.value && hasMore.value) page.value += 1
 }
 async function loadAuthors() {
   const request = ++authorRequest
@@ -188,21 +200,31 @@ async function scan(start = false) {
 onMounted(() => {
   refresh()
   void scan()
+  if (typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) loadMore()
+    })
+    if (sentinel.value) observer.observe(sentinel.value)
+  }
+})
+watch(sentinel, el => {
+  observer?.disconnect()
+  if (el && observer) observer.observe(el)
 })
 onBeforeUnmount(() => {
   disposed = true
   clearTimeout(timer)
   clearTimeout(debounce)
+  observer?.disconnect()
   generation++
   authorRequest++
   groupRequest++
 })
-function selectBook(book: ShelfBookData, index: number) {
-  if (books.value[index]?.id === book.id) selected.value = visible.value[index]
+function openDetail(work: Work) {
+  void router.push({ path: '/manga/doujin/detail', query: { id: String(work.id) } })
 }
-function read(work: Work) {
-  if (work.availability !== 'available' || work.is_corrupt) return
-  void router.push({ path: '/manga/reader', query: { id: String(work.id), source: 'doujin' } })
+function selectBook(book: ShelfBookData, index: number) {
+  if (books.value[index]?.id === book.id && visible.value[index]) openDetail(visible.value[index])
 }
 function hover(book: ShelfBookData | null) {
   hovered.value = book?.title ?? ''
@@ -242,24 +264,36 @@ function hover(book: ShelfBookData | null) {
         @search="search"
         @refresh="refresh"
       />
-      <VBtn prepend-icon="mdi-cloud-outline" variant="tonal" to="/manga/cloud115">115 网盘</VBtn>
+      <VBtn prepend-icon="mdi-cloud-outline" variant="tonal" to="/manga/115">115 网盘</VBtn>
       <VBtn icon="mdi-refresh" aria-label="刷新索引" variant="text" :loading="loading" @click="refresh" />
     </header>
     <VAlert v-if="scanError" type="warning" variant="tonal">{{ scanError }}</VAlert>
-    <details v-if="report?.skipped_count || report?.corrupt">
-      <summary>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+      <VBtn
+        v-if="report?.skipped_count || report?.corrupt"
+        size="small"
+        variant="text"
+        :aria-expanded="showReport"
+        @click="showReport = !showReport"
+      >
         扫描 {{ report.scanned }} 本 · 损坏 {{ report.corrupt || 0 }} 本 · 跳过 {{ report.skipped_count || 0 }} 项
-      </summary>
-      <p v-for="(skip, i) in report.skipped" :key="i">{{ skip.path }} · {{ skip.reason }}</p>
-      <p v-if="(report.skipped_count ?? 0) > (report.skipped?.length ?? 0)">
-        仅展示前 {{ report.skipped?.length }} 项。
+      </VBtn>
+      <VBtn size="small" variant="text" :aria-expanded="showSyntax" @click="showSyntax = !showSyntax">搜索语法</VBtn>
+    </div>
+    <VExpandTransition>
+      <div v-if="showReport && (report?.skipped_count || report?.corrupt)" class="text-caption mb-2">
+        <p v-for="(skip, i) in report.skipped" :key="i">{{ skip.path }} · {{ skip.reason }}</p>
+        <p v-if="(report.skipped_count ?? 0) > (report.skipped?.length ?? 0)">
+          仅展示前 {{ report.skipped?.length }} 项。
+        </p>
+      </div>
+    </VExpandTransition>
+    <VExpandTransition>
+      <p v-if="showSyntax" class="text-caption text-medium-emphasis mb-2">
+        空格组合条件，例如 artist:"作者"$ parody:原作 -排除 "精确短语" pages:&gt;20 is:unread。末尾 $ 精确匹配标签；可用
+        is:read、is:favorite。
       </p>
-    </details>
-    <details>
-      <summary>搜索语法</summary>
-      空格组合条件，例如 artist:"作者"$ parody:原作 -排除 "精确短语" pages:&gt;20 is:unread。末尾 $ 精确匹配标签；可用
-      is:read、is:favorite。
-    </details>
+    </VExpandTransition>
     <div class="library">
       <aside>
         <nav aria-label="作者与分类">
@@ -317,9 +351,16 @@ function hover(book: ShelfBookData | null) {
           <h2>{{ author || (base ? '筛选结果' : '全部作品') }} · {{ total }} 本</h2>
           <VBtn v-if="checked.length" variant="text" @click="checked = []">清空已选 {{ checked.length }} 本</VBtn>
         </div>
-        <VProgressLinear v-if="loading" indeterminate aria-label="正在读取书架" />
-        <VAlert v-else-if="failed" type="error" variant="tonal"
-          >读取书架失败。<VBtn variant="text" @click="load">重试</VBtn></VAlert
+        <VProgressLinear v-if="loading && visible.length" indeterminate aria-label="正在读取书架" class="mb-2" />
+        <div v-if="loading && !visible.length" class="grid" aria-label="正在读取书架">
+          <div v-for="n in 12" :key="n" class="book-skel">
+            <div class="cover mp-cover-frame book-skel__box" />
+            <div class="book-skel__line" />
+            <div class="book-skel__line book-skel__line--sm" />
+          </div>
+        </div>
+        <VAlert v-else-if="failed && !visible.length" type="error" variant="tonal"
+          >读取书架失败。<VBtn variant="text" @click="load(false)">重试</VBtn></VAlert
         >
         <div v-else-if="!visible.length" class="empty">
           <template v-if="predicate"
@@ -334,7 +375,7 @@ function hover(book: ShelfBookData | null) {
         </div>
         <div v-else-if="flat" class="grid">
           <article v-for="work in visible" :key="work.id" :class="{ checked: checked.includes(work.id) }">
-            <button type="button" class="book" :data-work="work.id" @click="selected = work">
+            <button type="button" class="book" :data-work="work.id" @click="openDetail(work)">
               <span class="cover">
                 <img v-if="work.cover_url" loading="lazy" :src="work.cover_url" alt="" />
                 <span v-else>{{ work.is_corrupt ? '文件损坏' : work.title }}</span>
@@ -367,27 +408,19 @@ function hover(book: ShelfBookData | null) {
           </article>
         </div>
         <div v-else class="shelf">
-          <MangaShelf3D :books="books" :paused="!!selected" @select="selectBook" @hover-change="hover" />
+          <MangaShelf3D :books="books" @select="selectBook" @hover-change="hover" />
         </div>
         <div v-if="total" class="caption">
           <span class="text-truncate">{{
-            flat ? '勾选封面可批量整理或刮削' : hovered || '左右滑动浏览，点击封面查看作品'
+            flat
+              ? `已加载 ${visible.length} / ${total} 本 · 勾选封面可批量整理或刮削`
+              : hovered || '左右滑动浏览，点击封面查看作品'
           }}</span>
-          <VPagination v-if="pages > 1" v-model="page" :length="pages" :total-visible="4" density="compact" />
+          <VBtn v-if="hasMore" variant="tonal" size="small" :loading="loading" @click="loadMore">加载更多</VBtn>
         </div>
+        <div v-if="hasMore && flat" ref="sentinel" style="block-size: 1px" aria-hidden="true" />
       </main>
     </div>
-    <VDialog :model-value="!!selected" :transition="false" max-width="600" @update:model-value="selected = undefined">
-      <DoujinWorkDetail
-        v-if="selected"
-        :key="selected.id"
-        :work="selected"
-        @close="selected = undefined"
-        @refresh="refresh"
-        @search="search"
-        @read="read"
-      />
-    </VDialog>
   </section>
 </template>
 
@@ -417,6 +450,22 @@ h1,
 h2 {
   font-size: 1.25rem;
   overflow-wrap: anywhere;
+}
+.book-skel {
+  display: grid;
+  gap: 6px;
+}
+.book-skel__box {
+  background: var(--mp-tone-soft);
+}
+.book-skel__line {
+  block-size: 0.95rem;
+  border-radius: 2px;
+  background: var(--mp-tone-soft);
+}
+.book-skel__line--sm {
+  inline-size: 62%;
+  block-size: 0.78rem;
 }
 details {
   margin-block-end: 14px;

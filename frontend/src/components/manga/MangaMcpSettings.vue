@@ -55,9 +55,16 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
   return payload.data
 }
 
+const confirmRevokeId = ref<string | null>(null)
 async function run(action: 'refresh' | 'toggle' | 'create' | 'revoke', token?: TokenInfo) {
   if (busy.value || (action === 'create' && !name.value.trim())) return
-  if (action === 'revoke' && !window.confirm(`吊销「${token?.name}」后，该客户端将立即失去访问权限。确定吊销？`)) return
+  if (action === 'revoke' && token) {
+    if (confirmRevokeId.value !== token.key_id) {
+      confirmRevokeId.value = token.key_id
+      return
+    }
+    confirmRevokeId.value = null
+  }
   busy.value = true
   error.value = ''
   try {
@@ -152,7 +159,14 @@ onDeactivated(() => {
               {{ token.last_used_at ? `最近使用 ${new Date(token.last_used_at * 1000).toLocaleString()}` : '尚未使用' }}
             </div>
           </div>
-          <VBtn variant="text" color="error" :disabled="busy" @click="run('revoke', token)">吊销</VBtn>
+          <VBtn
+            :variant="confirmRevokeId === token.key_id ? 'flat' : 'text'"
+            color="error"
+            :disabled="busy"
+            @click="run('revoke', token)"
+            >{{ confirmRevokeId === token.key_id ? '确认吊销？' : '吊销' }}</VBtn
+          >
+          <VBtn v-if="confirmRevokeId === token.key_id" variant="text" @click="confirmRevokeId = null">取消</VBtn>
         </div>
         <h3 class="text-h6 mt-6 mb-2">调用记录 · 最近 100 条</h3>
         <p v-if="!log.length" class="text-medium-emphasis">暂无调用记录</p>
@@ -191,8 +205,8 @@ onDeactivated(() => {
   grid-template-columns: 2fr 1fr auto;
 }
 .mcp-address {
-  border-inline-start: 3px solid rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.06);
+  border-inline-start: 3px solid var(--mp-ink);
+  background: var(--mp-tone-soft);
 }
 .mcp-address code,
 .mcp-secret {

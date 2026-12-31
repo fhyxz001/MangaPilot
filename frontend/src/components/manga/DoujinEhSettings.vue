@@ -62,7 +62,6 @@ onMounted(() => update(false))
             ? '已配置；留空保持不变，不回显原值。'
             : '留空使用公开站。凭据仅存于本机同人志索引，请保护配置目录。'
         "
-        persistent-hint
       />
       <VCheckbox v-if="configured" v-model="clearCookie" label="清除已保存的 Cookie" hide-details />
       <VDivider />

@@ -852,7 +852,7 @@ export default {
   },
   login: {
     wallpapers: '壁纸',
-    tagline: '你的智能影视媒体库',
+    tagline: '',
     welcomeBack: '欢迎回来',
     copyright: '© {year} MangaPilot',
     username: '用户名',
@@ -3422,7 +3422,7 @@ export default {
     system: {
       custom: '自定义',
       basicSettings: '基础设置',
-      basicSettingsDesc: '设置服务器的全局功能',
+      basicSettingsDesc: '',
       bangumiSettings: 'Bangumi 设置',
       bangumiSettingsDesc: '配置 Bangumi 开发者 API Key，用于漫画元数据检索、刮削与封面获取',
       bangumiApiKey: 'Bangumi API Key',
@@ -3605,7 +3605,7 @@ export default {
       aiAgentMcpSaveSuccess: 'MCP 配置已保存',
       aiAgentMcpSaveFailed: 'MCP 配置保存失败',
       advancedSettings: '高级设置',
-      advancedSettingsDesc: '系统进阶设置，特殊情况下才需要调整',
+      advancedSettingsDesc: '',
       modulesLoadFailed: '模块列表加载失败，请刷新后重试。',
       downloaders: '下载器',
       downloadersDesc: '只有默认下载器才会被默认使用。',
@@ -6913,7 +6913,7 @@ export default {
     },
     opening: {
       headline: '年度自动化报告',
-      subtitle: '把这一年静默完成的下载、整理、深夜值守与 AI 协作，定格成一份属于你的 MangaPilot 年度纪念册。',
+      subtitle: '汇总这一年的下载、整理与阅读记录。',
       sinceLabel: '最早可溯',
       companionLabel: '相伴运行',
       startButton: '开启年度回顾',

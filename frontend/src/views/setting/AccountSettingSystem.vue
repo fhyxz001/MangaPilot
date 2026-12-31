@@ -1397,7 +1397,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   :label="t('setting.system.apiToken')"
                   :hint="t('setting.system.apiTokenHint')"
                   :placeholder="t('setting.system.apiTokenMinChars')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key"
                   :append-inner-icon="SystemSettings.Basic.API_TOKEN ? 'mdi-content-copy' : 'mdi-reload'"
                   @click:append-inner="
@@ -1463,7 +1462,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                   @click:append-inner="isBangumiApiKeyVisible = !isBangumiApiKeyVisible"
                   :label="t('setting.system.bangumiApiKey')"
                   :hint="t('setting.system.bangumiApiKeyHint')"
-                  persistent-hint
                   prepend-inner-icon="mdi-key-variant"
                 />
               </VCol>
@@ -1613,7 +1611,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
                     :label="t('setting.system.globalImageCache')"
                     :hint="t('setting.system.globalImageCacheHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1621,7 +1618,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.BIG_MEMORY_MODE"
                     :label="t('setting.system.bigMemoryMode')"
                     :hint="t('setting.system.bigMemoryModeHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol v-if="SystemSettings.Basic.DB_TYPE === 'sqlite'" cols="12" md="6">
@@ -1629,7 +1625,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DB_WAL_ENABLE"
                     :label="t('setting.system.dbWalEnable')"
                     :hint="t('setting.system.dbWalEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                                                               </VRow>
@@ -1644,7 +1639,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.proxyHost')"
                     placeholder="http://127.0.0.1:7890"
                     :hint="t('setting.system.proxyHostHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-server-network"
                   />
                 </VCol>
@@ -1654,7 +1648,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.githubProxy')"
                     :placeholder="t('setting.system.githubProxyPlaceholder')"
                     :hint="t('setting.system.githubProxyHint')"
-                    persistent-hint
                     :items="githubMirrorsItems"
                     clearable
                     prepend-inner-icon="mdi-github"
@@ -1666,7 +1659,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.pipProxy')"
                     :placeholder="t('setting.system.pipProxyPlaceholder')"
                     :hint="t('setting.system.pipProxyHint')"
-                    persistent-hint
                     :items="pipMirrorsItems"
                     clearable
                     prepend-inner-icon="mdi-package"
@@ -1679,7 +1671,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DOH_ENABLE"
                     :label="t('setting.system.dohEnable')"
                     :hint="t('setting.system.dohEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" v-show="SystemSettings.Advanced.DOH_ENABLE">
@@ -1688,7 +1679,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.dohResolvers')"
                     :placeholder="t('setting.system.dohResolversPlaceholder')"
                     :hint="t('setting.system.dohResolversHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-dns"
                   />
                 </VCol>
@@ -1698,7 +1688,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :label="t('setting.system.dohDomains')"
                     :placeholder="t('setting.system.dohDomainsPlaceholder')"
                     :hint="t('setting.system.dohDomainsHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-domain"
                   />
                 </VCol>
@@ -1800,7 +1789,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DB_BACKUP_ENABLE"
                     :label="t('setting.system.dbBackupEnable')"
                     :hint="t('setting.system.dbBackupEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <template v-if="SystemSettings.Advanced.DB_BACKUP_ENABLE">
@@ -1809,7 +1797,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.DB_BACKUP_ON_UPGRADE"
                       :label="t('setting.system.dbBackupOnUpgrade')"
                       :hint="t('setting.system.dbBackupOnUpgradeHint')"
-                      persistent-hint
                     />
                   </VCol>
                   <VCol cols="12" md="6">
@@ -1817,7 +1804,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model="SystemSettings.Advanced.DB_BACKUP_CRON"
                       :label="t('setting.system.dbBackupCron')"
                       :hint="t('setting.system.dbBackupCronHint')"
-                      persistent-hint
                       clearable
                       :rules="dbBackupCronRules"
                       prepend-inner-icon="mdi-clock-outline"
@@ -1830,7 +1816,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       :label="t('setting.system.dbBackupPath')"
                       :placeholder="t('setting.system.dbBackupPathPlaceholder')"
                       :hint="t('setting.system.dbBackupPathHint')"
-                      persistent-hint
                       prepend-inner-icon="mdi-folder-outline"
                     />
                   </VCol>
@@ -1839,7 +1824,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DB_BACKUP_RETENTION_DAYS"
                       :label="t('setting.system.dbBackupRetentionDays')"
                       :hint="t('setting.system.dbBackupRetentionDaysHint')"
-                      persistent-hint
                       min="0"
                       step="1"
                       type="number"
@@ -1853,7 +1837,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DB_BACKUP_MAX_COUNT"
                       :label="t('setting.system.dbBackupMaxCount')"
                       :hint="t('setting.system.dbBackupMaxCountHint')"
-                      persistent-hint
                       min="0"
                       step="1"
                       type="number"
@@ -1870,7 +1853,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DATA_CLEANUP_ENABLE"
                     :label="t('setting.system.dataCleanupEnable')"
                     :hint="t('setting.system.dataCleanupEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <template v-if="SystemSettings.Advanced.DATA_CLEANUP_ENABLE">
@@ -1879,7 +1861,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_MESSAGE_DAYS"
                       :label="t('setting.system.dataCleanupMessageDays')"
                       :hint="t('setting.system.dataCleanupMessageDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -1892,7 +1873,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS"
                       :label="t('setting.system.dataCleanupDownloadHistoryDays')"
                       :hint="t('setting.system.dataCleanupDownloadHistoryDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -1905,7 +1885,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SITE_USERDATA_DAYS"
                       :label="t('setting.system.dataCleanupSiteUserDataDays')"
                       :hint="t('setting.system.dataCleanupSiteUserDataDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -1918,7 +1897,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                       v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_FAILURE_DAYS"
                       :label="t('setting.system.dataCleanupDownloadFailureDays')"
                       :hint="t('setting.system.dataCleanupDownloadFailureDaysHint')"
-                      persistent-hint
                       min="0"
                       type="number"
                       :suffix="t('setting.system.day')"
@@ -1938,7 +1916,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.DEBUG"
                     :label="t('setting.system.debug')"
                     :hint="t('setting.system.debugHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -1947,7 +1924,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_LEVEL"
                     :label="t('setting.system.logLevel')"
                     :hint="t('setting.system.logLevelHint')"
-                    persistent-hint
                     :items="logLevelItems"
                     prepend-inner-icon="mdi-format-list-bulleted"
                   />
@@ -1957,7 +1933,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
                     :label="t('setting.system.logMaxFileSize')"
                     :hint="t('setting.system.logMaxFileSizeHint')"
-                    persistent-hint
                     min="1"
                     type="number"
                     :suffix="t('setting.system.mb')"
@@ -1973,7 +1948,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
                     :label="t('setting.system.logBackupCount')"
                     :hint="t('setting.system.logBackupCountHint')"
-                    persistent-hint
                     min="1"
                     type="number"
                     :rules="[
@@ -1988,7 +1962,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.LOG_FILE_FORMAT"
                     :label="t('setting.system.logFileFormat')"
                     :hint="t('setting.system.logFileFormatHint')"
-                    persistent-hint
                     prepend-inner-icon="mdi-format-text"
                   />
                 </VCol>
@@ -2003,7 +1976,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.FS_PROXY_TIMEOUT"
                     :label="t('setting.system.fsProxyTimeout')"
                     :hint="t('setting.system.fsProxyTimeoutHint')"
-                    persistent-hint
                     type="number"
                     min="5"
                     prepend-inner-icon="mdi-timer-outline"
@@ -2014,7 +1986,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model.number="SystemSettings.Advanced.FS_PROXY_STALL_TIMEOUT"
                     :label="t('setting.system.fsProxyStallTimeout')"
                     :hint="t('setting.system.fsProxyStallTimeoutHint')"
-                    persistent-hint
                     type="number"
                     min="10"
                     prepend-inner-icon="mdi-timer-alert-outline"
@@ -2027,7 +1998,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.API_DOCS_ENABLE"
                     :label="t('setting.system.apiDocsEnable')"
                     :hint="t('setting.system.apiDocsEnableHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2035,7 +2005,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.FS_PROXY_ENABLED"
                     :label="t('setting.system.fsProxyEnabled')"
                     :hint="t('setting.system.fsProxyEnabledHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2043,7 +2012,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     v-model="SystemSettings.Advanced.ENCODING_DETECTION_PERFORMANCE_MODE"
                     :label="t('setting.system.encodingDetectionPerformanceMode')"
                     :hint="t('setting.system.encodingDetectionPerformanceModeHint')"
-                    persistent-hint
                   />
                 </VCol>
                 <VCol cols="12" md="6">
@@ -2053,7 +2021,6 @@ const nativeAddDownloaderMenu = computed<NativeStandaloneMenuBinding>(() => ({
                     :hint="rustAccelHint"
                     :disabled="!rustAccelAvailable"
                     :readonly="rustAccelRequired"
-                    persistent-hint
                   />
                 </VCol>
                                               </VRow>

@@ -14,7 +14,7 @@ const global = {
   renderStubDefaultSlot: true,
   stubs: {
     VTextField: true,
-    VSelect: true,
+    VSelect: { name: 'VSelect', props: ['modelValue', 'items'], template: '<select />' },
     VSwitch: true,
     RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
   },
@@ -89,7 +89,7 @@ it('旧书单深链在阅读状态筛选中回显，外部阅读器仍可通过�
   const wrapper = shallowMount(ReadingHub, { global })
   await flushPromises()
   expect(wrapper.get('[aria-current="page"]').text()).toBe('我的书单')
-  expect(wrapper.get('select').element.value).toBe('paused')
+  expect(wrapper.getComponent({ name: 'VSelect' }).props('modelValue')).toBe('paused')
   route.query.view = 'opds'
   await flushPromises()
   expect(wrapper.text()).toContain('在其他阅读器打开本地漫画')

@@ -10,7 +10,7 @@ const presets: Shelf[] = [
   { name: '高分完结', filters: { status: 'completed', min_rating: 8, sort: 'rating' } },
   { name: '未匹配', filters: { metadata: 'unmatched' } },
   { name: '缺封面', filters: { no_cover: true } },
-  { name: '重复或坏包', filters: { only_issues: true } },
+  { name: '重复或损坏文件', filters: { only_issues: true } },
   { name: '超过 1 GB', filters: { min_mb: 1024, sort: 'size' } },
 ]
 const textFields = [
@@ -337,7 +337,7 @@ function submit(save: boolean) {
           hide-details
           clearable
         />
-        <VCheckbox v-model="draft.only_issues" label="有重复或坏包" density="compact" hide-details />
+        <VCheckbox v-model="draft.only_issues" label="有重复或损坏文件" density="compact" hide-details />
         <VCheckbox v-model="draft.no_cover" label="没有封面" density="compact" hide-details />
         <VCheckbox v-model="draft.collapse_versions" label="只显示默认版本" density="compact" hide-details />
       </div>

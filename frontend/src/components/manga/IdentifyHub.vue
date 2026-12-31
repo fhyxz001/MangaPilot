@@ -67,16 +67,18 @@ function load(n = 1) {
     provider.value = data.provider
   })
 }
+const confirmAi = ref(false)
+const confirmAssignId = ref<number | null>(null)
 function recognize(ai: boolean) {
   const names = chosen.value.map(row => row.file_name)
-  if (
-    !names.length ||
-    (ai &&
-      !window.confirm(
-        `将以下文件名发送给 ${provider.value} 识别，可能产生模型费用。不会上传漫画图片、目录或文件内容。\n\n${names.join('\n')}`,
-      ))
-  )
-    return
+  if (!names.length) return
+  if (ai) {
+    if (!confirmAi.value) {
+      confirmAi.value = true
+      return
+    }
+    confirmAi.value = false
+  }
   return action(async () => {
     hints.value = await api.post<Hint[]>(
       'manga/health/identify',
@@ -96,12 +98,11 @@ function findSeries(h: Hint) {
 }
 function save(h: Hint) {
   const target = h.matches.find(m => m.id === h.target)
-  if (
-    !window.confirm(
-      `将《${h.file_name}》归入${target ? `《${target.title}》` : `新系列《${h.title}》`}，并更新卷话和汉化组？只更新书库索引。`,
-    )
-  )
+  if (confirmAssignId.value !== h.item_id) {
+    confirmAssignId.value = h.item_id
     return
+  }
+  confirmAssignId.value = null
   return action(async () => {
     const { series_id } = await api.post<{ series_id: number }>('manga/health/assign', {
       item_id: h.item_id,
@@ -155,14 +156,19 @@ onMounted(() => load())
       />
       <VBtn variant="tonal" :disabled="busy" @click="load()">查询</VBtn>
       <VBtn :disabled="busy || !chosen.length" variant="tonal" @click="recognize(false)">本地解析</VBtn>
-      <VBtn :disabled="busy || !chosen.length || !provider" color="primary" @click="recognize(true)"
-        >AI 识别 · {{ chosen.length }}</VBtn
+      <VBtn
+        :disabled="busy || !chosen.length || !provider"
+        :color="confirmAi ? 'warning' : 'primary'"
+        @click="recognize(true)"
+        >{{ confirmAi ? `确认发送 ${chosen.length} 个文件名给 AI？` : `AI 识别 · ${chosen.length}` }}</VBtn
       >
+      <VBtn v-if="confirmAi" variant="text" @click="confirmAi = false">取消</VBtn>
     </div>
-    <VAlert v-if="error || message" :type="error ? 'error' : 'info'" variant="tonal" class="my-3">{{
-      error || message
-    }}</VAlert>
-    <VAlert v-if="!rows.length && !busy" variant="tonal">暂无符合条件的条目，可取消「仅待识别」后查询。</VAlert>
+    <VAlert v-if="error" type="error" variant="tonal" class="my-3">{{ error }}</VAlert>
+    <p v-else-if="message" class="text-body-2 my-3">{{ message }}</p>
+    <p v-if="!rows.length && !busy" class="text-body-2 text-medium-emphasis my-3">
+      暂无符合条件的条目，可取消「仅待识别」后查询。
+    </p>
     <VTable v-else density="compact">
       <thead>
         <tr>
@@ -195,8 +201,7 @@ onMounted(() => load())
       @update:model-value="load"
     />
     <VCard v-for="h in hints" :key="h.item_id" class="pa-4 mt-4" variant="outlined">
-      <VChip size="small" class="mr-2" color="primary">{{ h.ai ? 'AI 建议' : '本地规则' }}</VChip
-      >{{ h.file_name }}
+      <span class="text-caption font-weight-bold mr-2">{{ h.ai ? 'AI 建议' : '本地规则' }}</span>{{ h.file_name }}
       <div class="inputs my-4">
         <VTextField v-model="h.title" label="建议系列名" density="compact" hide-details />
         <VTextField v-model="h.author" label="作者（新建时）" density="compact" hide-details />
@@ -217,7 +222,13 @@ onMounted(() => load())
           hide-details
         />
         <VBtn variant="text" :disabled="busy || !h.title?.trim()" @click="findSeries(h)">按建议名查找</VBtn>
-        <VBtn color="primary" :disabled="busy || !h.title?.trim()" @click="save(h)">确认归属</VBtn>
+        <VBtn
+          :color="confirmAssignId === h.item_id ? 'warning' : 'primary'"
+          :disabled="busy || !h.title?.trim()"
+          @click="save(h)"
+          >{{ confirmAssignId === h.item_id ? '确认写入索引？' : '确认归属' }}</VBtn
+        >
+        <VBtn v-if="confirmAssignId === h.item_id" variant="text" @click="confirmAssignId = null">取消</VBtn>
       </div>
     </VCard>
   </VCard>

@@ -136,3 +136,24 @@ it('切换系列后丢弃迟到进度；无可读文件时提供带书名的资�
     wrapper.unmount()
   }
 })
+
+it('点击章节行任意非控件区域直接进入阅读，坏包行不误跳转', async () => {
+  vi.mocked(api.get).mockImplementation(async path =>
+    path === 'manga/reader/progress' ? progress(volume(2)) : detail(1),
+  )
+  const wrapper = mountDetail()
+  try {
+    await flushPromises()
+    const rows = wrapper.findAll('.chapter-row')
+    await rows[1].get('.chapter-name').trigger('click')
+    expect(router.push).toHaveBeenCalledWith({
+      path: '/manga/reader',
+      query: { id: 2, restart: undefined },
+    })
+    router.push.mockClear()
+    await rows[2].get('.chapter-name').trigger('click')
+    expect(router.push).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+  }
+})
