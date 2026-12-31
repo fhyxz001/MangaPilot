@@ -549,7 +549,7 @@ def test_scan_isolation_authors_and_unreachable(shelf, monkeypatch):
 
 def test_missing_recheck_and_recycle(shelf):
     """
-    两次扫描后才确认缺失，清理前再次核对，软删除条目可重新发现。
+    文件不存在时立即标记缺失，清理前再次核对，软删除条目可重新发现。
     """
     from app.application.manga import scanner
     api, _, root, _ = shelf
@@ -558,7 +558,6 @@ def test_missing_recheck_and_recycle(shelf):
     scanner.run_shelf_scan()
     for restored in (True, False):
         path.unlink()
-        assert scanner.run_shelf_scan()["missing"] == 0
         assert scanner.run_shelf_scan()["missing"] == 1
         if restored:
             _book(path)
@@ -791,11 +790,12 @@ def test_incremental_full_hash_confirmation_and_mass_loss(shelf, monkeypatch):
     assert not loaded
     for path in root.glob("*.zip"):
         path.unlink()
-    for _ in range(2):
-        assert scanner.run_shelf_scan()["error"]
-    assert api.purge_missing().data["removed"] == 0
+    status = scanner.run_shelf_scan()
+    assert not status["error"]
+    assert status["missing"] == 6
     with factory() as db:
-        assert set(db.scalars(select(api.MangaItem.availability))) == {"unreachable"}
+        assert set(db.scalars(select(api.MangaItem.availability))) == {"missing"}
+    assert api.purge_missing().data["removed"] == 6
 
 
 @contextmanager

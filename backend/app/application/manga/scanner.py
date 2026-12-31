@@ -433,23 +433,18 @@ def index_paths(paths: dict[Path, Path], *, force: bool = False, report=None, co
 
 def _verify_absent(root: Path, seen: set[Path], failures: list) -> int:
     """
-    不完整扫描、仍存在但未被识别的文件、大面积消失都不累计缺失次数。
+    扫描目录发生读写异常时保留 unreachable 保护；否则对确实不存在的文件立即标记缺失并更新库状态。
     """
     with SessionFactory() as db:
         stmt = select(MangaItem.id, MangaItem.file_path).where(
             MangaItem.file_path.startswith(str(root / "_")[:-1], autoescape=True), MangaItem.removed_at.is_(None))
         absent = []
-        total = 0
         for row in db.execute(stmt.execution_options(yield_per=500)):
-            total += 1
             if Path(row.file_path) not in seen:
                 absent.append(row.id)
         if not absent:
             return 0
         blocked = any(Path(f["path"]).is_relative_to(root) for f in failures)
-        if len(absent) >= 100 or (len(absent) >= 5 and len(absent) * 5 >= total):
-            blocked = True
-            failures.append({"path": str(root), "error": "大量文件未发现，已暂停缺失判定，请核实挂载"})
         count = 0
         changed = set()
         for batch in batched(absent, 300):
@@ -462,7 +457,7 @@ def _verify_absent(root: Path, seen: set[Path], failures: list) -> int:
                         status = "pending_verify"
                     except FileNotFoundError:
                         row.missing_scans += 1
-                        status = "missing" if row.missing_scans >= 2 else "pending_verify"
+                        status = "missing"
                     except OSError:
                         status = "unreachable"
                     else:

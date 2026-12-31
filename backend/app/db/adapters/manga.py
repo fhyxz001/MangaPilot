@@ -134,12 +134,12 @@ def recompute_duplicates(db: Session, changed: set | None = None) -> int:
 
 def recycle_missing(db: Session) -> int:
     """
-    仅软删除经连续复核且父目录现在仍能正常列举的文件；重新发现时自动还原。
+    软删除已标记缺失且父目录现在仍能正常列举的文件；重新发现时自动还原。
     """
     count = 0
     folders = {}
     for row in db.scalars(select(MangaItem).where(
-        MangaItem.missing.is_(True), MangaItem.missing_scans >= 2,
+        MangaItem.missing.is_(True),
         MangaItem.availability == "missing", MangaItem.removed_at.is_(None),
     )):
         path = Path(row.file_path)
