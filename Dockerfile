@@ -8,6 +8,7 @@ FROM ghcr.io/astral-sh/uv:latest AS uv
 # ==================== Stage 1: Build Frontend ====================
 FROM node:${NODE_VERSION}-bookworm-slim AS frontend-builder
 
+ARG RUN_FRONTEND_CHECKS=true
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/yarn.lock ./
 RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
@@ -15,7 +16,9 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
     && yarn install --frozen-lockfile --ignore-scripts --network-timeout 180000
 
 COPY frontend/ ./
-RUN yarn build:icons && yarn typecheck && yarn test:run --serial && yarn vite build
+RUN yarn build:icons \
+    && if [ "${RUN_FRONTEND_CHECKS}" = "true" ]; then yarn typecheck && yarn test:run --serial; fi \
+    && yarn vite build
 
 # ==================== Stage 2: Build Backend Venv ====================
 FROM python:${PYTHON_VERSION}-slim-trixie AS backend-venv

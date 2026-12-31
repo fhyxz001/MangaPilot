@@ -13,23 +13,22 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/mangapilot
 
 jobs:
-  build-and-push:
+  frontend-check:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
 
       - uses: actions/setup-node@v4
         with:
@@ -45,6 +44,14 @@ jobs:
           yarn typecheck
           yarn test:run --serial
 
+  backend-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -56,6 +63,22 @@ jobs:
           export CONFIG_DIR="$(mktemp -d)"
           uv sync --locked --no-install-project --python 3.14
           uv run --locked --no-sync python -m pytest -q
+
+  build-and-push:
+    needs:
+      - frontend-check
+      - backend-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Extract Docker metadata
         id: meta
@@ -79,10 +102,12 @@ jobs:
           load: true
           provenance: false
           sbom: false
+          build-args: |
+            RUN_FRONTEND_CHECKS=false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=min
+          cache-to: type=gha,mode=max
 
       - name: Verify container readiness before publishing
         env:
