@@ -22,6 +22,9 @@ const page = ref(1)
 const report = shallowRef<Report>()
 const loading = ref(false)
 const failed = ref(false)
+const aiBusy = ref(false)
+const aiSummary = ref('')
+const aiError = ref('')
 let seq = 0
 async function refresh() {
   const request = ++seq
@@ -45,6 +48,27 @@ async function refresh() {
 function selectIssue(check: string[]) {
   active.value = check
   page.value = 1
+  aiSummary.value = ''
+  aiError.value = ''
+}
+async function reviewWithAi() {
+  if (aiBusy.value || !report.value?.rows.length) return
+  if (!window.confirm('将当前页的条目名称发送给已配置的 AI 模型进行核对分析（不上传文件内容），确认继续？')) return
+  aiBusy.value = true
+  aiSummary.value = ''
+  aiError.value = ''
+  try {
+    const res = await api.post<{ summary: string }>(
+      'manga/health/ai/review',
+      { issue: active.value[0], titles: report.value.rows.map(r => r.title) },
+      { feedback: 'silent', timeout: 60000 },
+    )
+    aiSummary.value = res.summary
+  } catch (err) {
+    aiError.value = err instanceof Error ? err.message : 'AI 核对失败，请检查「设置 → AI 配置」'
+  } finally {
+    aiBusy.value = false
+  }
 }
 function link(row: Report['rows'][number]) {
   const tab = active.value[3]
@@ -92,7 +116,25 @@ watch([active, page], refresh, { immediate: true })
           />
         </button>
       </div>
-      <h3 class="mt-6 mb-2 text-subtitle-1 font-weight-bold">{{ active[1] }} · {{ report.counts[active[0]] }}</h3>
+      <div class="d-flex align-center flex-wrap gap-2 mt-6 mb-2">
+        <h3 class="text-subtitle-1 font-weight-bold">{{ active[1] }} · {{ report.counts[active[0]] }}</h3>
+        <VSpacer />
+        <VBtn
+          v-if="report.rows.length"
+          size="small"
+          variant="tonal"
+          color="primary"
+          prepend-icon="mdi-creation"
+          :loading="aiBusy"
+          :disabled="loading || aiBusy"
+          @click="reviewWithAi"
+          >AI 核对本页</VBtn
+        >
+      </div>
+      <VAlert v-if="aiError" type="error" variant="tonal" class="mb-3">{{ aiError }}</VAlert>
+      <VAlert v-if="aiSummary" type="info" variant="tonal" class="mb-3" style="white-space: pre-line">{{
+        aiSummary
+      }}</VAlert>
       <template v-if="!loading">
         <VAlert v-if="!report.rows.length" variant="tonal" type="success">此项没有待处理记录。</VAlert>
         <div v-for="row in report.rows" :key="row.id" class="line">

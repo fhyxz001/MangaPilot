@@ -237,6 +237,7 @@ class IngestRunRequest(BaseModel):
 class ScrapeAllRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=200)
     force: bool = False
+    use_ai: bool = False
 
 
 # ==================== 设置与统计 ====================

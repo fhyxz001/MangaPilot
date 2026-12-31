@@ -320,11 +320,15 @@ body,
     outline-offset: 2px;
   }
 }
-.v-btn:is(.v-btn--variant-flat, .v-btn--variant-elevated) {
+.v-btn:is(.v-btn--variant-flat, .v-btn--variant-elevated),
+.v-btn:is(.v-btn--variant-flat, .v-btn--variant-elevated):is(:hover, :focus, :active, .v-btn--loading, .v-btn--active) {
   background: var(--mp-ink) !important;
   color: var(--mp-paper) !important;
   border: 1px solid var(--mp-ink) !important;
   box-shadow: 2px 2px 0 var(--mp-ink-soft) !important;
+}
+.v-btn:is(.v-btn--variant-flat, .v-btn--variant-elevated) .v-btn__overlay {
+  opacity: 0 !important;
 }
 .v-btn--variant-outlined,
 .v-btn--variant-tonal {
@@ -426,7 +430,15 @@ html[data-theme] .v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-togg
     .v-tab--selected,
     .footer-nav-btn-active
   )
-  :is(.v-icon, .v-btn__content, .v-chip__content, .v-btn__content > span, .v-chip__content > span) {
+  :is(
+    .v-icon,
+    .v-btn__content,
+    .v-btn__loader,
+    .v-progress-circular,
+    .v-chip__content,
+    .v-btn__content > span,
+    .v-chip__content > span
+  ) {
   color: inherit !important;
 }
 

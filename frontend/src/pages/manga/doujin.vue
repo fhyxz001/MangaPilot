@@ -242,6 +242,7 @@ function hover(book: ShelfBookData | null) {
         @search="search"
         @refresh="refresh"
       />
+      <VBtn prepend-icon="mdi-cloud-outline" variant="tonal" to="/manga/cloud115">115 网盘</VBtn>
       <VBtn icon="mdi-refresh" aria-label="刷新索引" variant="text" :loading="loading" @click="refresh" />
     </header>
     <VAlert v-if="scanError" type="warning" variant="tonal">{{ scanError }}</VAlert>

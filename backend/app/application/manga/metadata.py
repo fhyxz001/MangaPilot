@@ -145,6 +145,7 @@ def apply_candidate_to_series(
     lock: bool = True,
     sync_comicinfo: bool = True,
     manual: bool = False,
+    ai_picked: bool = False,
 ) -> dict[str, Any]:
     """将指定源的完整详情应用到系列记录，下载封面并可选批量回写 ComicInfo.xml。"""
     automatic = not lock and not manual
@@ -166,7 +167,7 @@ def apply_candidate_to_series(
             changed_binding = series.metadata_id and (
                 str(candidate.get("id")) != series.metadata_id or candidate["source"] != (series.metadata_source or "bangumi")
             )
-            if score < AUTO_MATCH_THRESHOLD or changed_binding:
+            if (not ai_picked and score < AUTO_MATCH_THRESHOLD) or changed_binding:
                 return {"series_id": series_id, "skipped": True, "reason": "刷新后候选与原系列不符"}
             # 自动任务只补空缺。源和编号仍需成对保存，防止下一轮改绑其他作品。
             candidate = dict(candidate)
@@ -225,7 +226,17 @@ def apply_candidate_to_series(
             series.metadata_locked = lock
         series.scrape_status = "matched"
         series.scrape_error = series.next_retry_at = None
-        preserve_cover = bool(series.cover_path) if automatic else (series.cover_path or "").startswith("custom-")
+        current_cover = series.cover_path or ""
+        overwrite_with_bangumi = (
+            automatic
+            and candidate.get("source") == "bangumi"
+            and not current_cover.startswith("custom-")
+        )
+        preserve_cover = (
+            current_cover.startswith("custom-")
+            if (not automatic or overwrite_with_bangumi)
+            else bool(current_cover)
+        )
         applied_at = series.metadata_updated_at = time.time()
         series.updated_at = time.time()
         session.commit()
@@ -250,7 +261,9 @@ def apply_candidate_to_series(
                         or_(MangaSeries.cover_path.is_(None), ~MangaSeries.cover_path.startswith("custom-")),
                     )
                     if automatic:
-                        stmt = stmt.where(MangaSeries.metadata_locked.is_(False), func.coalesce(MangaSeries.cover_path, "") == "")
+                        stmt = stmt.where(MangaSeries.metadata_locked.is_(False))
+                        if not overwrite_with_bangumi:
+                            stmt = stmt.where(func.coalesce(MangaSeries.cover_path, "") == "")
                     cover_downloaded = bool(session.execute(stmt.values(cover_path=filename)).rowcount)
                     session.commit()
                 finally:
@@ -347,9 +360,9 @@ def has_due_retries() -> bool:
     return bool(_select_scrape_targets(1, False, retry_only=True))
 
 
-def _auto_match(sid: int, title: str, queries: list[str], sync: bool) -> dict:
+def _auto_match(sid: int, title: str, queries: list[str], sync: bool, use_ai: bool = False) -> dict:
     """
-    入库与批量任务共用匹配、冲突处理和指数退避。相近的不同条目交由人工判断。
+    入库与批量任务共用匹配、冲突处理和指数退避。开启 use_ai 时会在未命中或歧义时调用 AI 清洗与消歧。
     """
     result = {"series_id": sid, "title": title, "status": "missed", "message": "没有匹配结果"}
     try:
@@ -361,34 +374,79 @@ def _auto_match(sid: int, title: str, queries: list[str], sync: bool) -> dict:
             }
         failures = {}
         ambiguous = False
+        ai_cleaned: dict | None = None
+        ai_attempted = False
         preferred = load_manga_settings().preferred_sources
         order = dict.fromkeys(key for key in [*preferred, *SOURCES] if key in SOURCES)
         for source in ([bound["source"]] if bound else order):
             best = bound
+            low_pool: list[dict] = []
             if not best:
-                for query in queries:
+                queue = list(queries)
+                seen_queries = {q.strip().lower() for q in queue if q and q.strip()}
+                idx = 0
+                while idx < len(queue):
+                    query = queue[idx]
+                    idx += 1
                     candidates, errors = search_metadata_candidates(query, sources=[source], limit_per_source=5)
                     if errors:
                         failures.update(errors)
                         break
-                    if not candidates:
-                        continue
-                    ranked = sorted(((max(title_match_score(q, c) for q in queries), c) for c in candidates),
-                                    key=lambda pair: pair[0], reverse=True)
-                    score, first = ranked[0]
-                    result.update(score=score, matched_title=first.get("title"))
-                    if score < AUTO_MATCH_THRESHOLD:
-                        result.update(status="low_confidence", message="标题匹配度不足")
-                        continue
-                    if any(score - other < .05 and c["id"] != first["id"] for other, c in ranked[1:]):
-                        ambiguous = True
-                        break
-                    best = first
-                    break
+                    if candidates:
+                        ranked = sorted(((max(title_match_score(q, c) for q in queue), c) for c in candidates),
+                                        key=lambda pair: pair[0], reverse=True)
+                        score, first = ranked[0]
+                        result.update(score=score, matched_title=first.get("title"))
+                        if score >= AUTO_MATCH_THRESHOLD and not any(
+                            score - other < .05 and c["id"] != first["id"] for other, c in ranked[1:]
+                        ):
+                            best = first
+                            break
+                        if score < AUTO_MATCH_THRESHOLD:
+                            result.update(status="low_confidence", message="标题匹配度不足")
+                        else:
+                            ambiguous = True
+                        for _, cand in ranked:
+                            if not any(existing["id"] == cand["id"] for existing in low_pool):
+                                low_pool.append(cand)
+                    if not best and idx >= len(queue) and use_ai and not ai_attempted:
+                        ai_attempted = True
+                        try:
+                            from app.adapters.external.manga_identify import clean_scrape_query
+
+                            ai_cleaned = clean_scrape_query(title)
+                            for alt in (ai_cleaned["query"], *ai_cleaned["alt_queries"]):
+                                if alt and alt.strip().lower() not in seen_queries:
+                                    seen_queries.add(alt.strip().lower())
+                                    queue.append(alt.strip())
+                        except (ValueError, OSError):
+                            pass
+                if not best and use_ai and low_pool:
+                    try:
+                        from app.adapters.external.manga_identify import pick_best_candidate
+
+                        picked = pick_best_candidate(
+                            title,
+                            low_pool,
+                            author=ai_cleaned.get("author") if ai_cleaned else None,
+                            year=ai_cleaned.get("year") if ai_cleaned else None,
+                        )
+                        if picked is not None:
+                            best = low_pool[picked]
+                            ambiguous = False
+                            result["ai_picked"] = True
+                    except (ValueError, OSError):
+                        pass
             if not best:
                 continue
             try:
-                applied = apply_candidate_to_series(sid, best, lock=False, sync_comicinfo=sync)
+                applied = apply_candidate_to_series(
+                    sid,
+                    best,
+                    lock=False,
+                    sync_comicinfo=sync,
+                    ai_picked=bool(result.get("ai_picked")),
+                )
             except BangumiError as error:
                 failures[source] = str(error)
                 continue
@@ -421,7 +479,7 @@ def _auto_match(sid: int, title: str, queries: list[str], sync: bool) -> dict:
 
 
 def scrape_unmatched_series(*, limit: int = 20, force: bool = False, series_id: int | None = None,
-                            sync: bool | None = None, retry_only: bool = False) -> dict[str, Any]:
+                            sync: bool | None = None, retry_only: bool = False, use_ai: bool = False) -> dict[str, Any]:
     """
     按队列顺序处理一批系列，单系列错误不影响后续任务。
     """
@@ -436,7 +494,7 @@ def scrape_unmatched_series(*, limit: int = 20, force: bool = False, series_id: 
         for index, (sid, title, queries) in enumerate(targets, start=1):
             checkpoint(processed=index - 1, total=len(targets), current_title=title)
             _update_scrape_state(current_title=title)
-            result = _auto_match(sid, title, queries, sync)
+            result = _auto_match(sid, title, queries, sync, use_ai=use_ai)
             matched += int(result["status"] == "matched")
             details.append(result)
             _update_scrape_state(processed=index, matched=matched, missed=index - matched, details=details[-100:])

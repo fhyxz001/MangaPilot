@@ -9,7 +9,16 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import String, cast, func, or_, select, update
 
-from app.adapters.external.manga_identify import identify_names, list_models, model_config
+from app.adapters.external.manga_identify import (
+    build_classification_rule,
+    clean_scrape_query,
+    identify_names,
+    list_models,
+    model_config,
+    parse_filter_intent,
+    review_health_items,
+    suggest_rename_names,
+)
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.response import ResponseAPIRouter
 from app.application.manga.parser import format_number_label, parse_manga_path
@@ -55,6 +64,93 @@ def ai_models(payload: ModelListQuery | None = None) -> Response[list[str]]:
     except (ValueError, OSError) as exc:
         return Response(success=False, message=str(exc) or '拉取模型列表失败，请检查地址、密钥和网络。')
     return Response(success=True, data=items)
+
+
+class AIPromptRequest(BaseModel):
+    """自然语言 AI 辅助请求，仅包含文本描述。"""
+
+    prompt: str = Field(min_length=1, max_length=300, description='自然语言描述或书名')
+
+
+class AIReviewRequest(BaseModel):
+    """健康检查本页 AI 核对请求，仅发送条目名称。"""
+
+    issue: str = Field(min_length=1, max_length=32, description='检查项标识')
+    titles: list[str] = Field(min_length=1, max_length=30, description='当前页的条目或系列名称')
+
+
+class AILocalRenameItem(BaseModel):
+    """本地重命名 AI 建议的单项输入。"""
+
+    id: int
+    name: str = Field(min_length=1, max_length=300)
+    type: Literal['file', 'dir'] = 'file'
+
+
+class AILocalRenameRequest(BaseModel):
+    """本地重命名 AI 建议请求。"""
+
+    items: list[AILocalRenameItem] = Field(min_length=1, max_length=30)
+    instruction: str = Field(default='', max_length=200)
+
+
+@router.post('/ai/query-clean', summary='用 AI 清洗书名以提升刮削命中率')
+def ai_query_clean(payload: AIPromptRequest) -> Response[dict]:
+    """提取适合元数据刮削源搜索的主标题与别名。"""
+    try:
+        return Response(success=True, data=clean_scrape_query(payload.prompt))
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or 'AI 清洗失败')
+
+
+@router.post('/ai/filter', summary='将自然语言需求转换为智能书架筛选条件')
+def ai_filter(payload: AIPromptRequest) -> Response[dict]:
+    """仅返回白名单内的安全筛选字段。"""
+    try:
+        return Response(success=True, data=parse_filter_intent(payload.prompt))
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or 'AI 解析筛选条件失败')
+
+
+@router.post('/ai/rule', summary='将自然语言描述转换为分类规则草稿')
+def ai_rule(payload: AIPromptRequest) -> Response[dict]:
+    """生成可供用户预览和编辑的分类规则 JSON。"""
+    try:
+        return Response(success=True, data=build_classification_rule(payload.prompt))
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or 'AI 生成规则失败')
+
+
+@router.post('/ai/review', summary='用 AI 核对健康检查当前页条目')
+def ai_review(payload: AIReviewRequest) -> Response[dict]:
+    """返回针对疑似重复/缺编号/未归属条目的简明中文处理建议。"""
+    try:
+        return Response(success=True, data={'summary': review_health_items(payload.issue, payload.titles)})
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or 'AI 核对失败')
+
+
+@router.post('/ai/local-rename', summary='为本地书库批量重命名生成 AI 命名建议')
+def ai_local_rename(payload: AILocalRenameRequest) -> Response[list[dict]]:
+    """仅返回清洗后的建议名，不直接修改磁盘文件。"""
+    from app.application.manga.u115_rename import sanitize_ai_name
+
+    try:
+        suggestions = suggest_rename_names(
+            [{'type': item.type, 'name': item.name} for item in payload.items],
+            instruction=payload.instruction,
+        )
+        rows = [
+            {
+                'id': item.id,
+                'before': item.name,
+                'after': sanitize_ai_name(item.name, suggestions.get(idx, ''), item.type == 'dir'),
+            }
+            for idx, item in enumerate(payload.items)
+        ]
+        return Response(success=True, data=rows)
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or 'AI 生成重命名建议失败')
 
 
 @router.post('/ai/test', summary='使用虚构文件名测试已保存的漫画识别配置')

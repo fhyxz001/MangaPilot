@@ -8,28 +8,39 @@ const open = ref(false)
 const busy = ref(false)
 const error = ref('')
 const token = ref('')
+const activeEngine = ref<'local' | 'ai'>('ai')
+const instruction = ref('')
 const rows = ref<U115RenameRow[]>([])
 const selected = ref<string[]>([])
 const available = computed(() => rows.value.filter(row => !row.reason).map(row => row.id))
 
-async function request(apply: boolean) {
+async function request(apply: boolean, engine: 'local' | 'ai' = activeEngine.value) {
   if (busy.value) return
   busy.value = true
   open.value = true
   error.value = ''
   const preview = token.value
+  const usedEngine = apply ? activeEngine.value : engine
   token.value = ''
   rows.value = []
   try {
     const result = apply
-      ? await mangaU115Api.rename(props.cid, preview, selected.value)
-      : await mangaU115Api.rename(props.cid)
+      ? await mangaU115Api.rename(props.cid, preview, selected.value, usedEngine)
+      : await mangaU115Api.rename(props.cid, '', [], usedEngine, usedEngine === 'ai' ? instruction.value : '')
+    activeEngine.value = result.engine || usedEngine
     token.value = result.token
     rows.value = result.rows
     selected.value = available.value
   } catch (err) {
     const data = (err as { response?: { data?: { message?: string; detail?: string } } }).response?.data
-    error.value = data?.message || data?.detail || (apply ? '未能确认改名结果，请刷新核对' : '读取目录失败，请重试')
+    error.value =
+      data?.message ||
+      data?.detail ||
+      (apply
+        ? '未能确认改名结果，请刷新核对'
+        : usedEngine === 'ai'
+          ? 'AI 识别失败，请检查「设置 → AI 配置」'
+          : '读取目录失败，请重试')
   } finally {
     busy.value = false
     if (apply) emit('refresh')
@@ -38,14 +49,52 @@ async function request(apply: boolean) {
 </script>
 
 <template>
-  <VBtn variant="tonal" color="primary" prepend-icon="mdi-rename-box" :disabled="disabled" @click="request(false)">
-    一键重命名
+  <VBtn size="small" variant="tonal" color="primary" prepend-icon="mdi-creation" :disabled="disabled" @click="request(false, 'ai')">
+    AI 重命名
   </VBtn>
   <VDialog v-model="open" max-width="720" scrollable :persistent="busy">
     <VCard>
-      <VCardTitle>115 网盘 · 一键重命名</VCardTitle>
+      <VCardTitle class="d-flex align-center justify-space-between gap-2">
+        <span>115 网盘 · AI 一键重命名</span>
+        <VChip v-if="token" size="x-small" variant="tonal">
+          {{ activeEngine === 'ai' ? 'AI 识别' : '规则预览' }}
+        </VChip>
+      </VCardTitle>
       <VCardText>
-        <p class="text-body-2 mb-3">只修改当前目录下的文件夹和漫画文件名，保留扩展名，不改图片页或子目录内容。</p>
+        <p class="text-body-2 mb-3">
+          默认使用 AI 识别当前目录下的不正规文件夹和漫画文件名并生成正规名称（仅发送名称、不上传文件内容，保留扩展名，确认后才会改名）。
+        </p>
+        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+          <VBtn
+            size="small"
+            :variant="activeEngine === 'ai' ? 'flat' : 'tonal'"
+            color="primary"
+            :disabled="busy"
+            prepend-icon="mdi-creation"
+            @click="request(false, 'ai')"
+          >
+            AI 重新识别
+          </VBtn>
+          <VBtn
+            size="small"
+            :variant="activeEngine === 'local' ? 'flat' : 'tonal'"
+            :disabled="busy"
+            prepend-icon="mdi-regex"
+            @click="request(false, 'local')"
+          >
+            规则预览
+          </VBtn>
+          <VTextField
+            v-model="instruction"
+            :disabled="busy"
+            density="compact"
+            hide-details
+            maxlength="200"
+            label="AI 补充要求（可选）"
+            placeholder="如：保留汉化组 / 统一简体"
+            style="min-width: 200px; flex: 1"
+          />
+        </div>
         <VProgressLinear v-if="busy" indeterminate color="primary" />
         <VAlert v-else-if="error" type="error" variant="tonal">{{ error }}</VAlert>
         <template v-else>
@@ -90,7 +139,7 @@ async function request(apply: boolean) {
         >
           确认改名（{{ selected.length }}）
         </VBtn>
-        <VBtn v-if="error" color="primary" @click="request(false)">重新预览</VBtn>
+        <VBtn v-if="error" color="primary" @click="request(false, activeEngine)">重新预览</VBtn>
       </VCardActions>
     </VCard>
   </VDialog>

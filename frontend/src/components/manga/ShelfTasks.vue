@@ -15,6 +15,15 @@ const kinds: Record<string, string> = {
   scrape: '元数据刮削',
   follow: '追更与缺卷检查',
   transfer115: '115 迁移',
+  index115: '115 索引同步',
+}
+const scrapeStatusLabels: Record<string, string> = {
+  matched: '已匹配',
+  missed: '未找到',
+  low_confidence: '低置信度',
+  ambiguous: '候选歧义',
+  skipped: '已跳过',
+  error: '失败',
 }
 const labels: Record<string, string> = {
   queued: '等待中',
@@ -101,6 +110,39 @@ watch(page, load, { immediate: true })
               {{ failure.path }} · {{ failure.error }}
             </div>
           </details>
+          <details
+            v-if="Array.isArray(task.progress?.details) && task.progress.details.length"
+            class="text-caption mt-1"
+          >
+            <summary class="cursor-pointer font-weight-medium">
+              查看刮削明细（{{ task.progress.details.length }} 条）
+            </summary>
+            <div class="scrape-log mt-1">
+              <div
+                v-for="(row, index) in task.progress.details"
+                :key="row.series_id ?? index"
+                class="scrape-log__row"
+              >
+                <span class="scrape-log__status" :data-status="row.status">
+                  {{ scrapeStatusLabels[row.status] || row.status }}
+                </span>
+                <router-link
+                  v-if="row.series_id"
+                  :to="{ path: '/manga/detail', query: { id: row.series_id } }"
+                  class="text-decoration-none font-weight-medium"
+                  >{{ row.title }}</router-link
+                >
+                <span v-else class="font-weight-medium">{{ row.title }}</span>
+                <span v-if="row.matched_title" class="text-medium-emphasis">→ {{ row.matched_title }}</span>
+                <span v-if="row.metadata_source" class="text-medium-emphasis">[{{ row.metadata_source }}]</span>
+                <span v-if="row.ai_picked" class="scrape-log__ai">AI</span>
+                <span v-if="row.score != null" class="text-medium-emphasis">
+                  ({{ Math.round(Number(row.score) * 100) }}%)
+                </span>
+                <span v-if="row.message" class="text-medium-emphasis">· {{ row.message }}</span>
+              </div>
+            </div>
+          </details>
         </div>
         <VChip
           size="small"
@@ -121,3 +163,40 @@ watch(page, load, { immediate: true })
     <VPagination v-if="total > 20" v-model="page" :length="Math.ceil(total / 20)" />
   </VCard>
 </template>
+
+<style scoped>
+.scrape-log {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+  padding: 6px 10px;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+.scrape-log__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(var(--v-theme-on-surface), 0.1);
+}
+.scrape-log__row:last-child {
+  border-bottom: 0;
+}
+.scrape-log__status {
+  display: inline-block;
+  padding: 0 6px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+}
+.scrape-log__status[data-status='matched'] {
+  background: var(--mp-ink);
+  color: var(--mp-paper);
+  border-color: var(--mp-ink);
+}
+.scrape-log__ai {
+  padding: 0 4px;
+  font-weight: 700;
+  border: 1px solid var(--mp-ink);
+}
+</style>

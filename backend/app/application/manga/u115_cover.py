@@ -72,14 +72,23 @@ def _match_cover(title: str) -> str | None:
     return None
 
 
-def scrape_cover(scope: str, series: dict[str, Any], source: str, subject_id: str) -> dict[str, Any]:
+def scrape_cover(
+    scope: str,
+    series: dict[str, Any],
+    source: str,
+    subject_id: str,
+    use_ai: bool = False,
+) -> dict[str, Any]:
     """
     自动补齐缺图或按用户指定的候选换图。下载与解码成功后才替换旧封面。
+
+    开启 use_ai 且原名未命中时，调用已配置的 AI 模型清洗检索词后重试一次。
 
     :param scope: 授权账号标识。
     :param series: 当前索引系列。
     :param source: 手选来源，自动匹配时为空。
     :param subject_id: 手选作品编号。
+    :param use_ai: 未命中时是否使用 AI 清洗书名重试。
     :return: 处理状态及本地封面地址。
     """
     target = cover_path(scope, series)
@@ -93,6 +102,18 @@ def scrape_cover(scope: str, series: dict[str, Any], source: str, subject_id: st
         url = candidate.get('remote_cover_url') or candidate.get('cover_url')
     else:
         url = _match_cover(series['title'])
+        if not url and use_ai:
+            try:
+                from app.adapters.external.manga_identify import clean_scrape_query
+
+                cleaned = clean_scrape_query(series.get('raw_name') or series['title'])
+                queries = [cleaned['query'], *cleaned['alt_queries']]
+                for candidate_title in dict.fromkeys(q for q in queries if q and q != series['title']):
+                    url = _match_cover(candidate_title)
+                    if url:
+                        break
+            except (ValueError, OSError):
+                pass
     if not url:
         return {'status': 'missed', 'cover_url': existing}
     content, _ = fetch_cover_image(url)

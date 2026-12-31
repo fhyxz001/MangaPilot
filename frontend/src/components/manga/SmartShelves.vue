@@ -2,7 +2,7 @@
 /** 仅持久化筛选条件，不缓存系列 ID；每次打开书架都按全库当前状态重新查询。 */
 type Filters = Record<string, string | number | boolean>
 type Shelf = { name: string; filters: Filters }
-const props = defineProps<{ filters: Filters }>()
+const props = defineProps<{ filters: Filters; compact?: boolean }>()
 const emit = defineEmits<{ apply: [filters: Filters] }>()
 const storageKey = 'mangapilot.smart-shelves.v1'
 const presets: Shelf[] = [
@@ -47,6 +47,10 @@ const warning = ref('')
 const expanded = ref(false)
 const name = ref('')
 const draft = ref<Filters>({})
+const aiOpen = ref(false)
+const aiPrompt = ref('')
+const aiBusy = ref(false)
+const aiError = ref('')
 const allowed = new Set([
   'q',
   'status',
@@ -105,11 +109,38 @@ const count = computed(
 function toggle() {
   draft.value = { ...current.value }
   name.value = ''
+  aiOpen.value = false
   expanded.value = !expanded.value
+}
+function toggleAi() {
+  expanded.value = false
+  aiOpen.value = !aiOpen.value
 }
 function apply(filters: Filters) {
   emit('apply', normalize(filters))
   expanded.value = false
+  aiOpen.value = false
+}
+async function runAiSearch() {
+  const prompt = aiPrompt.value.trim()
+  if (!prompt || aiBusy.value) return
+  aiBusy.value = true
+  aiError.value = ''
+  try {
+    const api = (await import('@/api')).default
+    const filters = await api.post<Filters>('manga/health/ai/filter', { prompt }, { feedback: 'silent', timeout: 40000 })
+    const cleaned = normalize(filters || {})
+    if (!Object.keys(cleaned).length) {
+      aiError.value = '没有识别出有效筛选条件，请换个说法重试。'
+      return
+    }
+    emit('apply', cleaned)
+    aiOpen.value = false
+  } catch (err) {
+    aiError.value = err instanceof Error ? err.message : 'AI 搜书失败，请检查「设置 → AI 配置」'
+  } finally {
+    aiBusy.value = false
+  }
 }
 const error = computed(() => {
   const f = normalize(draft.value)
@@ -148,8 +179,73 @@ function submit(save: boolean) {
 </script>
 
 <template>
-  <div>
-    <div class="smart-track d-flex align-center gap-2">
+  <div :class="{ 'smart-shelves--compact': compact }">
+    <div v-if="compact" class="d-flex align-center gap-2 flex-nowrap" style="flex: 0 0 auto">
+      <VMenu>
+        <template #activator="{ props: menuProps }">
+          <VBtn
+            v-bind="menuProps"
+            variant="tonal"
+            prepend-icon="mdi-bookshelf"
+            append-icon="mdi-menu-down"
+          >
+            {{ match ? match.name : '预设书架' }}
+          </VBtn>
+        </template>
+        <VList density="compact" min-width="180">
+          <VListItem
+            title="全部漫画"
+            :active="!Object.keys(current).length"
+            @click="apply({})"
+          />
+          <template v-if="saved.length">
+            <VDivider class="my-1" />
+            <VListItem
+              v-for="s in saved"
+              :key="`custom-${s.name}`"
+              :title="s.name"
+              :active="match?.name === s.name"
+              prepend-icon="mdi-bookshelf"
+              @click="apply(s.filters)"
+            >
+              <template #append>
+                <VBtn
+                  icon="mdi-close"
+                  size="x-small"
+                  variant="text"
+                  aria-label="删除书架"
+                  @click.stop="persist(saved.filter(item => item !== s))"
+                />
+              </template>
+            </VListItem>
+          </template>
+          <VDivider class="my-1" />
+          <VListItem
+            v-for="s in presets"
+            :key="s.name"
+            :title="s.name"
+            :active="match?.name === s.name"
+            @click="apply(s.filters)"
+          />
+        </VList>
+      </VMenu>
+      <VBtn
+        color="primary"
+        :variant="expanded || count ? 'flat' : 'tonal'"
+        prepend-icon="mdi-tune-variant"
+        :aria-expanded="expanded"
+        @click="toggle"
+        >筛选{{ count ? ` · ${count}` : '' }}</VBtn
+      >
+      <VBtn
+        :variant="aiOpen ? 'flat' : 'tonal'"
+        color="primary"
+        prepend-icon="mdi-creation"
+        @click="toggleAi"
+        >AI 搜书</VBtn
+      >
+    </div>
+    <div v-else class="smart-track d-flex align-center gap-2">
       <VBtn
         color="primary"
         :variant="expanded || count ? 'flat' : 'tonal'"
@@ -157,6 +253,13 @@ function submit(save: boolean) {
         :aria-expanded="expanded"
         @click="toggle"
         >高级筛选{{ count ? ` · ${count}` : '' }}</VBtn
+      >
+      <VBtn
+        :variant="aiOpen ? 'flat' : 'tonal'"
+        color="primary"
+        prepend-icon="mdi-creation"
+        @click="toggleAi"
+        >AI 搜书</VBtn
       >
       <VChip
         :class="{ 'is-selected': !Object.keys(current).length }"
@@ -184,8 +287,25 @@ function submit(save: boolean) {
         >{{ s.name }}</VChip
       >
     </div>
-    <VAlert v-if="warning" class="mt-2" type="warning" variant="tonal">{{ warning }}</VAlert>
-    <VCard v-if="expanded" class="pa-4 mt-3" variant="outlined">
+    <VAlert v-if="warning" class="mt-2 smart-shelves__panel" type="warning" variant="tonal">{{ warning }}</VAlert>
+    <VCard v-if="aiOpen" class="pa-3 mt-2 smart-shelves__panel" variant="outlined">
+      <form class="d-flex flex-wrap align-center gap-2" @submit.prevent="runAiSearch">
+        <VTextField
+          v-model="aiPrompt"
+          label="用一句话描述想找的漫画"
+          placeholder="例如：2020 年后完结、评分 8 以上、标签含科幻"
+          density="compact"
+          hide-details
+          :disabled="aiBusy"
+          style="min-width: 220px; flex: 1"
+        />
+        <VBtn type="submit" color="primary" :loading="aiBusy" :disabled="!aiPrompt.trim() || aiBusy" prepend-icon="mdi-creation"
+          >生成筛选</VBtn
+        >
+      </form>
+      <div v-if="aiError" role="alert" class="text-error text-body-2 mt-2">{{ aiError }}</div>
+    </VCard>
+    <VCard v-if="expanded" class="pa-4 mt-2 smart-shelves__panel" variant="outlined">
       <div class="fields">
         <VTextField
           v-for="[key, label] in textFields"
@@ -244,6 +364,13 @@ function submit(save: boolean) {
 </template>
 
 <style scoped>
+.smart-shelves--compact {
+  display: contents;
+}
+.smart-shelves__panel {
+  flex: 0 0 100%;
+  inline-size: 100%;
+}
 .smart-track {
   overflow-x: auto;
   padding: 0.25rem 0;

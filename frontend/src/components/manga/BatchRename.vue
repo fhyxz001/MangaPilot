@@ -30,6 +30,8 @@ const success = ref('')
 const page = ref(1)
 const filter = ref('all')
 const confirmed = ref(false)
+const aiSuggestions = ref<Array<{ id: number; before: string; after: string }>>([])
+const aiBusy = ref(false)
 const presets = [
   '{series} - {number_label}',
   '{series} - 第{volume:02}卷',
@@ -59,6 +61,7 @@ function reset() {
   revision++
   plan.value = undefined
   confirmed.value = false
+  aiSuggestions.value = []
   success.value = error.value = ''
   filter.value = 'all'
   page.value = 1
@@ -121,6 +124,31 @@ async function run(apply: boolean) {
     busy.value = false
   }
 }
+async function suggestWithAi() {
+  if (busy.value || aiBusy.value || !plan.value?.rows.length) return
+  if (!window.confirm('将当前页前 30 个文件名发送给已配置的 AI 模型生成命名建议（仅参考，不会直接修改文件），确认继续？')) return
+  aiBusy.value = true
+  error.value = ''
+  try {
+    const slice = plan.value.rows.slice((page.value - 1) * 30, page.value * 30)
+    aiSuggestions.value = await api.post<Array<{ id: number; before: string; after: string }>>(
+      'manga/health/ai/local-rename',
+      {
+        items: slice.map(row => ({
+          id: row.id,
+          name: row.source.split(/[\\/]/).pop() || row.source,
+          type: 'file',
+        })),
+      },
+      { feedback: 'silent', timeout: 60000 },
+    )
+    success.value = `已生成 ${aiSuggestions.value.length} 条 AI 命名建议，可参考上方模板或直接到「辅助识别」处理。`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'AI 建议生成失败，请检查「设置 → AI 配置」'
+  } finally {
+    aiBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -171,6 +199,12 @@ async function run(apply: boolean) {
               : '仅整理普通文件及配套 XML，跳过下载源、未确认的保种文件、原始收藏与冲突项。需要磁盘支持硬链接。'
           }}
         </VAlert>
+        <VAlert v-if="aiSuggestions.length" type="info" variant="tonal" class="mb-3">
+          <div class="font-weight-bold mb-1">AI 命名建议（仅供参考）</div>
+          <div v-for="item in aiSuggestions" :key="item.id" class="text-body-2">
+            {{ item.before }} → <strong>{{ item.after }}</strong>
+          </div>
+        </VAlert>
         <VAlert v-if="error" type="error" variant="tonal" role="alert">{{ error }}</VAlert>
         <VAlert v-if="success" type="success" variant="tonal">{{ success }}</VAlert>
         <template v-if="plan">
@@ -220,6 +254,16 @@ async function run(apply: boolean) {
           :label="`确认${undo ? '撤销整批' : '整理' + scope}（${plan.count} 项）`"
         />
         <VSpacer />
+        <VBtn
+          v-if="plan && plan.rows.length && !undo"
+          variant="tonal"
+          color="primary"
+          prepend-icon="mdi-creation"
+          :loading="aiBusy"
+          :disabled="busy || aiBusy"
+          @click="suggestWithAi"
+          >AI 建议</VBtn
+        >
         <VBtn :disabled="busy || (!undo && !template?.trim())" @click="run(false)">预览检查</VBtn>
         <VBtn variant="flat" color="primary" :disabled="!confirmed || !canRun || busy" @click="run(true)">{{
           undo ? '执行撤销' : '执行整理'

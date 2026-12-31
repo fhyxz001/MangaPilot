@@ -72,3 +72,58 @@ def test_cloud_rename_rechecks_selection_and_reports_partial_failure(monkeypatch
     assert chain.rename_file.call_args_list[0].args == (folder, 'Atlas Vol.01')
     assert chain.rename_file.call_count == 2
     chain.delete_file.assert_not_called()
+
+
+def test_ai_rename_sanitize_and_preview_apply(monkeypatch):
+    """
+    验证 AI 建议清洗（保留原扩展名、拦截非法字符与非漫画文件）以及预览缓存、应用和过期保护。
+    """
+    from app.api.endpoints import manga_u115 as api
+    from app.application.manga.u115_rename import rename_plan_ai, sanitize_ai_name
+
+    assert sanitize_ai_name('星海_第1卷.CBZ', '星海 Vol.01', False) == '星海 Vol.01.CBZ'
+    assert sanitize_ai_name('星海_第1卷.cbz', '星海/Vol.01', False) == '星海_第1卷.cbz'
+    assert sanitize_ai_name('notes.txt', 'notes clean', False) == 'notes.txt'
+    assert sanitize_ai_name('星海_raw', '星海', True) == '星海'
+
+    chain = Mock()
+    folder = FileItem(fileid='101', type='dir', name='[扫图] 银河铁道_第一卷')
+    book = FileItem(fileid='102', type='file', name='[Digital] 银河铁道 第二话.cbz')
+    txt = FileItem(fileid='103', type='file', name='说明.txt')
+    chain.list_files_strict.return_value = [folder, book, txt]
+    monkeypatch.setattr(api, '_account', lambda: ('u115', 'reader'))
+    monkeypatch.setattr(api, 'StorageChain', lambda: chain)
+
+    from app.adapters.external import manga_identify
+
+    def fake_suggest(entries, instruction=''):
+        assert [e['name'] for e in entries] == [folder.name, book.name]
+        return {0: '银河铁道 Vol.01', 1: '银河铁道 Ch.002'}
+
+    monkeypatch.setattr(manga_identify, 'suggest_rename_names', fake_suggest)
+    rows = rename_plan_ai([folder, book, txt])
+    assert [(r['before'], r['after']) for r in rows] == [
+        (book.name, '银河铁道 Ch.002.cbz'),
+        (folder.name, '银河铁道 Vol.01'),
+    ]
+
+    preview = api.rename(api.CloudRenameRequest(cid='55', engine='ai')).data
+    assert preview['engine'] == 'ai'
+    assert len(preview['rows']) == 2
+    chain.rename_file.assert_not_called()
+
+    chain.rename_file.return_value = True
+    applied = api.rename(api.CloudRenameRequest(
+        cid='55',
+        token=preview['token'],
+        ids=['101', '102'],
+        engine='ai',
+    )).data
+    assert applied['engine'] == 'ai'
+    assert all(not r['reason'] for r in applied['rows'])
+    assert chain.rename_file.call_args_list[0].args == (book, '银河铁道 Ch.002.cbz')
+    assert chain.rename_file.call_args_list[1].args == (folder, '银河铁道 Vol.01')
+
+    with pytest.raises(HTTPException) as reused:
+        api.rename(api.CloudRenameRequest(cid='55', token=preview['token'], ids=['101'], engine='ai'))
+    assert reused.value.status_code == 409

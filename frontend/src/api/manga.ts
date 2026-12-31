@@ -395,8 +395,8 @@ export const mangaApi = {
       {},
       { feedback: 'all' },
     ),
-  scrapeAll: (limit = 20, force = false) =>
-    api.post<ScrapeStatus>('manga/metadata/scrape-all', { limit, force }, { feedback: 'all' }),
+  scrapeAll: (limit = 20, force = false, useAi = false) =>
+    api.post<ScrapeStatus>('manga/metadata/scrape-all', { limit, force, use_ai: useAi }, { feedback: 'all' }),
   getScrapeStatus: () => api.get<ScrapeStatus>('manga/metadata/scrape/status', { feedback: 'silent' }),
 
   getIngestCandidates: () =>

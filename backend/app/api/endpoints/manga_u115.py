@@ -7,7 +7,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response as ImageResponse
@@ -31,7 +31,7 @@ from app.application.manga.u115_index import (
     prune_removed_roots,
     u115_account,
 )
-from app.application.manga.u115_rename import rename_plan
+from app.application.manga.u115_rename import _mark_conflicts, rename_plan, rename_plan_ai
 from app.application.storage import StorageHelper
 from app.chain.storage import StorageChain
 from app.db.adapters import manga_reader as progress
@@ -299,6 +299,7 @@ class IndexCoverRequest(BaseModel):
 
     source: str = Field(default='', max_length=24, description='刮削来源')
     subject_id: str = Field(default='', max_length=64, description='来源内的作品编号')
+    use_ai: bool = Field(default=False, description='自动匹配未命中时是否使用 AI 清洗书名重试')
 
 
 @router.post('/index/series/{series_id}/cover', summary='仅刮削 115 索引系列的封面')
@@ -319,7 +320,7 @@ def index_cover(series_id: int, payload: IndexCoverRequest) -> Response[dict]:
     if not detail:
         raise HTTPException(404, '索引已更新，请刷新书架')
     try:
-        result = scrape_cover(scope, detail['series'], payload.source, payload.subject_id)
+        result = scrape_cover(scope, detail['series'], payload.source, payload.subject_id, use_ai=payload.use_ai)
     except (BangumiError, OSError) as exc:
         raise HTTPException(502, '无法获取或保存封面，请稍后重试或更换来源') from exc
     return Response(success=True, data=result)
@@ -362,37 +363,84 @@ class CloudRenameRequest(BaseModel):
     cid: str = Field(pattern=r'^[0-9]{1,24}$', description='当前 115 目录编号')
     token: str = Field(default='', pattern=r'^(?:[0-9a-f]{64})?$', description='预览摘要，留空只预览')
     ids: list[str] = Field(default_factory=list, description='勾选的原始字符串文件或目录编号')
+    engine: Literal['local', 'ai'] = Field(default='local', description='预览识别方式：local 规则或 ai 模型')
+    instruction: str = Field(default='', max_length=200, description='可选的 AI 命名补充要求')
 
 
 _rename_lock = threading.Lock()
+_ai_plans: dict[str, tuple[str, str, str, list[dict[str, str]], float]] = {}
+_AI_PLAN_TTL = 900.0
+_AI_PLAN_LIMIT = 32
+
+
+def _prune_ai_plans(now: float) -> None:
+    """清理过期的 AI 重命名预览缓存，并限制最大条目数。"""
+    expired = [k for k, v in _ai_plans.items() if v[4] <= now]
+    for k in expired:
+        _ai_plans.pop(k, None)
+    while len(_ai_plans) >= _AI_PLAN_LIMIT:
+        oldest = min(_ai_plans, key=lambda k: _ai_plans[k][4])
+        _ai_plans.pop(oldest, None)
 
 
 @router.post('/rename', summary='预览或批量规范当前 115 目录的漫画名称')
 def rename(payload: CloudRenameRequest) -> Response[dict]:
     """
-    重新生成计划并核对账号、目录及目标冲突，逐条返回失败原因。
+    支持本地规则和 AI 模型两种识别方式生成预览；确认执行前核对账号、目录及目标冲突。
 
-    :raises HTTPException: 未授权、预览过期或选择无效
+    :raises HTTPException: 未授权、AI 未配置、预览过期或选择无效
     """
     with _rename_lock:
         ref, scope = _account()
         if not scope:
             raise HTTPException(403, '请先授权 115 网盘')
+        now = time.monotonic()
+        _prune_ai_plans(now)
         items = _children(ref, payload.cid)
-        rows = rename_plan(items)
-        token = hashlib.sha256(json.dumps([ref, scope, payload.cid, rows]).encode()).hexdigest()
-        if _account() != (ref, scope):
-            raise HTTPException(409, '授权已变更，请刷新目录')
+        item_map = {str(item.fileid): item for item in items}
+
         if not payload.token:
-            return Response(success=True, data={'rows': rows, 'token': token})
-        if token != payload.token:
-            raise HTTPException(409, '目录或授权已变化，请重新预览')
+            if payload.engine == 'ai':
+                try:
+                    rows = rename_plan_ai(items, instruction=payload.instruction)
+                except (ValueError, OSError) as exc:
+                    raise HTTPException(422, str(exc) or 'AI 识别失败，请检查 AI 配置') from exc
+                if _account() != (ref, scope):
+                    raise HTTPException(409, '授权已变更，请刷新目录')
+                token = hashlib.sha256(json.dumps([ref, scope, payload.cid, 'ai', now, rows]).encode()).hexdigest()
+                _ai_plans[token] = (ref, scope, payload.cid, rows, now + _AI_PLAN_TTL)
+                return Response(success=True, data={'rows': rows, 'token': token, 'engine': 'ai'})
+            rows = rename_plan(items)
+            token = hashlib.sha256(json.dumps([ref, scope, payload.cid, rows]).encode()).hexdigest()
+            if _account() != (ref, scope):
+                raise HTTPException(409, '授权已变更，请刷新目录')
+            return Response(success=True, data={'rows': rows, 'token': token, 'engine': 'local'})
+
+        if payload.engine == 'ai':
+            cached = _ai_plans.get(payload.token)
+            if not cached or cached[0] != ref or cached[1] != scope or cached[2] != payload.cid or cached[4] <= now:
+                raise HTTPException(409, 'AI 预览已过期或授权已变更，请重新识别')
+            saved_rows = cached[3]
+            if any(row['id'] not in item_map or item_map[row['id']].name != row['before'] for row in saved_rows):
+                _ai_plans.pop(payload.token, None)
+                raise HTTPException(409, '目录内容已变化，请重新预览')
+            rows = _mark_conflicts([dict(row) for row in saved_rows], items)
+        else:
+            rows = rename_plan(items)
+            token = hashlib.sha256(json.dumps([ref, scope, payload.cid, rows]).encode()).hexdigest()
+            if _account() != (ref, scope):
+                raise HTTPException(409, '授权已变更，请刷新目录')
+            if token != payload.token:
+                raise HTTPException(409, '目录或授权已变化，请重新预览')
+
         selected = set(payload.ids)
         if not selected or not selected.issubset({row['id'] for row in rows if not row['reason']}):
             raise HTTPException(400, '请选择无冲突的待改名资源')
         targets = [row for row in rows if row['id'] in selected]
-        _apply_names(targets, {str(item.fileid): item for item in items}, (ref, scope))
-        return Response(success=True, data={'rows': targets, 'token': ''})
+        if payload.engine == 'ai':
+            _ai_plans.pop(payload.token, None)
+        _apply_names(targets, item_map, (ref, scope))
+        return Response(success=True, data={'rows': targets, 'token': '', 'engine': payload.engine})
 
 
 def _apply_names(rows: list[dict[str, str]], items: dict[str, FileItem], account: tuple[str, str]) -> None:

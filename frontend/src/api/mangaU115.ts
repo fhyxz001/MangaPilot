@@ -54,6 +54,7 @@ export interface U115RenameRow {
 export interface U115RenameResult {
   token: string
   rows: U115RenameRow[]
+  engine?: 'local' | 'ai'
 }
 
 export interface U115RestorePayload {
@@ -152,8 +153,12 @@ export const mangaU115Api = {
   qr: () => api.post<U115QrResult>(`${root}/qr`, {}, quiet),
   poll: (ticket: string) => api.post<U115PollResult>(`${root}/poll`, { ticket }, quiet),
   disconnect: () => api.post<Record<string, never>>(`${root}/disconnect`, {}, quiet),
-  rename: (cid: string, token = '', ids: string[] = []) =>
-    api.post<U115RenameResult>(`${root}/rename`, { cid, token, ids }, { ...quiet, timeout: 300000 }),
+  rename: (cid: string, token = '', ids: string[] = [], engine: 'local' | 'ai' = 'local', instruction = '') =>
+    api.post<U115RenameResult>(
+      `${root}/rename`,
+      { cid, token, ids, engine, ...(instruction.trim() ? { instruction: instruction.trim() } : {}) },
+      { ...quiet, timeout: 300000 },
+    ),
   files: (cid = '0', refresh = false) =>
     api.get<U115Listing>(`${root}/files`, {
       ...quiet,
@@ -177,10 +182,10 @@ export const mangaU115Api = {
     api.get<U115IndexSeriesList>(`${root}/index/series`, { ...quiet, params }),
   getIndexSeriesDetail: (seriesId: number) =>
     api.get<U115IndexSeriesDetail>(`${root}/index/series/${seriesId}`, quiet),
-  scrapeIndexCover: (seriesId: number, candidate?: { source: string; id: string }) =>
+  scrapeIndexCover: (seriesId: number, candidate?: { source: string; id: string }, useAi = false) =>
     api.post<{ status: 'saved' | 'skipped' | 'missed'; cover_url: string | null }>(
       `${root}/index/series/${seriesId}/cover`,
-      candidate ? { source: candidate.source, subject_id: String(candidate.id) } : {},
+      candidate ? { source: candidate.source, subject_id: String(candidate.id) } : { use_ai: useAi },
       { ...quiet, timeout: 120000 },
     ),
 }

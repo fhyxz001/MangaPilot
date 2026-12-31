@@ -301,11 +301,16 @@ async function purgeMissing() {
   await loadActiveTab()
 }
 
-async function scrapeAllUnmatched() {
+async function scrapeAllUnmatched(useAi = false, force = false) {
   if (scrapingAll.value || isScraping.value) return
+  if (
+    useAi &&
+    !window.confirm('未命中或存在相近候选时，将把漫画标题发送给已配置的 AI 模型清洗检索词并消歧（不上传文件内容），确认继续？')
+  )
+    return
   scrapingAll.value = true
   try {
-    const status = await mangaApi.scrapeAll()
+    const status = await mangaApi.scrapeAll(force ? 200 : 20, force, useAi)
     if (stats.value) stats.value.scrape = { ...stats.value.scrape, ...status }
     else await loadStats()
     tasksRevision.value++
@@ -404,7 +409,19 @@ onDeactivated(() => {
             title="刮削未匹配漫画"
             prepend-icon="mdi-auto-fix"
             :disabled="scrapingAll || isScraping"
-            @click="scrapeAllUnmatched"
+            @click="scrapeAllUnmatched(false, false)"
+          />
+          <VListItem
+            title="AI 刮削未匹配漫画"
+            prepend-icon="mdi-creation"
+            :disabled="scrapingAll || isScraping"
+            @click="scrapeAllUnmatched(true, false)"
+          />
+          <VListItem
+            title="强制刷新 Bangumi 封面与元数据"
+            prepend-icon="mdi-image-refresh-outline"
+            :disabled="scrapingAll || isScraping"
+            @click="scrapeAllUnmatched(false, true)"
           />
           <VListItem
             v-if="!picking"
@@ -487,109 +504,41 @@ onDeactivated(() => {
         <VTab value="review">待整理中心</VTab>
         <VTab value="tasks">任务中心</VTab>
       </VTabs>
-      <div v-if="activeTab === 'shelf'" class="shelf-toolbar mt-3 mb-2">
-        <div class="shelf-search">
-          <VTextField
-            v-model="searchQuery"
-            placeholder="搜索漫画、作者或标签"
-            aria-label="搜索漫画、别名、作者或标签"
-            prepend-inner-icon="mdi-magnify"
-            density="compact"
-            hide-details
-            clearable
-            class="shelf-query"
-            @click:prepend-inner="search"
-            @keyup.enter="search"
-            @click:clear="clearSearch"
-          />
-          <VSelect
-            v-model="sortBy"
-            :items="[
-              { title: '最近阅读', value: 'last_read' },
-              { title: '最近更新', value: 'updated_at' },
-              { title: '评分', value: 'rating' },
-              { title: '标题', value: 'title' },
-              { title: '最新收录', value: 'created_at' },
-              { title: '空间从大到小', value: 'size' },
-              { title: '年份', value: 'year' },
-            ]"
-            density="compact"
-            hide-details
-            aria-label="书架排序"
-          />
-          <VBtn
-            class="d-md-none"
-            variant="outlined"
-            size="small"
-            prepend-icon="mdi-filter-variant"
-            :aria-expanded="mobileFiltersOpen"
-            @click="mobileFiltersOpen = !mobileFiltersOpen"
-          >
-            筛选
-          </VBtn>
-        </div>
-
-        <div class="shelf-filter-row" :class="{ 'shelf-filter-row--open': mobileFiltersOpen }">
-          <div class="filter-group" role="group" aria-label="存储位置">
-            <span class="filter-label">位置</span>
-            <VChip
-              v-for="opt in [
-                { label: '全部', value: 'all' },
-                { label: '本地', value: 'local' },
-                { label: '115 云书架', value: 'cloud115' },
-              ]"
-              :key="opt.value"
-              size="small"
-              class="filter-chip"
-              :class="{ 'is-selected': storageFilter === opt.value }"
-              :aria-pressed="storageFilter === opt.value"
-              @click="storageFilter = opt.value"
-            >
-              {{ opt.label }}
-            </VChip>
-          </div>
-
-          <div class="filter-group" role="group" aria-label="评分区间">
-            <span class="filter-label">评分</span>
-            <VChip
-              v-for="opt in [
-                { label: '全部', value: 'all' },
-                { label: '8+', value: '8+' },
-                { label: '7–8', value: '7-8' },
-                { label: '<7', value: '<7' },
-              ]"
-              :key="opt.value"
-              size="small"
-              class="filter-chip"
-              :class="{ 'is-selected': ratingRange === opt.value }"
-              :aria-pressed="ratingRange === opt.value"
-              @click="ratingRange = opt.value"
-            >
-              {{ opt.label }}
-            </VChip>
-          </div>
-
-          <div class="filter-group filter-tag-group">
-            <span class="filter-label">标签</span>
-            <VCombobox
-              v-model="tagFilter"
-              :items="knownTags"
-              placeholder="输入或选择标签"
-              density="compact"
-              hide-details
-              clearable
-              style="min-width: 140px; max-width: 220px"
-              @keyup.enter="search"
-              @update:model-value="search"
-            />
-          </div>
-
-          <VBtn v-if="hasActiveFilters" size="small" variant="text" prepend-icon="mdi-close" @click="resetAllFilters">
-            清空筛选
-          </VBtn>
-        </div>
+      <div v-if="activeTab === 'shelf'" class="d-flex flex-wrap align-center gap-2 mt-3">
+        <VTextField
+          v-model="searchQuery"
+          placeholder="搜索漫画、作者或标签"
+          aria-label="搜索漫画、别名、作者或标签"
+          prepend-inner-icon="mdi-magnify"
+          density="compact"
+          hide-details
+          clearable
+          style="min-width: 180px; flex: 1 1 220px"
+          @click:prepend-inner="search"
+          @keyup.enter="search"
+          @click:clear="clearSearch"
+        />
+        <VSelect
+          v-model="sortBy"
+          :items="[
+            { title: '最近阅读', value: 'last_read' },
+            { title: '最近更新', value: 'updated_at' },
+            { title: '评分', value: 'rating' },
+            { title: '标题', value: 'title' },
+            { title: '最新收录', value: 'created_at' },
+            { title: '空间从大到小', value: 'size' },
+            { title: '年份', value: 'year' },
+          ]"
+          density="compact"
+          hide-details
+          aria-label="书架排序"
+          style="width: 145px; flex: 0 0 auto"
+        />
+        <SmartShelves compact :filters="filters" @apply="setFilters" />
+        <VBtn v-if="hasActiveFilters" variant="text" prepend-icon="mdi-close" @click="resetAllFilters">
+          清空
+        </VBtn>
       </div>
-      <SmartShelves v-if="activeTab === 'shelf'" :filters="filters" @apply="setFilters" />
     </VCard>
 
     <!-- 书架网格 -->

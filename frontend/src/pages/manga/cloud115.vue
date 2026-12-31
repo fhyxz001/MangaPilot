@@ -66,6 +66,12 @@ const coverBusy = ref(false)
 const coverStop = ref(false)
 const coverReport = ref('')
 const coverTarget = ref<U115IndexSeries | null>(null)
+const indexDirty = ref(false)
+
+function onCloudRenamed() {
+  indexDirty.value = true
+  void loadDirectory(currentCid.value, true)
+}
 const coverKeyword = ref('')
 const coverCandidates = ref<MetadataCandidate[]>([])
 const coverHint = ref('')
@@ -79,8 +85,9 @@ function updateCover(id: number, url: string) {
 }
 
 /** 固定启动时的筛选条件，逐页串行处理；停止时只等待当前请求。 */
-async function fillCovers() {
+async function fillCovers(useAi = false) {
   if (coverBusy.value || !indexTotal.value) return
+  if (useAi && !window.confirm('自动匹配未命中时，将把系列名称发送给已配置的 AI 模型清洗检索词（不会上传图片或文件内容），确认继续？')) return
   const filter = { q: indexQuery.value?.trim() || undefined, root_cid: indexRootFilter.value, sort: indexSort.value }
   coverBusy.value = true
   coverStop.value = false
@@ -96,7 +103,7 @@ async function fillCovers() {
         if (!item.cover_url) {
           coverReport.value = `${summary()} · 正在匹配《${item.title}》`
           try {
-            const data = await mangaU115Api.scrapeIndexCover(item.id)
+            const data = await mangaU115Api.scrapeIndexCover(item.id, undefined, useAi)
             if (data.cover_url) updateCover(item.id, data.cover_url)
             if (data.status === 'saved') saved++
             if (data.status === 'missed') missed++
@@ -712,25 +719,12 @@ onBeforeUnmount(() => {
             prepend-icon="mdi-database-refresh-outline"
             :loading="isIndexRunning"
             :disabled="!indexConfig.dirs.length"
-            @click="triggerSync()"
+            @click="indexDirty = false; triggerSync()"
           >
             更新索引
           </VBtn>
           <VBtn variant="tonal" prepend-icon="mdi-cube-scan" @click="show3D = true">3D 书架</VBtn>
-          <VBtn
-            variant="text"
-            icon="mdi-cog-outline"
-            aria-label="索引设置"
-            title="索引设置"
-            @click="openConfigDialog"
-          />
           <MoreActions compact label="网盘操作">
-            <VListItem
-              v-if="activeTab === 'browse'"
-              title="刷新当前目录"
-              prepend-icon="mdi-refresh"
-              @click="loadDirectory(currentCid, true)"
-            />
             <VListItem title="索引与定时设置" prepend-icon="mdi-cog-outline" @click="openConfigDialog" />
             <VDivider class="my-1" />
             <VListItem title="断开 115 授权" class="text-error" prepend-icon="mdi-link-off" @click="disconnect" />
@@ -812,93 +806,109 @@ onBeforeUnmount(() => {
 
     <!-- 已授权：索引书架 / 网盘目录 -->
     <template v-else>
-      <VCard class="mb-3 px-3 pt-2 pb-1">
+      <VCard class="mb-4 pa-3">
         <VTabs v-model="activeTab" density="compact" color="primary">
           <VTab value="index" prepend-icon="mdi-bookshelf">索引书架（{{ indexStatus?.series_count ?? 0 }}）</VTab>
-          <VTab value="browse" prepend-icon="mdi-folder-cog-outline">网盘目录（配置漫画目录）</VTab>
+          <VTab value="browse" prepend-icon="mdi-folder-cog-outline">网盘目录</VTab>
         </VTabs>
+        <div v-if="activeTab === 'index'" class="d-flex flex-wrap align-center gap-2 mt-3">
+          <VTextField
+            v-model="indexQuery"
+            placeholder="搜索索引漫画、作者或路径"
+            prepend-inner-icon="mdi-magnify"
+            density="compact"
+            hide-details
+            clearable
+            style="min-width: 180px; flex: 1 1 220px"
+            @keyup.enter="searchIndex"
+            @click:prepend-inner="searchIndex"
+            @click:clear="searchIndex"
+          />
+          <VSelect
+            v-model="indexSort"
+            :items="[
+              { title: '最近更新', value: 'updated_at' },
+              { title: '标题', value: 'title' },
+              { title: '卷话数', value: 'books' },
+              { title: '体积从大到小', value: 'size' },
+              { title: '最近索引', value: 'indexed_at' },
+            ]"
+            density="compact"
+            hide-details
+            style="width: 145px; flex: 0 0 auto"
+          />
+          <VSelect
+            v-if="indexConfig.dirs.length"
+            v-model="indexRootFilter"
+            :items="[
+              { title: '全部目录', value: '' },
+              ...indexConfig.dirs.map(dir => ({ title: dir.name, value: dir.cid })),
+            ]"
+            density="compact"
+            hide-details
+            style="width: 150px; flex: 0 0 auto"
+          />
+          <VBtn v-if="coverBusy && !coverTarget" variant="outlined" :disabled="coverStop" @click="coverStop = true">
+            {{ coverStop ? '正在停止…' : '停止刮削' }}
+          </VBtn>
+          <VMenu v-else>
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                prepend-icon="mdi-image-search-outline"
+                append-icon="mdi-menu-down"
+                variant="tonal"
+                :disabled="!indexTotal || loadingIndex || syncing || coverBusy"
+              >
+                补齐封面
+              </VBtn>
+            </template>
+            <VList density="compact">
+              <VListItem
+                prepend-icon="mdi-image-search-outline"
+                title="自动补齐封面"
+                subtitle="按当前书名匹配刮削源"
+                @click="fillCovers(false)"
+              />
+              <VListItem
+                prepend-icon="mdi-creation"
+                title="AI 补齐封面"
+                subtitle="未命中时用 AI 清洗书名重试"
+                @click="fillCovers(true)"
+              />
+            </VList>
+          </VMenu>
+        </div>
+        <div v-if="activeTab === 'index' && coverReport" class="text-caption text-medium-emphasis mt-2" role="status">
+          {{ coverReport }}
+        </div>
       </VCard>
 
       <!-- Tab 1: 本地索引书架（零网盘请求） -->
       <div v-if="activeTab === 'index'">
-        <VCard class="pa-3 mb-3">
-          <div class="d-flex flex-wrap align-center gap-2">
-            <VTextField
-              v-model="indexQuery"
-              placeholder="搜索索引漫画、作者或路径"
-              prepend-inner-icon="mdi-magnify"
-              density="compact"
-              hide-details
-              clearable
-              style="min-width: 220px; flex: 1"
-              @keyup.enter="searchIndex"
-              @click:prepend-inner="searchIndex"
-              @click:clear="searchIndex"
-            />
-            <VSelect
-              v-model="indexSort"
-              :items="[
-                { title: '最近更新', value: 'updated_at' },
-                { title: '标题', value: 'title' },
-                { title: '卷话数', value: 'books' },
-                { title: '体积从大到小', value: 'size' },
-                { title: '最近索引', value: 'indexed_at' },
-              ]"
-              density="compact"
-              hide-details
-              style="max-width: 170px"
-            />
-            <VBtn v-if="coverBusy && !coverTarget" variant="outlined" :disabled="coverStop" @click="coverStop = true">
-              {{ coverStop ? '正在停止…' : '停止刮削' }}
-            </VBtn>
-            <VBtn v-else prepend-icon="mdi-image-search-outline" variant="tonal"
-              :disabled="!indexTotal || loadingIndex || syncing || coverBusy" @click="fillCovers">补齐缺失封面</VBtn>
-          </div>
-          <div class="text-caption text-medium-emphasis mt-2">按当前目录和搜索词处理所有页，仅在本地缓存封面，不修改网盘文件。离开页面将停止批量刮削。</div>
-          <div v-if="coverReport" class="text-body-2 mt-2" role="status">{{ coverReport }}</div>
-          <div v-if="indexConfig.dirs.length" class="d-flex flex-wrap align-center gap-2 mt-2">
-            <VChip
-              size="small"
-              :variant="indexRootFilter === '' ? 'flat' : 'outlined'"
-              :color="indexRootFilter === '' ? 'primary' : undefined"
-              @click="indexRootFilter = ''"
-            >
-              全部目录
-            </VChip>
-            <VChip
-              v-for="dir in indexConfig.dirs"
-              :key="dir.cid"
-              size="small"
-              prepend-icon="mdi-folder-outline"
-              :variant="indexRootFilter === dir.cid ? 'flat' : 'outlined'"
-              :color="indexRootFilter === dir.cid ? 'primary' : undefined"
-              @click="indexRootFilter = dir.cid"
-            >
-              {{ dir.name }}
-            </VChip>
-          </div>
-        </VCard>
+        <div class="d-flex flex-wrap align-center gap-2 mb-3">
+          <span class="mp-canvas-pill num text-body-2">共 {{ indexTotal }} 部</span>
+          <span class="text-caption text-medium-emphasis">仅在本地缓存封面，不修改网盘文件</span>
+        </div>
 
         <VProgressLinear v-if="loadingIndex" indeterminate color="primary" class="mb-3" />
 
-        <VRow v-if="indexSeries.length" dense>
-          <VCol v-for="item in indexSeries" :key="item.id" cols="12" sm="6" md="4" lg="3">
-            <VCard
-              class="h-100 d-flex flex-column cloud-index-card"
-              variant="outlined"
-              hover
-              @click="openSeriesDetail(item)"
-            >
-              <div class="cloud-cover">
-                <VImg v-if="item.cover_url" :src="item.cover_url" :alt="item.title" height="100%" />
-                <VIcon v-else icon="mdi-book-image-outline" size="54" />
-              </div>
-              <VCardText class="flex-grow-1 pb-2">
-                <div class="d-flex align-start justify-space-between gap-2 mb-1">
-                  <div class="text-subtitle-1 font-weight-bold text-truncate" :title="item.title">
-                    {{ item.title }}
-                  </div>
-                  <span class="mp-speech-badge flex-shrink-0">
+        <div v-if="indexSeries.length" class="cloud-shelf-grid">
+          <div v-for="item in indexSeries" :key="item.id" class="cloud-shelf-cell">
+            <VCard class="h-100 d-flex flex-column cursor-pointer manga-card" hover @click="openSeriesDetail(item)">
+              <div class="mp-cover-frame cloud-cover-frame">
+                <VImg v-if="item.cover_url" :src="item.cover_url" :alt="item.title" cover height="100%">
+                  <template #placeholder>
+                    <div class="d-flex align-center justify-center fill-height">
+                      <VIcon icon="mdi-book-image-outline" size="36" color="grey" />
+                    </div>
+                  </template>
+                </VImg>
+                <div v-else class="d-flex align-center justify-center fill-height">
+                  <VIcon icon="mdi-book-image-outline" size="42" color="grey" />
+                </div>
+                <div class="cloud-cover-badges">
+                  <span class="mp-speech-badge">
                     {{
                       item.picture_count > 0 && item.book_count === 1
                         ? `${item.picture_count} 页`
@@ -906,35 +916,49 @@ onBeforeUnmount(() => {
                     }}
                   </span>
                 </div>
-                <div class="text-caption text-medium-emphasis text-truncate mb-2" :title="item.path">
-                  <VIcon icon="mdi-folder-outline" size="13" class="me-1" />{{ item.root_name }} · {{ item.path }}
+              </div>
+              <div class="pa-2 flex-grow-1 d-flex flex-column">
+                <div class="text-body-2 font-weight-bold cloud-card-title" :title="item.title">
+                  {{ item.title }}
                 </div>
-                <div class="d-flex flex-wrap align-center gap-2 text-caption text-medium-emphasis">
-                  <span v-if="item.author">{{ item.author }}</span>
-                  <span v-if="item.total_size" class="num">{{ formatSize(item.total_size) }}</span>
+                <div class="text-caption text-medium-emphasis text-truncate mt-1" :title="item.path">
+                  {{ item.author || item.root_name }}
+                  <span v-if="item.total_size" class="num"> · {{ formatSize(item.total_size) }}</span>
                 </div>
-              </VCardText>
-              <VDivider />
-              <VCardActions class="cloud-actions flex-wrap px-3 py-2">
-                <VBtn
-                  size="small"
-                  color="primary"
-                  variant="tonal"
-                  prepend-icon="mdi-book-open-page-variant-outline"
-                  :disabled="!item.first_book_id"
-                  @click.stop="openIndexedReader(item.first_book_id, item.first_book_cid)"
-                >
-                  阅读
-                </VBtn>
-                <VSpacer />
-                <VBtn size="small" variant="text" :disabled="coverBusy" @click.stop="pickCover(item)">
-                  {{ item.cover_url ? '换封面' : '刮削封面' }}
-                </VBtn>
-                <VBtn size="small" variant="text" @click.stop="openSeriesDetail(item)">选卷</VBtn>
-              </VCardActions>
+                <div class="d-flex align-center gap-1 mt-auto pt-2">
+                  <VBtn
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                    prepend-icon="mdi-book-open-page-variant-outline"
+                    :disabled="!item.first_book_id"
+                    @click.stop="openIndexedReader(item.first_book_id, item.first_book_cid)"
+                  >
+                    阅读
+                  </VBtn>
+                  <VSpacer />
+                  <VBtn
+                    size="x-small"
+                    variant="text"
+                    icon="mdi-image-edit-outline"
+                    :title="item.cover_url ? '换封面' : '刮削封面'"
+                    :aria-label="item.cover_url ? '换封面' : '刮削封面'"
+                    :disabled="coverBusy"
+                    @click.stop="pickCover(item)"
+                  />
+                  <VBtn
+                    size="x-small"
+                    variant="text"
+                    icon="mdi-format-list-bulleted"
+                    title="选卷"
+                    aria-label="选卷"
+                    @click.stop="openSeriesDetail(item)"
+                  />
+                </div>
+              </div>
             </VCard>
-          </VCol>
-        </VRow>
+          </div>
+        </div>
 
         <VCard v-else-if="!loadingIndex" class="pa-8 text-center" variant="outlined">
           <div class="mp-empty-bubble mb-4">
@@ -999,6 +1023,22 @@ onBeforeUnmount(() => {
           </div>
         </VCard>
 
+        <VAlert v-if="indexDirty" type="info" variant="tonal" class="mb-3">
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+            <span>网盘名称已变更，更新索引后「索引书架」才会显示新名称。</span>
+            <VBtn
+              size="small"
+              color="primary"
+              variant="flat"
+              prepend-icon="mdi-database-refresh-outline"
+              :loading="isIndexRunning"
+              :disabled="!indexConfig.dirs.length"
+              @click="indexDirty = false; triggerSync()"
+            >
+              立即更新索引
+            </VBtn>
+          </div>
+        </VAlert>
         <VCard variant="outlined">
           <div class="cloud-toolbar d-flex flex-wrap align-center justify-space-between gap-2 px-4 py-3">
             <div class="d-flex flex-wrap align-center gap-1">
@@ -1032,13 +1072,13 @@ onBeforeUnmount(() => {
                 :prepend-icon="isCurrentDirConfigured ? 'mdi-folder-check-outline' : 'mdi-folder-plus-outline'"
                 @click="toggleCurrentDir"
               >
-                {{ isCurrentDirConfigured ? '当前目录已设为漫画目录' : '将当前目录设为漫画目录' }}
+                {{ isCurrentDirConfigured ? '已设为漫画目录' : '设为漫画目录' }}
               </VBtn>
               <U115RenameDialog
                 :key="currentCid"
                 :cid="currentCid"
                 :disabled="loadingFiles || !!restoreKey || !!error"
-                @refresh="loadDirectory(currentCid, true)"
+                @refresh="onCloudRenamed"
               />
               <VBtn
                 variant="text"
@@ -1347,6 +1387,39 @@ onBeforeUnmount(() => {
 .cloud-toolbar {
   border-bottom: var(--mp-frame-border);
   background: var(--mp-tone-soft), var(--mp-paper);
+}
+.cloud-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 14px;
+}
+.cloud-shelf-cell {
+  min-width: 0;
+}
+.cloud-cover-frame {
+  position: relative;
+}
+.cloud-cover-badges {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cloud-card-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+  min-height: 2.6em;
+}
+@media (max-width: 600px) {
+  .cloud-shelf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 .cloud-cover {
   display: grid;

@@ -51,6 +51,8 @@ const error = ref('')
 const message = ref('')
 const busy = ref(false)
 const preview = ref<Preview>()
+const aiPrompt = ref('')
+const aiBusy = ref(false)
 const payload = computed(() =>
   draft.value
     ? {
@@ -101,6 +103,31 @@ function edit(rule?: Rule) {
         category: '',
         tags: [],
       }
+}
+async function generateRuleWithAi() {
+  const prompt = aiPrompt.value.trim()
+  if (!prompt || aiBusy.value || !draft.value) return
+  aiBusy.value = true
+  error.value = message.value = ''
+  try {
+    const res = await api.post<{
+      name: string
+      mode: 'all' | 'any'
+      category: string
+      tags: string[]
+      conditions: Condition[]
+    }>('manga/health/ai/rule', { prompt }, { feedback: 'silent', timeout: 40000 })
+    draft.value.name = res.name
+    draft.value.mode = res.mode
+    draft.value.category = res.category
+    draft.value.conditions = res.conditions
+    tags.value = (res.tags || []).join('，')
+    message.value = 'AI 已生成规则草稿，请核对后预览或保存。'
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'AI 生成规则失败，请检查「设置 → AI 配置」'
+  } finally {
+    aiBusy.value = false
+  }
 }
 async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = payload.value) {
   if (busy.value || !rule) return
@@ -175,6 +202,28 @@ async function submit(action: 'save' | 'preview' | 'apply' | 'remove', rule = pa
       </VCard>
     </template>
     <VCard v-else variant="outlined" class="pa-4" :loading="busy">
+      <div class="row mb-4">
+        <VTextField
+          v-model="aiPrompt"
+          :disabled="busy || aiBusy"
+          density="compact"
+          hide-details
+          maxlength="300"
+          label="用一句话描述规则（可选）"
+          placeholder="例如：2020 年后完结、评分至少 8 分的分类为「精品完结」"
+          style="flex: 1; min-width: 220px"
+          @keyup.enter="generateRuleWithAi"
+        />
+        <VBtn
+          variant="tonal"
+          color="primary"
+          prepend-icon="mdi-creation"
+          :loading="aiBusy"
+          :disabled="!aiPrompt.trim() || busy || aiBusy"
+          @click="generateRuleWithAi"
+          >AI 生成规则</VBtn
+        >
+      </div>
       <div class="row">
         <VTextField v-model="draft.name" maxlength="80" label="规则名称" density="compact" hide-details /><VSwitch
           v-model="draft.automatic"
