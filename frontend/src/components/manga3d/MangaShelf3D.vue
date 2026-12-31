@@ -1,12 +1,29 @@
 <script setup lang="ts">
 import * as THREE from 'three'
-import { drawRealImageOnFrontCover, generateFrontCoverCanvas, generateSpineCanvas } from './coverArt'
+import {
+  drawRealImageOnFrontCover,
+  drawRealImageOnSpine,
+  generateFrontCoverCanvas,
+  generateObiBackCanvas,
+  generateObiFrontCanvas,
+  generateObiSpineCanvas,
+  generateSpineCanvas,
+  getObiPalette,
+  isUnreadBook,
+} from './coverArt'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { ARC_RADIUS, SHELF_FRONT, createCabinet, createDaylight } from './shelfScene'
+import {
+  ARC_RADIUS,
+  SHELF_FRONT,
+  createBookendPair,
+  createCabinet,
+  createDaylight,
+  createRoomEnvMap,
+} from './shelfScene'
 import {
   createContactAoTexture,
   createCoverBumpTexture,
-  createHeadbandTexture,
+  createCoverRoughnessTexture,
   createPageBlockTextures,
 } from './shelfTextures'
 import type { ShelfBookData, ShelfLayoutMode, StageMood, WavePreset } from './types'
@@ -43,9 +60,13 @@ const profiles = {
   high: { dpr: 2, width: 720, cache: 16 },
 }
 
-const COVER_T = 0.022
-const OVERHANG = 0.032
-const SPINE_ROUNDNESS = 0.36
+// 参考真实日本漫画单行本：平装无线胶订 + 外包护封（カバー），零飘口、无精装堵头布。
+const JACKET_T = 0.0055
+const SPINE_WRAP_T = 0.012
+const SPINE_LIP = 0.002
+// 未读新书底部环绕腰封（帯 / おび）纸带浮起间隙与高度占比
+const OBI_OFFSET = 0.0085
+const OBI_RATIO = 0.19
 
 const WAVE_MULTIPLIERS: Record<WavePreset, number> = {
   gentle: 0.72,
@@ -106,11 +127,18 @@ interface BookTemplate {
   edgeMat: THREE.MeshStandardMaterial
   // Shared per-template geometries
   boardGeom: THREE.BoxGeometry
-  spineGeom: THREE.CylinderGeometry
+  spineGeom: THREE.BoxGeometry
   pageGeom: THREE.BoxGeometry
-  headbandGeom: THREE.BoxGeometry
   hitGeom: THREE.BoxGeometry
   aoGeom: THREE.PlaneGeometry
+  obiGeom?: THREE.BoxGeometry
+  obiFrontTex?: THREE.CanvasTexture
+  obiSpineTex?: THREE.CanvasTexture
+  obiBackTex?: THREE.CanvasTexture
+  obiEdgeMat?: THREE.MeshStandardMaterial
+  obiFrontMat?: THREE.MeshStandardMaterial
+  obiSpineMat?: THREE.MeshStandardMaterial
+  obiBackMat?: THREE.MeshStandardMaterial
 }
 
 interface SpringState {
@@ -146,16 +174,18 @@ let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
 let cabinet: ReturnType<typeof createCabinet> | null = null
 let daylight: ReturnType<typeof createDaylight> | null = null
+let envMapHandle: ReturnType<typeof createRoomEnvMap> | null = null
+let bookends: ReturnType<typeof createBookendPair> | null = null
 let shelfGroup: THREE.Group | null = null
 let hitGroup: THREE.Group | null = null
 let coverBump: THREE.CanvasTexture | null = null
+let coverRoughness: THREE.CanvasTexture | null = null
 let pageTopTexSet: ReturnType<typeof createPageBlockTextures> | null = null
 let pageSideTexSet: ReturnType<typeof createPageBlockTextures> | null = null
-let headbandTex: THREE.CanvasTexture | null = null
 let contactAoTex: THREE.CanvasTexture | null = null
 let shelfPageTopMat: THREE.MeshStandardMaterial | null = null
 let shelfPageSideMat: THREE.MeshStandardMaterial | null = null
-let headbandMat: THREE.MeshStandardMaterial | null = null
+let spineEdgeMat: THREE.MeshStandardMaterial | null = null
 let hitMat: THREE.MeshBasicMaterial | null = null
 let templates: BookTemplate[] = []
 let instances: BookInstance[] = []
@@ -163,7 +193,7 @@ let ringTotalLen = 0
 let loops = false
 let lastCenterId = ''
 let bookmarkMat: THREE.MeshStandardMaterial | null = null
-let bookmarkGeom: THREE.BoxGeometry | null = null
+let bookmarkGeom: THREE.BufferGeometry | null = null
 
 let resizeObserver: ResizeObserver | null = null
 let rafId: number | null = null
@@ -202,10 +232,13 @@ let lastWorldPerPx = 0.012
 const prefersReducedMotion =
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-// 只给可见书和相邻预读书分配正面贴图。书脊排法只在抽出时加载正面。
+// 只给可见书和相邻预读书分配正面贴图；书脊模式的真实封面缩略图单独按需拉取并原位刷新。
 const frontCache = new Map<BookTemplate, THREE.CanvasTexture>()
 const pendingImages = new Map<BookTemplate, HTMLImageElement>()
+const pendingSpineImages = new Map<BookTemplate, HTMLImageElement>()
+const spineLoadedSet = new Set<BookTemplate>()
 let coverQueue: BookTemplate[] = []
+let spineQueue: BookTemplate[] = []
 function releaseCover(tpl: BookTemplate) {
   const queued = coverQueue.indexOf(tpl)
   if (queued !== -1) coverQueue.splice(queued, 1)
@@ -220,6 +253,36 @@ function releaseCover(tpl: BookTemplate) {
   tpl.frontFaceMat.map = null
   tpl.frontFaceMat.color.set(tpl.book.bgPrimary)
   tpl.frontFaceMat.needsUpdate = true
+}
+function applySpineCoverImage(tpl: BookTemplate, image: HTMLImageElement) {
+  if (!image.naturalWidth || spineLoadedSet.has(tpl)) return
+  spineLoadedSet.add(tpl)
+  drawRealImageOnSpine(tpl.spineTex.image, image)
+  tpl.spineTex.needsUpdate = true
+  invalidate()
+}
+function loadSpineImages() {
+  while (pendingSpineImages.size < 4 && spineQueue.length && !props.paused && !isTabHidden) {
+    const tpl = spineQueue.shift()!
+    if (spineLoadedSet.has(tpl) || pendingSpineImages.has(tpl) || !tpl.book.coverUrl) continue
+    const image = new Image()
+    pendingSpineImages.set(tpl, image)
+    image.crossOrigin = 'anonymous'
+    image.decoding = 'async'
+    const finish = () => {
+      if (pendingSpineImages.get(tpl) !== image) return
+      pendingSpineImages.delete(tpl)
+      if (image.naturalWidth) applySpineCoverImage(tpl, image)
+      loadSpineImages()
+    }
+    image.onload = image.onerror = finish
+    image.src = tpl.book.coverUrl
+  }
+}
+function ensureSpineCover(tpl: BookTemplate) {
+  if (!tpl.book.coverUrl || spineLoadedSet.has(tpl) || pendingSpineImages.has(tpl)) return
+  if (spineQueue.includes(tpl)) return
+  spineQueue.push(tpl)
 }
 function loadImages() {
   while (pendingImages.size < 3 && coverQueue.length && !props.paused && !isTabHidden) {
@@ -236,6 +299,8 @@ function loadImages() {
       if (image.naturalWidth && frontCache.get(tpl) === texture) {
         drawRealImageOnFrontCover(texture.image, image)
         texture.needsUpdate = true
+        // 复用同一张已下载的封面图，同步刷新书脊中部的封面缩略图窗口。
+        applySpineCoverImage(tpl, image)
         invalidate()
       }
       loadImages()
@@ -243,6 +308,7 @@ function loadImages() {
     image.onload = image.onerror = finish
     image.src = tpl.book.coverUrl
   }
+  loadSpineImages()
 }
 function useCover(tpl: BookTemplate) {
   let texture = frontCache.get(tpl)
@@ -283,7 +349,8 @@ function getSlotPlacement(track: number, tpl: BookTemplate, mode: ShelfLayoutMod
   const angle = mode === 'arc' ? track / ARC_RADIUS : 0
   const depth = mode === 'spine' ? tpl.zJitter : tpl.zJitter - 0.08
   const radius = ARC_RADIUS - depth
-  const rotY = mode === 'spine' ? Math.PI / 2 : (mode === 'arc' ? 0.17 : 0.37) - angle + tpl.zJitter * 0.6
+  // 展廊略加大偏转角，让白底日漫方脊与完整封面同时呈现。
+  const rotY = mode === 'spine' ? Math.PI / 2 : (mode === 'arc' ? 0.24 : 0.44) - angle + tpl.zJitter * 0.55
   const rotZ = mode === 'spine' ? 0 : tpl.leanZ
   return {
     x: mode === 'arc' ? Math.sin(angle) * radius : track,
@@ -294,16 +361,55 @@ function getSlotPlacement(track: number, tpl: BookTemplate, mode: ShelfLayoutMod
   }
 }
 
+/** 构建夹页薄纸质书签（しおり）：日本单行本常见的探头细长纸签，低画质档使用直条。 */
+function buildRibbonGeometry(detailed: boolean): THREE.BufferGeometry {
+  if (!detailed) return new THREE.BoxGeometry(0.088, 0.18, 0.004)
+  const w = 0.044
+  const segs = 5
+  const positions: number[] = []
+  const indices: number[] = []
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs
+    const y = 0.095 - t * 0.19
+    const z = Math.sin(t * Math.PI * 0.65) * 0.016 + t * t * 0.01
+    positions.push(-w, y, z, w, y, z)
+    if (i > 0) {
+      const a = (i - 1) * 2
+      const b = i * 2
+      indices.push(a, b, a + 1, a + 1, b, b + 1)
+    }
+  }
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geom.setIndex(indices)
+  geom.computeVertexNormals()
+  return geom
+}
+
 function buildCabinet() {
   if (!scene || !renderer || !daylight) return
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1)
   cabinet?.dispose()
-  daylight.setMood(props.stageMood)
-  cabinet = createCabinet(
-    props.stageMood,
-    props.layoutMode === 'arc',
-    Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-  )
+  bookends?.dispose()
+  bookends = null
+  envMapHandle?.dispose()
+  envMapHandle = null
+
+  daylight.setMood(props.stageMood, renderer)
+  if (props.quality !== 'low') {
+    envMapHandle = createRoomEnvMap(renderer, props.stageMood)
+    scene.environment = envMapHandle.texture
+  } else {
+    scene.environment = null
+  }
+  cabinet = createCabinet(props.stageMood, props.layoutMode === 'arc', maxAniso)
   scene.add(cabinet.group)
+  if (shelfGroup) {
+    bookends = createBookendPair(props.stageMood, maxAniso)
+    bookends.left.visible = false
+    bookends.right.visible = false
+    shelfGroup.add(bookends.left, bookends.right)
+  }
   invalidate()
 }
 
@@ -321,6 +427,13 @@ function disposeInstances() {
 function disposeTemplatesAndInstances() {
   disposeInstances()
   coverQueue = []
+  spineQueue = []
+  for (const image of pendingSpineImages.values()) {
+    image.onload = image.onerror = null
+    image.removeAttribute('src')
+  }
+  pendingSpineImages.clear()
+  spineLoadedSet.clear()
   for (const tpl of frontCache.keys()) releaseCover(tpl)
   for (const tpl of templates) {
     tpl.spineTex.dispose()
@@ -330,9 +443,16 @@ function disposeTemplatesAndInstances() {
     tpl.boardGeom.dispose()
     tpl.spineGeom.dispose()
     tpl.pageGeom.dispose()
-    tpl.headbandGeom.dispose()
     tpl.hitGeom.dispose()
     tpl.aoGeom.dispose()
+    tpl.obiGeom?.dispose()
+    tpl.obiFrontTex?.dispose()
+    tpl.obiSpineTex?.dispose()
+    tpl.obiBackTex?.dispose()
+    tpl.obiEdgeMat?.dispose()
+    tpl.obiFrontMat?.dispose()
+    tpl.obiSpineMat?.dispose()
+    tpl.obiBackMat?.dispose()
   }
   templates = []
 }
@@ -348,14 +468,12 @@ function buildTemplates() {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1)
 
   coverBump ??= createCoverBumpTexture()
+  coverRoughness ??= createCoverRoughnessTexture()
   if (!pageTopTexSet) {
     pageTopTexSet = createPageBlockTextures(true)
   }
   if (!pageSideTexSet) {
     pageSideTexSet = createPageBlockTextures(false)
-  }
-  if (!headbandTex) {
-    headbandTex = createHeadbandTexture()
   }
   if (!contactAoTex) {
     contactAoTex = createContactAoTexture()
@@ -364,41 +482,66 @@ function buildTemplates() {
     shelfPageTopMat = new THREE.MeshStandardMaterial({
       map: pageTopTexSet.map,
       bumpMap: pageTopTexSet.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.008,
       roughness: 0.94,
       metalness: 0.0,
+      envMapIntensity: 0.08,
     })
   }
   if (!shelfPageSideMat) {
     shelfPageSideMat = new THREE.MeshStandardMaterial({
       map: pageSideTexSet.map,
       bumpMap: pageSideTexSet.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.008,
       roughness: 0.94,
       metalness: 0.0,
-    })
-  }
-  if (!headbandMat) {
-    headbandMat = new THREE.MeshStandardMaterial({
-      map: headbandTex,
-      roughness: 0.88,
-      metalness: 0.0,
+      envMapIntensity: 0.08,
     })
   }
   if (!hitMat) {
     hitMat = new THREE.MeshBasicMaterial({ visible: false })
   }
+  // 白底日漫方脊的其余五个细边统一使用微暖白护封纸色，避免边缘割裂发脏。
+  spineEdgeMat ??= new THREE.MeshStandardMaterial({
+    color: 0xf4f2ec,
+    roughness: 0.56,
+    envMapIntensity: 0.2,
+  })
 
-  bookmarkMat ??= new THREE.MeshStandardMaterial({ color: 0xc42938, roughness: 0.86 })
-  bookmarkGeom ??= new THREE.BoxGeometry(0.116, 0.215, 0.014)
+  bookmarkMat ??= new THREE.MeshStandardMaterial({
+    color: 0xb53c36,
+    roughness: 0.88,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    envMapIntensity: 0.08,
+  })
+  bookmarkGeom?.dispose()
+  bookmarkGeom = buildRibbonGeometry(props.quality !== 'low')
   templates = books.map((book, bookIndex) => {
     const seed = hashString(book.id)
-    // 以固定种子模拟不同开本，重复实例和切换布局时保持装帧一致。
-    const h = 2.19 + unitRand(seed + 23) * 0.32
-    const w = h * (0.672 + unitRand(seed + 11) * 0.04)
-    const d = 0.225 + unitRand(seed + 37) * 0.126
-    const zJitter = (unitRand(seed + 53) - 0.5) * 0.14
-    const leanZ = (unitRand(seed + 71) - 0.5) * 0.02
+    // 以固定种子映射三种真实日本漫画判型（新書判为主、B6 青年漫次之、少量 A5 完全版）。
+    const formatRoll = unitRand(seed + 17)
+    let h: number
+    let w: number
+    let d: number
+    if (formatRoll < 0.62) {
+      // 新書判（112 × 176 mm，少年/少女单行本主力开本）
+      h = 2.22 + unitRand(seed + 23) * 0.06
+      w = h * (0.636 + (unitRand(seed + 11) - 0.5) * 0.012)
+      d = 0.175 + unitRand(seed + 37) * 0.068
+    } else if (formatRoll < 0.9) {
+      // B6 判（128 × 182 mm，青年单行本）
+      h = 2.33 + unitRand(seed + 23) * 0.06
+      w = h * (0.703 + (unitRand(seed + 11) - 0.5) * 0.014)
+      d = 0.215 + unitRand(seed + 37) * 0.072
+    } else {
+      // A5 判 / 完全版（148 × 210 mm，微收高度以协调书架层高）
+      h = 2.52 + unitRand(seed + 23) * 0.06
+      w = h * (0.705 + (unitRand(seed + 11) - 0.5) * 0.012)
+      d = 0.248 + unitRand(seed + 37) * 0.076
+    }
+    const zJitter = (unitRand(seed + 53) - 0.5) * 0.12
+    const leanZ = (unitRand(seed + 71) - 0.5) * 0.018
 
     const spineCanvas = generateSpineCanvas(book)
 
@@ -406,25 +549,33 @@ function buildTemplates() {
     spineTex.colorSpace = THREE.SRGBColorSpace
     spineTex.anisotropy = maxAniso
 
-    const edgeMat = new THREE.MeshStandardMaterial({ color: book.bgPrimary, roughness: 0.85 })
+    // 外包护封（カバー）采用轻光泽半哑光 PP 加工纸感，还原真实书店单行本的反光与折痕。
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: book.bgPrimary,
+      roughness: 0.56,
+      envMapIntensity: 0.22,
+    })
     const frontFaceMat = new THREE.MeshStandardMaterial({
       color: book.bgPrimary,
       bumpMap: coverBump,
-      bumpScale: 0.012,
-      roughness: 0.72,
+      bumpScale: 0.008,
+      roughnessMap: coverRoughness,
+      roughness: 1.0,
+      envMapIntensity: 0.26,
     })
-    const spineMat = new THREE.MeshStandardMaterial({ map: spineTex, roughness: 0.76 })
+    const spineMat = new THREE.MeshStandardMaterial({
+      map: spineTex,
+      roughnessMap: coverRoughness,
+      roughness: 1.0,
+      envMapIntensity: 0.28,
+    })
 
-    // 封板共用小倒角几何体。压扁半圆书脊，减小正视时两侧文字的变形。
-    const boardGeom = new RoundedBoxGeometry(w, h, COVER_T, 2, COVER_T * 0.46)
-    const spineRadius = d / 2
-    const spineGeom = new THREE.CylinderGeometry(spineRadius, spineRadius, h, 14, 1, false, Math.PI, Math.PI)
-    spineGeom.scale(SPINE_ROUNDNESS, 1, 1)
-    const pageGeom = new THREE.BoxGeometry(w - OVERHANG, h - OVERHANG * 2, d - COVER_T * 2)
-    const headbandGeom = new THREE.BoxGeometry(0.052, 0.026, d - COVER_T * 2 - 0.012)
-    // Resting oriented hitbox for flicker-free raycasting
-    const hitGeom = new THREE.BoxGeometry(w + spineRadius * SPINE_ROUNDNESS, h + 0.04, d + 0.012)
-    const aoGeom = new THREE.PlaneGeometry(w * 1.34, d * 3.1)
+    // 平装极薄护封前后片 + 胶装方脊微圆角（角背）+ 三边齐平无飘口再生纸芯。
+    const boardGeom = new RoundedBoxGeometry(w, h, JACKET_T, 2, JACKET_T * 0.45)
+    const spineGeom = new RoundedBoxGeometry(SPINE_WRAP_T, h, d + 0.001, 2, Math.min(0.006, d * 0.03))
+    const pageGeom = new THREE.BoxGeometry(w - JACKET_T * 2, h - 0.006, d - JACKET_T * 2)
+    const hitGeom = new THREE.BoxGeometry(w + 0.016, h + 0.03, d + 0.014)
+    const aoGeom = new THREE.PlaneGeometry(w * 1.24, d * 2.8)
 
     const tpl: BookTemplate = {
       book,
@@ -441,9 +592,48 @@ function buildTemplates() {
       boardGeom,
       spineGeom,
       pageGeom,
-      headbandGeom,
       hitGeom,
       aoGeom,
+    }
+
+    // 仅为未读新书构建环绕底部的哑光上质纸腰封（帯），与半光泽 PP 护封形成真实材质反差。
+    if (isUnreadBook(book)) {
+      const obiPal = getObiPalette(book)
+      const obiH = h * OBI_RATIO
+      const obiFrontTex = new THREE.CanvasTexture(generateObiFrontCanvas(book))
+      obiFrontTex.colorSpace = THREE.SRGBColorSpace
+      obiFrontTex.anisotropy = maxAniso
+      const obiSpineTex = new THREE.CanvasTexture(generateObiSpineCanvas(book))
+      obiSpineTex.colorSpace = THREE.SRGBColorSpace
+      obiSpineTex.anisotropy = maxAniso
+      const obiBackTex = new THREE.CanvasTexture(generateObiBackCanvas(book))
+      obiBackTex.colorSpace = THREE.SRGBColorSpace
+      obiBackTex.anisotropy = maxAniso
+
+      tpl.obiGeom = new RoundedBoxGeometry(w + OBI_OFFSET * 2, obiH, d + OBI_OFFSET * 2, 1, 0.005)
+      tpl.obiFrontTex = obiFrontTex
+      tpl.obiSpineTex = obiSpineTex
+      tpl.obiBackTex = obiBackTex
+      tpl.obiEdgeMat = new THREE.MeshStandardMaterial({
+        color: obiPal.bg,
+        roughness: 0.86,
+        envMapIntensity: 0.1,
+      })
+      tpl.obiFrontMat = new THREE.MeshStandardMaterial({
+        map: obiFrontTex,
+        roughness: 0.86,
+        envMapIntensity: 0.12,
+      })
+      tpl.obiSpineMat = new THREE.MeshStandardMaterial({
+        map: obiSpineTex,
+        roughness: 0.86,
+        envMapIntensity: 0.12,
+      })
+      tpl.obiBackMat = new THREE.MeshStandardMaterial({
+        map: obiBackTex,
+        roughness: 0.86,
+        envMapIntensity: 0.12,
+      })
     }
 
     return tpl
@@ -458,11 +648,30 @@ function visibleRadius() {
 function trackAt(base: number) {
   return loops ? wrapSigned(base + scrollDist, ringTotalLen) : base + scrollDist
 }
-function clampTrack() {
+function applyElasticTrack(raw: number) {
+  if (loops || !instances.length) return raw
+  const min = -instances[instances.length - 1].trackBase
+  if (raw < min) return min + (raw - min) * 0.28
+  if (raw > 0) return raw * 0.28
+  return raw
+}
+function clampTrack(dt = 0) {
   if (loops || !instances.length) return
-  const limited = THREE.MathUtils.clamp(scrollDist, -instances[instances.length - 1].trackBase, 0)
-  if (limited !== scrollDist) scrollVelocity = 0
-  scrollDist = limited
+  const min = -instances[instances.length - 1].trackBase
+  const max = 0
+  if (isDragging) return
+  if (scrollDist < min || scrollDist > max) {
+    const target = THREE.MathUtils.clamp(scrollDist, min, max)
+    if (prefersReducedMotion || dt <= 0) {
+      scrollDist = target
+      scrollVelocity = 0
+    } else {
+      scrollVelocity = 0
+      scrollDist = THREE.MathUtils.lerp(scrollDist, target, 1 - Math.exp(-14 * dt))
+      if (Math.abs(scrollDist - target) < 0.002) scrollDist = target
+      else invalidate()
+    }
+  }
 }
 function centerInstance() {
   return instances.reduce<BookInstance | undefined>(
@@ -485,8 +694,8 @@ function buildEndlessRing(centerId?: string) {
   // 展廊按开本宽度留缝，书脊按厚度紧排。每个周期包含完整书列，避免接缝错序。
   const advances = templates.map((curr, i) => {
     const next = templates[(i + 1) % tplCount]
-    if (mode === 'spine') return (curr.d + next.d) / 2 + 0.014
-    return (curr.w + next.w) / 2 + (mode === 'arc' ? 0.19 : 0.17)
+    if (mode === 'spine') return (curr.d + next.d) / 2 + 0.008
+    return (curr.w + next.w) / 2 + (mode === 'arc' ? 0.16 : 0.14)
   })
   const periodLen = advances.reduce((sum, value) => sum + value, 0)
   // 小书库无需循环复制书籍，足够填满视口才允许无缝循环。
@@ -512,7 +721,7 @@ function buildEndlessRing(centerId?: string) {
 
     const group = new THREE.Group()
 
-    // Front cover board
+    // 前护封（外包薄铜版纸）
     const frontMesh = new THREE.Mesh(tpl.boardGeom, [
       tpl.edgeMat,
       tpl.edgeMat,
@@ -521,46 +730,59 @@ function buildEndlessRing(centerId?: string) {
       tpl.frontFaceMat,
       tpl.edgeMat,
     ])
-    frontMesh.position.set(0, tpl.h / 2, tpl.d / 2 - COVER_T / 2)
+    frontMesh.position.set(0, tpl.h / 2, tpl.d / 2 - JACKET_T / 2)
     frontMesh.castShadow = true
     frontMesh.receiveShadow = true
     group.add(frontMesh)
 
-    // Back cover board
-    // 书架视角看不到封底，使用统一书衣色，封底细节由预览负责。
+    // 后护封（书架视角看不到封底，使用统一书衣底色）
     const backMesh = new THREE.Mesh(tpl.boardGeom, tpl.edgeMat)
-    backMesh.position.set(0, tpl.h / 2, -(tpl.d / 2 - COVER_T / 2))
+    backMesh.position.set(0, tpl.h / 2, -(tpl.d / 2 - JACKET_T / 2))
     backMesh.castShadow = true
     backMesh.receiveShadow = true
     group.add(backMesh)
 
-    // Continuous wrapped curved spine (capped top & bottom)
-    const spineMesh = new THREE.Mesh(tpl.spineGeom, [tpl.spineMat, tpl.edgeMat, tpl.edgeMat])
-    spineMesh.position.set(-tpl.w / 2, tpl.h / 2, 0)
+    // 平装胶装方脊（角背微圆角）：-X 面贴白底五段式日漫方脊图文，其余棱边统一微暖白纸色。
+    const spineMesh = new THREE.Mesh(tpl.spineGeom, [
+      spineEdgeMat!,
+      tpl.spineMat,
+      spineEdgeMat!,
+      spineEdgeMat!,
+      spineEdgeMat!,
+      spineEdgeMat!,
+    ])
+    spineMesh.position.set(-tpl.w / 2 + SPINE_WRAP_T / 2 - SPINE_LIP, tpl.h / 2, 0)
     spineMesh.castShadow = true
     spineMesh.receiveShadow = true
     group.add(spineMesh)
 
-    // Recessed cream stacked page block
+    // 三边齐平的微黄再生纸芯（顶/底含折口缝隙与背胶线，无精装飘口与堵头布）
     const pageMesh = new THREE.Mesh(tpl.pageGeom, pageMats)
-    pageMesh.position.set(-OVERHANG / 2, tpl.h / 2, 0)
+    pageMesh.position.set(0, tpl.h / 2, 0)
     pageMesh.receiveShadow = true
     group.add(pageMesh)
 
-    // Headband & tailband woven cloth strips tucked behind spine top/bottom
-    const headMesh = new THREE.Mesh(tpl.headbandGeom, headbandMat!)
-    headMesh.position.set(-tpl.w / 2 + 0.022, tpl.h - OVERHANG + 0.008, 0)
-    group.add(headMesh)
-
-    const tailMesh = new THREE.Mesh(tpl.headbandGeom, headbandMat!)
-    tailMesh.position.set(-tpl.w / 2 + 0.022, OVERHANG - 0.008, 0)
-    group.add(tailMesh)
+    // 未读新书底部环绕独立腰封（帯），打开阅读后自然摘除露出底部护封与出版社标。
+    if (tpl.obiGeom && tpl.obiEdgeMat && tpl.obiFrontMat && tpl.obiSpineMat && tpl.obiBackMat) {
+      const obiH = tpl.h * OBI_RATIO
+      const obiMesh = new THREE.Mesh(tpl.obiGeom, [
+        tpl.obiEdgeMat,
+        tpl.obiSpineMat,
+        tpl.obiEdgeMat,
+        tpl.obiEdgeMat,
+        tpl.obiFrontMat,
+        tpl.obiBackMat,
+      ])
+      obiMesh.position.set(0, obiH / 2 + 0.002, 0)
+      obiMesh.receiveShadow = true
+      group.add(obiMesh)
+    }
 
     const progress = tpl.book.progress ?? 0
     if (progress > 0 && progress < 1) {
       const ribbon = new THREE.Mesh(bookmarkGeom!, bookmarkMat!)
-      ribbon.position.set(tpl.w * 0.28, tpl.h + 0.05, (0.5 - progress) * (tpl.d - 2 * COVER_T))
-      ribbon.rotation.set(-0.15, -0.36, -0.12)
+      ribbon.position.set(tpl.w * 0.24, tpl.h + 0.045, (0.5 - progress) * (tpl.d - 2 * JACKET_T))
+      ribbon.rotation.set(-0.1, -0.28, -0.06)
       group.add(ribbon)
     }
 
@@ -713,12 +935,37 @@ function renderLoop(now: number) {
     scrollVelocity *= Math.exp(-3.8 * dt)
     if (Math.abs(scrollVelocity) < 0.004) scrollVelocity = 0
   }
-  clampTrack()
+  clampTrack(dt)
   cabinet?.scroll(scrollDist)
   const mode = props.layoutMode
   const count = instances.length
   const radius = visibleRadius()
   const waveAmp = WAVE_MULTIPLIERS[props.wavePreset]
+
+  // 小书库不循环时在左右最外侧书籍旁布置哑光铜书挡，随轨道与弧度同步。
+  if (bookends) {
+    const showEnds = !loops && count > 0
+    bookends.left.visible = bookends.right.visible = showEnds
+    if (showEnds) {
+      const placeEnd = (mesh: THREE.Group, inst: BookInstance, side: -1 | 1) => {
+        const wrapped = trackAt(inst.trackBase)
+        const base = getSlotPlacement(wrapped, inst.template, mode)
+        const halfSpan =
+          (Math.abs(Math.cos(base.rotY)) * inst.template.w) / 2 + (Math.abs(Math.sin(base.rotY)) * inst.template.d) / 2
+        const endTrack = wrapped + side * (halfSpan + 0.09)
+        const angle = mode === 'arc' ? endTrack / ARC_RADIUS : 0
+        const r = ARC_RADIUS - (mode === 'spine' ? 0 : -0.08)
+        mesh.position.set(
+          mode === 'arc' ? Math.sin(angle) * r : endTrack,
+          0,
+          mode === 'arc' ? ARC_RADIUS - Math.cos(angle) * r : mode === 'spine' ? 0 : -0.08,
+        )
+        mesh.rotation.set(0, -angle, 0)
+      }
+      placeEnd(bookends.left, instances[0], -1)
+      placeEnd(bookends.right, instances[count - 1], 1)
+    }
+  }
 
   // Update exact wrapped hitboxes first so raycast matches live scroll positions
   for (let i = 0; i < count; i += 1) {
@@ -728,7 +975,7 @@ function renderLoop(now: number) {
     // 大书库的首尾册不能从弧背绕回视野或被误选。
     inst.group.visible = inst.aoMesh.visible = Math.abs(wrapped) < radius
     inst.hitMesh.layers.mask = inst.group.visible ? 1 : 0
-    const offset = (inst.template.d * SPINE_ROUNDNESS) / 4
+    const offset = SPINE_LIP / 2
     inst.hitMesh.position.set(
       place.x - Math.cos(place.rotY) * offset,
       place.y + inst.template.h / 2,
@@ -756,6 +1003,8 @@ function renderLoop(now: number) {
     if (mode !== 'spine' || activeIdx === i) {
       useCover(tpl)
       visibleCovers++
+    } else {
+      ensureSpineCover(tpl)
     }
     const place = getSlotPlacement(wrapped, tpl, mode)
 
@@ -830,12 +1079,13 @@ function renderLoop(now: number) {
     const lift = THREE.MathUtils.clamp(s.y / 0.2, 0, 1)
     const angle = mode === 'arc' ? wrapped / ARC_RADIUS : 0
     const edge = ARC_RADIUS - (ARC_RADIUS - SHELF_FRONT) * Math.cos(angle)
-    inst.aoMesh.position.set(x, 0.003, Math.min(s.z, edge - tpl.d * 1.55))
+    inst.aoMesh.position.set(x, 0.003, Math.min(s.z, edge - tpl.d * 1.45))
     inst.aoMesh.rotation.set(-Math.PI / 2, 0, ry)
-    inst.aoMesh.scale.set(1, 1 + lift * 0.3, 1)
+    const aoScaleX = mode === 'spine' ? Math.max(0.18, (tpl.d / tpl.w) * 1.05) : 1
+    inst.aoMesh.scale.set(aoScaleX, 1 + lift * 0.3, 1)
     const frontExtent = (Math.abs(Math.sin(ry)) * tpl.w) / 2 + tpl.d / 2
     const contact = 1 - THREE.MathUtils.smoothstep(s.z + frontExtent, edge - 0.22, edge)
-    inst.aoMat.opacity = (mode === 'spine' ? 0.36 : 0.55) * (1 - lift * 0.85) * contact
+    inst.aoMat.opacity = (mode === 'spine' ? 0.34 : 0.5) * (1 - lift * 0.85) * contact
   }
 
   for (const tpl of frontCache.keys()) {
@@ -874,6 +1124,9 @@ function initScene() {
   }
 
   renderer.outputColorSpace = THREE.SRGBColorSpace
+  // NeutralToneMapping 在高光区柔和压缩同时避免偏色，忠实还原真实封面原色。
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = props.stageMood === 'alabaster' ? 1.0 : 0.96
   renderer.shadowMap.enabled = props.quality !== 'low'
   renderer.shadowMap.type = THREE.PCFShadowMap
   scene = new THREE.Scene()
@@ -941,9 +1194,8 @@ function handlePointerMove(e: PointerEvent) {
       }
     }
     if (dragMoved) {
-      // 1:1 tactile drag locking books right beneath the cursor
-      scrollDist = dragStartScroll + dx * lastWorldPerPx * 1.06
-      clampTrack()
+      // 1:1 tactile drag locking books right beneath the cursor, with gentle elastic edge damping
+      scrollDist = applyElasticTrack(dragStartScroll + dx * lastWorldPerPx * 1.06)
       invalidate()
       const now = performance.now()
       dragSamples.push({ x: e.clientX, t: now })
@@ -1111,10 +1363,19 @@ function onFallbackScroll() {
 }
 const vPrint = {
   mounted(canvas: HTMLCanvasElement, { value: book }: { value: ShelfBookData }) {
-    const print = props.layoutMode === 'spine' ? generateSpineCanvas(book) : generateFrontCoverCanvas(book)
+    const isSpine = props.layoutMode === 'spine'
+    const print = isSpine ? generateSpineCanvas(book) : generateFrontCoverCanvas(book)
     canvas.width = print.width
     canvas.height = print.height
     canvas.getContext('2d')?.drawImage(print, 0, 0)
+    if (isSpine && book.coverUrl) {
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        if (canvas.isConnected && img.naturalWidth) drawRealImageOnSpine(canvas, img)
+      }
+      img.src = book.coverUrl
+    }
   },
 }
 function setFallbackHover(index: number | null) {
@@ -1127,6 +1388,7 @@ watch([() => props.books, () => props.quality], () => {
   clearFocus()
   if (webglSupported.value && scene && renderer) {
     renderer.shadowMap.enabled = props.quality !== 'low'
+    buildCabinet()
     resizeRenderer()
     buildTemplates()
     buildEndlessRing(target)
@@ -1197,15 +1459,17 @@ onBeforeUnmount(() => {
 
   disposeTemplatesAndInstances()
   cabinet?.dispose()
+  bookends?.dispose()
+  envMapHandle?.dispose()
   daylight?.dispose()
   coverBump?.dispose()
+  coverRoughness?.dispose()
   pageTopTexSet?.dispose()
   pageSideTexSet?.dispose()
-  headbandTex?.dispose()
   contactAoTex?.dispose()
   shelfPageTopMat?.dispose()
   shelfPageSideMat?.dispose()
-  headbandMat?.dispose()
+  spineEdgeMat?.dispose()
   bookmarkMat?.dispose()
   bookmarkGeom?.dispose()
   hitMat?.dispose()
@@ -1239,7 +1503,11 @@ onBeforeUnmount(() => {
           type="button"
           class="fallback-book"
           :aria-label="book.title"
-          :class="{ 'is-peak': fallbackHovered === idx, reading: book.progress && book.progress < 1 }"
+          :class="{
+            'is-peak': fallbackHovered === idx,
+            reading: book.progress && book.progress < 1,
+            'is-unread': isUnreadBook(book),
+          }"
           @mouseenter="setFallbackHover(idx)"
           @focus="setFallbackHover(idx)"
           @blur="setFallbackHover(null)"
@@ -1253,6 +1521,17 @@ onBeforeUnmount(() => {
             draggable="false"
           />
           <canvas v-else v-print="book" />
+          <span
+            v-if="isUnreadBook(book)"
+            class="fallback-obi"
+            :style="{
+              background: getObiPalette(book).bg,
+              color: getObiPalette(book).fg,
+              '--obi-accent': getObiPalette(book).accent,
+            }"
+          >
+            {{ layoutMode === 'spine' ? '未读' : `未读 · ${book.volumeLabel}` }}
+          </span>
         </button>
       </div>
     </div>
@@ -1282,27 +1561,41 @@ onBeforeUnmount(() => {
 }
 
 .manga-shelf-3d__fallback {
-  --board: #c4a98a;
-  --wall: #ded6c8;
+  --board: #c6b298;
+  --brass: #b89b72;
+  --wall: #dad3c9;
 
   position: relative;
   block-size: 100%;
   container-type: size;
   background:
+    radial-gradient(ellipse at 32% 10%, rgba(255, 250, 240, 0.34), transparent 58%),
     linear-gradient(
       180deg,
-      rgba(24, 18, 13, 0.25),
-      transparent 20%,
-      transparent 46%,
-      rgba(24, 18, 13, 0.25) 78%,
+      rgba(26, 20, 14, 0.16),
+      transparent 22%,
+      transparent 52%,
+      rgba(26, 20, 14, 0.2) 76%,
       transparent
     ),
     var(--wall);
 }
 
 .manga-shelf-3d--obsidian .manga-shelf-3d__fallback {
-  --board: #644b3b;
-  --wall: #504a44;
+  --board: #5c4638;
+  --brass: #856b4d;
+  --wall: #332f2b;
+  background:
+    radial-gradient(ellipse at 50% 8%, rgba(255, 224, 178, 0.16), transparent 62%),
+    linear-gradient(
+      180deg,
+      rgba(10, 8, 6, 0.42),
+      transparent 24%,
+      transparent 52%,
+      rgba(10, 8, 6, 0.38) 76%,
+      transparent
+    ),
+    var(--wall);
 }
 
 .manga-shelf-3d__fallback::before {
@@ -1313,14 +1606,16 @@ onBeforeUnmount(() => {
   background:
     linear-gradient(
       180deg,
-      rgba(20, 15, 12, 0.24),
-      transparent 53%,
-      rgba(255, 255, 255, 0.2) 55%,
-      transparent 59%,
-      rgba(24, 16, 9, 0.1)
+      rgba(255, 250, 240, 0.24) 0%,
+      transparent 10%,
+      rgba(20, 15, 12, 0.16) 44%,
+      var(--brass) 45%,
+      var(--brass) 49%,
+      rgba(20, 14, 9, 0.28) 51%,
+      rgba(24, 16, 9, 0.14) 100%
     ),
     var(--board);
-  box-shadow: 0 15px 32px rgba(25, 19, 12, 0.28);
+  box-shadow: 0 18px 36px rgba(18, 13, 8, 0.3);
   content: '';
 }
 
@@ -1328,7 +1623,7 @@ onBeforeUnmount(() => {
   position: absolute;
   display: flex;
   align-items: flex-end;
-  gap: 2cqh;
+  gap: 2.2cqh;
   inset: 0;
   overflow-x: auto;
   padding-block-end: 28cqh;
@@ -1340,40 +1635,65 @@ onBeforeUnmount(() => {
   position: relative;
   flex: none;
   min-inline-size: 0;
-  overflow: hidden;
+  overflow: visible;
   padding: 0;
-  border-radius: 2px 4px 4px 2px;
-  aspect-ratio: 600 / 860;
+  border-radius: 1px 2px 2px 1px;
+  /* 日本新書判比例 112 × 176 mm */
+  aspect-ratio: 112 / 176;
   block-size: min(47cqh, 92cqw);
-  box-shadow: 4px 5px 8px rgba(27, 22, 16, 0.28);
-  transform: perspective(1000px) rotateY(16deg);
+  box-shadow:
+    -2px 0 0 rgba(28, 20, 14, 0.36),
+    5px 9px 14px rgba(18, 13, 9, 0.28);
+  transform: perspective(1000px) rotateY(15deg);
   transform-origin: bottom;
-  transition: transform 0.24s ease;
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0.72, 0.24, 1),
+    box-shadow 0.24s ease;
+}
+
+/* 降级单行本右侧齐平微黄再生纸切口（无硬壳飘口）。 */
+.fallback-book::before {
+  position: absolute;
+  content: '';
+  inset-block: 0;
+  inset-inline-end: -5px;
+  inline-size: 5px;
+  background: repeating-linear-gradient(90deg, #d8cfc0 0 1px, #ece5d5 1px 2px);
+  border-radius: 0 1px 1px 0;
+  box-shadow: 2px 2px 5px rgba(18, 13, 9, 0.2);
+  pointer-events: none;
 }
 
 .fallback-book:nth-child(3n) {
-  block-size: min(49cqh, 96cqw);
+  aspect-ratio: 128 / 182;
+  block-size: min(49cqh, 95cqw);
 }
 
 .fallback--spine .fallback-row {
-  gap: 2px;
-  padding-inline: calc(50cqw - 2.8cqh);
+  gap: 1.5px;
+  padding-inline: calc(50cqw - 2.2cqh);
 }
 
 .fallback-book.reading::after {
   position: absolute;
   content: '';
-  top: 0;
-  right: 14%;
-  width: min(12px, 27%);
-  height: 12%;
-  background: #c42938;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  top: -8%;
+  right: 18%;
+  width: min(10px, 24%);
+  height: 11%;
+  background: #b53c36;
+  border-radius: 1px 1px 0 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
 }
 
 .fallback--spine .fallback-book {
   aspect-ratio: 1 / 8;
+  box-shadow: 2px 4px 8px rgba(18, 13, 9, 0.28);
   transform: none;
+}
+
+.fallback--spine .fallback-book::before {
+  display: none;
 }
 
 .fallback--arc .fallback-row {
@@ -1386,15 +1706,42 @@ onBeforeUnmount(() => {
 
 .fallback-book.is-peak {
   z-index: 1;
-  transform: translateY(-2cqh) scale(1.05);
+  box-shadow:
+    -5px 0 0 rgba(28, 20, 14, 0.36),
+    10px 18px 28px rgba(16, 11, 7, 0.38);
+  transform: translateY(-2.4cqh) scale(1.05);
 }
 
 .fallback-book :is(canvas, img) {
   display: block;
   block-size: 100%;
   inline-size: 100%;
+  border-radius: inherit;
   object-fit: cover;
   pointer-events: none;
+}
+
+.fallback-obi {
+  position: absolute;
+  inset-inline: -1px;
+  inset-block-end: 0;
+  block-size: 19%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+
+.fallback--spine .fallback-obi {
+  writing-mode: vertical-rl;
+  font-size: 0.6875rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

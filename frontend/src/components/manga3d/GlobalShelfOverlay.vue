@@ -13,16 +13,34 @@ import {
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
 import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
+import ShelfIcon, { type ShelfIconName } from './ShelfIcon.vue'
 import type { ShelfBookData, ShelfSource } from './types'
 
 const MangaShelf3D = defineAsyncComponent(() => import('./MangaShelf3D.vue'))
 const CabinetRoom = defineAsyncComponent(() => import('./CabinetRoom.vue'))
+const BookstoreScene = defineAsyncComponent(() => import('./BookstoreScene.vue'))
 const BookPreview = defineAsyncComponent(() => import('./BookPreview.vue'))
 const props = defineProps<{ initialSource?: ShelfSource; initialMode?: ShelfMode }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
-const sources = { local: '本地', '115': '115 云', doujin: '同人志' }
-const modes = { room: '藏书室', gallery: '展廊', spine: '书脊', arc: '弧形', featured: '精选展柜' } as const
+const sources = { local: '本地', '115': '115 云', doujin: '同人志' } as const
+const sourceIcons: Record<ShelfSource, ShelfIconName> = { local: 'local', '115': 'cloud', doujin: 'doujin' }
+const modes = {
+  room: '藏书室',
+  gallery: '展廊',
+  spine: '书脊',
+  arc: '弧形',
+  featured: '精选展柜',
+  bookstore: '书店',
+} as const
+const modeIcons: Record<ShelfMode, ShelfIconName> = {
+  room: 'room',
+  gallery: 'gallery',
+  spine: 'spine',
+  arc: 'arc',
+  featured: 'featured',
+  bookstore: 'bookstore',
+}
 const prefs = reactive(preferences())
 if (props.initialSource) prefs.source = props.initialSource
 if (props.initialMode) prefs.mode = props.initialMode
@@ -33,6 +51,7 @@ const query = ref(state.query)
 const notice = ref('')
 const panel = ref<'search' | 'settings' | null>(null)
 const featured = computed(() => prefs.mode === 'featured')
+const bookstore = computed(() => prefs.mode === 'bookstore')
 const arranging = ref(false)
 const touring = ref(false)
 const hovered = shallowRef<ShelfBookData | null>(null)
@@ -57,7 +76,10 @@ const failed = ref(false)
 const focused = computed(() => books.value.find(book => book.id === focusId.value))
 const caption = computed(() => hovered.value ?? focused.value)
 const themeLabel = computed(() => (prefs.mood === 'obsidian' ? '胡桃木' : '原木'))
-const visibleMode = computed(() => (prefs.mode === 'room' || prefs.mode === 'featured' ? null : prefs.mode))
+const visibleMode = computed(() => {
+  const mode = prefs.mode
+  return mode === 'gallery' || mode === 'spine' || mode === 'arc' ? mode : null
+})
 let sequence = 0
 let timer: ReturnType<typeof setInterval> | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -147,6 +169,9 @@ function setMode(mode: ShelfMode) {
   focusId.value = mode === 'featured' ? focusId.value : state.focusId
   prefs.mode = mode
   if (featured.value) pinPage.value = 1
+}
+function toggleMood() {
+  prefs.mood = prefs.mood === 'alabaster' ? 'obsidian' : 'alabaster'
 }
 function go(target: number) {
   const next = Math.min(pages.value, Math.max(1, target))
@@ -336,133 +361,61 @@ onBeforeUnmount(() => {
     <div
       ref="root"
       class="global-shelf-overlay"
-      :class="{ light: prefs.mood === 'alabaster', touring }"
+      :class="{ light: prefs.mood === 'alabaster', touring, 'bookstore-scene': bookstore }"
       role="dialog"
       aria-modal="true"
       aria-label="全屏 3D 书架"
       tabindex="-1"
     >
       <div class="shelf-shell" :inert="!!selected">
-        <header v-show="!touring">
-          <button class="icon" aria-label="退出书架" @click="emit('close')">←</button>
-          <strong class="brand">我的藏书室</strong>
-          <div class="source-switch">
-            <button
-              v-for="(label, key) in sources"
-              :key="key"
-              :aria-pressed="prefs.source === key"
-              @click="switchSource(key)"
-            >
-              {{ label }}
-            </button>
-          </div>
-          <div class="spacer" />
-          <button
-            title="搜索书架 (/)"
-            :aria-pressed="panel === 'search' || !!state.query"
-            @click="togglePanel('search')"
-          >
-            搜索
-          </button>
-          <button aria-label="书架设置" :aria-pressed="panel === 'settings'" @click="togglePanel('settings')">
-            设置
-          </button>
-        </header>
-        <section v-if="panel === 'search'" class="tools">
-          <form @submit.prevent="togglePanel('search')">
-            <input
-              ref="search"
-              v-model="query"
-              type="search"
-              :placeholder="`在${sources[prefs.source]}书架搜索`"
-              aria-label="在书架内搜索"
-              @input="scheduleSearch"
-            /><button>查找</button>
-          </form>
-          <button v-if="state.query || state.author" @click="clearFilters">清空</button>
-          <button @click="navigate({ path: '/resource', query: { keyword: query.trim() || undefined } })">
-            搜外部资源 ↗
-          </button>
-        </section>
-        <section v-if="panel === 'settings'" class="tools">
-          <label
-            >书房<select v-model="prefs.mood">
-              <option value="alabaster">日间原木</option>
-              <option value="obsidian">夜间胡桃木</option>
-            </select></label
-          >
-          <label
-            >画质<select v-model="prefs.quality">
-              <option value="low">节能</option>
-              <option value="standard">标准</option>
-              <option value="high">高画质</option>
-            </select></label
-          >
-          <label><input v-model="prefs.instant" type="checkbox" />单击直接阅读</label>
-          <button v-if="books.length && !failed" @click="tour">自动展示</button>
-          <button @click="panel = null">完成</button>
-        </section>
-        <section v-if="!touring" class="meta">
-          <span
-            >{{ featured ? '本机精选' : sources[prefs.source] }} · {{ total }}
-            {{ prefs.source === 'doujin' ? '本' : '部' }}</span
-          >
-          <button v-if="state.query && !featured" class="term" @click="resetQuery">{{ state.query }} ×</button>
-          <template v-if="!featured">
-            <select
-              v-if="prefs.source === 'doujin'"
-              v-model="state.author"
-              aria-label="筛选同人志作者"
-              @change="state.page = 1"
-            >
-              <option value="">全部作者 · {{ authors.reduce((sum, g) => sum + g.count, 0) }} 本</option>
-              <option v-for="group in authors" :key="group.author" :value="group.author">
-                {{ group.author }} · {{ group.count }}
-              </option>
-            </select>
-            <select v-model="state.sort" aria-label="排序" @change="state.page = 1">
-              <option value="updated">{{ prefs.source === 'doujin' ? '最近入库' : '最近更新' }}</option>
-              <option value="title">按书名</option>
-            </select>
-          </template>
-          <button v-else-if="books.length > 1" :aria-pressed="arranging" @click="arranging = !arranging">
-            {{ arranging ? '完成整理' : '调整陈列' }}
-          </button>
-          <span class="spacer" /><span class="theme">{{ themeLabel }}</span>
-        </section>
+        <!-- 沉浸式全屏舞台，无矩形硬边切口 -->
         <div class="stage">
+          <BookstoreScene
+            v-if="bookstore"
+            :books="loading || failed ? [] : books"
+            :mood="prefs.mood"
+            :quality="prefs.quality"
+            :focus-id="focusId"
+            @hover-change="hovered = $event"
+            @select="select"
+          />
           <div v-if="loading || failed || !books.length" class="empty" role="status">
-            <strong>{{
-              loading
-                ? '正在打开书架…'
-                : failed
-                  ? '书架加载失败'
-                  : featured
-                    ? '还没有精选漫画'
-                    : state.query || state.author
-                      ? '没有匹配的作品'
-                      : total
-                        ? '本页暂无可阅读文件'
-                        : '书架暂无漫画'
-            }}</strong>
-            <button v-if="failed" @click="load">重试</button>
-            <template v-else-if="!loading">
-              <template v-if="featured"
-                ><p>取出喜欢的书，选择「加入精选」即可陈列。</p>
-                <button @click="browseForPins">去挑选</button></template
-              >
-              <button v-else-if="state.query || state.author" @click="clearFilters">清空筛选</button>
-              <button
-                v-else
-                @click="
-                  navigate(
-                    prefs.source === 'doujin' ? '/manga/doujin' : prefs.source === '115' ? '/manga/115' : '/manga',
-                  )
-                "
-              >
-                打开普通书架
-              </button>
-            </template>
+            <div class="empty-card">
+              <strong class="empty-title">{{
+                loading
+                  ? '正在打开书架…'
+                  : failed
+                    ? '书架加载失败'
+                    : featured
+                      ? '还没有精选漫画'
+                      : state.query || state.author
+                        ? '没有匹配的作品'
+                        : total
+                          ? '本页暂无可阅读文件'
+                          : '书架暂无漫画'
+              }}</strong>
+              <button v-if="failed" class="primary-btn" @click="load">重试</button>
+              <template v-else-if="!loading">
+                <template v-if="featured">
+                  <p class="empty-desc">取出喜欢的书，选择「加入精选」即可独立陈列。</p>
+                  <button class="primary-btn" @click="browseForPins">去挑选</button>
+                </template>
+                <button v-else-if="state.query || state.author" class="primary-btn" @click="clearFilters">
+                  清空筛选
+                </button>
+                <button
+                  v-else
+                  class="primary-btn"
+                  @click="
+                    navigate(
+                      prefs.source === 'doujin' ? '/manga/doujin' : prefs.source === '115' ? '/manga/115' : '/manga',
+                    )
+                  "
+                >
+                  打开普通书架
+                </button>
+              </template>
+            </div>
           </div>
           <MangaShelf3D
             v-else-if="visibleMode"
@@ -478,7 +431,7 @@ onBeforeUnmount(() => {
             @select="select"
           />
           <CabinetRoom
-            v-else
+            v-else-if="!bookstore"
             :books="books"
             :featured="featured"
             :mood="prefs.mood"
@@ -489,40 +442,225 @@ onBeforeUnmount(() => {
             @move="move"
             @hover-change="hovered = $event"
           />
-          <button v-if="touring" class="stop" @click="stopTour">结束展示</button>
         </div>
-        <div class="caption" aria-live="polite">
-          {{
-            notice ||
-            (arranging
-              ? '拖动书籍，或依次点选两本书调整位置'
-              : caption
-                ? `${caption.title} · ${caption.volumeLabel}`
-                : prefs.instant
-                  ? '点选直接阅读'
-                  : '点选取书 · 拖动浏览')
-          }}
+
+        <!-- 极轻边缘暗角，使悬浮胶囊融入建筑书房光线 -->
+        <div class="stage-vignette" aria-hidden="true" />
+
+        <!-- 顶部悬浮胶囊栏 -->
+        <div v-show="!touring" class="chrome-top">
+          <header class="floating-row">
+            <div class="pill-group">
+              <button class="icon-btn" aria-label="退出书架" @click="emit('close')">
+                <ShelfIcon name="back" :size="18" />
+              </button>
+              <span class="brand">{{ bookstore ? '漫画书店' : '我的藏书室' }}</span>
+              <span class="divider" aria-hidden="true" />
+              <div class="source-switch" role="group" aria-label="书架来源">
+                <button
+                  v-for="(label, key) in sources"
+                  :key="key"
+                  :aria-pressed="prefs.source === key"
+                  @click="switchSource(key)"
+                >
+                  <ShelfIcon :name="sourceIcons[key]" :size="14" />
+                  <span>{{ label }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="pill-group">
+              <span class="theme-chip">{{ themeLabel }}</span>
+              <button
+                class="icon-btn"
+                :title="prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木'"
+                :aria-label="prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木'"
+                @click="toggleMood"
+              >
+                <ShelfIcon :name="prefs.mood === 'alabaster' ? 'moon' : 'sun'" :size="16" />
+              </button>
+              <button
+                class="ghost-btn"
+                title="搜索书架 (/)"
+                :aria-pressed="panel === 'search' || !!state.query"
+                @click="togglePanel('search')"
+              >
+                <ShelfIcon name="search" :size="15" />
+                <span class="btn-label">搜索</span>
+              </button>
+              <button
+                class="ghost-btn"
+                aria-label="书架设置"
+                :aria-pressed="panel === 'settings'"
+                @click="togglePanel('settings')"
+              >
+                <ShelfIcon name="settings" :size="15" />
+                <span class="btn-label">设置</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- 紧凑元信息悬浮微胶囊：常驻显示数量、作者与排序筛选 -->
+          <section class="meta-bar">
+            <div class="meta-pill">
+              <span class="meta-count num"
+                >{{ featured ? '本机精选' : sources[prefs.source] }} · {{ total }}
+                {{ prefs.source === 'doujin' ? '本' : '部' }}</span
+              >
+              <button v-if="state.query && !featured" class="term" @click="resetQuery">
+                <span>{{ state.query }}</span>
+                <ShelfIcon name="close" :size="12" />
+              </button>
+              <template v-if="!featured">
+                <span class="divider-sm" aria-hidden="true" />
+                <select
+                  v-if="prefs.source === 'doujin'"
+                  v-model="state.author"
+                  aria-label="筛选同人志作者"
+                  @change="state.page = 1"
+                >
+                  <option value="">全部作者 · {{ authors.reduce((sum, g) => sum + g.count, 0) }} 本</option>
+                  <option v-for="group in authors" :key="group.author" :value="group.author">
+                    {{ group.author }} · {{ group.count }}
+                  </option>
+                </select>
+                <select v-model="state.sort" aria-label="排序" @change="state.page = 1">
+                  <option value="updated">{{ prefs.source === 'doujin' ? '最近入库' : '最近更新' }}</option>
+                  <option value="title">按书名</option>
+                </select>
+              </template>
+              <button
+                v-else-if="books.length > 1"
+                class="arrange-btn"
+                :aria-pressed="arranging"
+                @click="arranging = !arranging"
+              >
+                <ShelfIcon :name="arranging ? 'check' : 'arrange'" :size="13" />
+                <span>{{ arranging ? '完成整理' : '调整陈列' }}</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 按需展开的搜索 / 设置悬浮面板 -->
+          <Transition name="panel-fade">
+            <section v-if="panel === 'search'" class="tools-panel">
+              <form @submit.prevent="togglePanel('search')">
+                <ShelfIcon name="search" :size="15" class="search-prefix" />
+                <input
+                  ref="search"
+                  v-model="query"
+                  type="search"
+                  :placeholder="`在${sources[prefs.source]}书架搜索`"
+                  aria-label="在书架内搜索"
+                  @input="scheduleSearch"
+                />
+                <button class="primary-btn compact">查找</button>
+              </form>
+              <button v-if="state.query || state.author" class="ghost-btn compact" @click="clearFilters">清空</button>
+              <button
+                class="ghost-btn compact"
+                @click="navigate({ path: '/resource', query: { keyword: query.trim() || undefined } })"
+              >
+                <span>搜外部资源</span>
+                <ShelfIcon name="external" :size="13" />
+              </button>
+            </section>
+            <section v-else-if="panel === 'settings'" class="tools-panel">
+              <label class="field-item">
+                <span>书房</span>
+                <select v-model="prefs.mood">
+                  <option value="alabaster">日间原木</option>
+                  <option value="obsidian">夜间胡桃木</option>
+                </select>
+              </label>
+              <label class="field-item">
+                <span>画质</span>
+                <select v-model="prefs.quality">
+                  <option value="low">节能</option>
+                  <option value="standard">标准</option>
+                  <option value="high">高画质</option>
+                </select>
+              </label>
+              <label class="toggle-item">
+                <input v-model="prefs.instant" type="checkbox" />
+                <span>单击直接阅读</span>
+              </label>
+              <button v-if="books.length && !failed" class="ghost-btn compact" @click="tour">
+                <ShelfIcon name="play" :size="12" />
+                <span>自动展示</span>
+              </button>
+              <button class="primary-btn compact" @click="panel = null">完成</button>
+            </section>
+          </Transition>
         </div>
-        <footer v-show="!touring">
-          <div class="modes" role="group" aria-label="书架模式">
-            <button v-for="(label, key) in modes" :key="key" :aria-pressed="key === prefs.mode" @click="setMode(key)">
-              {{ label }}
-            </button>
+
+        <!-- 自动展示模式退出胶囊 -->
+        <button v-if="touring" class="stop-pill" @click="stopTour">
+          <ShelfIcon name="stop" :size="12" />
+          <span>结束展示</span>
+        </button>
+
+        <!-- 底部悬浮铭牌与模式/分页坞 -->
+        <div class="chrome-bottom">
+          <div class="caption-pill" aria-live="polite">
+            <template v-if="notice">
+              <span>{{ notice }}</span>
+            </template>
+            <template v-else-if="arranging">
+              <ShelfIcon name="arrange" :size="13" />
+              <span>拖动书籍，或依次点选两本书调整位置</span>
+            </template>
+            <template v-else-if="caption">
+              <span class="cap-title">{{ caption.title }}</span>
+              <span class="cap-vol num">{{ caption.volumeLabel }}</span>
+              <span v-if="caption.author" class="cap-author">{{ caption.author }}</span>
+              <span
+                v-if="caption.progress"
+                class="cap-progress"
+                :title="`阅读进度 ${Math.round(caption.progress * 100)}%`"
+              >
+                <i :style="{ width: `${Math.round(caption.progress * 100)}%` }" />
+              </span>
+            </template>
+            <template v-else>
+              <ShelfIcon name="swipe" :size="13" />
+              <span>{{
+                bookstore ? '拖动切换视角 · 点选漫画' : prefs.instant ? '点选直接阅读' : '点选取书 · 拖动浏览'
+              }}</span>
+            </template>
           </div>
-          <div v-if="pages > 1" class="pager">
-            <button aria-label="上一页" :disabled="page === 1" @click="go(page - 1)">‹</button
-            ><input
-              type="range"
-              min="1"
-              :max="pages"
-              :value="page"
-              aria-label="跳转页码"
-              @change="go(Number(($event.target as HTMLInputElement).value))"
-            /><span>{{ page }}/{{ pages }}</span
-            ><button aria-label="下一页" :disabled="page === pages" @click="go(page + 1)">›</button>
-          </div>
-        </footer>
+
+          <footer v-show="!touring" class="dock-pill">
+            <div class="modes" role="group" aria-label="书架模式">
+              <button v-for="(label, key) in modes" :key="key" :aria-pressed="key === prefs.mode" @click="setMode(key)">
+                <ShelfIcon :name="modeIcons[key]" :size="14" />
+                <span>{{ label }}</span>
+              </button>
+            </div>
+            <template v-if="pages > 1">
+              <span class="divider" aria-hidden="true" />
+              <div class="pager">
+                <button class="icon-btn sm" aria-label="上一页" :disabled="page === 1" @click="go(page - 1)">
+                  <ShelfIcon name="chevronLeft" :size="16" />
+                </button>
+                <input
+                  type="range"
+                  min="1"
+                  :max="pages"
+                  :value="page"
+                  aria-label="跳转页码"
+                  @change="go(Number(($event.target as HTMLInputElement).value))"
+                />
+                <span class="page-num num">{{ page }}/{{ pages }}</span>
+                <button class="icon-btn sm" aria-label="下一页" :disabled="page === pages" @click="go(page + 1)">
+                  <ShelfIcon name="chevronRight" :size="16" />
+                </button>
+              </div>
+            </template>
+          </footer>
+        </div>
       </div>
+
       <div v-if="selected" class="preview-host">
         <BookPreview
           :key="selected.id"
@@ -542,11 +680,20 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .global-shelf-overlay {
-  --paper: #201914;
-  --ink: #f9ecd9;
-  --tint: #eac18e;
-  --soft: #ffffff10;
-  --line: #ffffff22;
+  --paper: #1f1c19;
+  --glass: rgba(31, 27, 24, 0.72);
+  --glass-strong: rgba(31, 27, 24, 0.88);
+  --ink: #f4ece0;
+  --ink-muted: rgba(244, 236, 224, 0.66);
+  --brass: #c9a675;
+  --brass-ink: #1e1712;
+  --soft: rgba(255, 246, 232, 0.08);
+  --soft-hover: rgba(255, 246, 232, 0.14);
+  --line: rgba(255, 244, 226, 0.14);
+  --shadow: 0 12px 32px rgba(8, 6, 4, 0.34);
+  --vignette-top: rgba(18, 15, 12, 0.48);
+  --vignette-bottom: rgba(18, 15, 12, 0.56);
+
   position: fixed;
   inset: 0;
   z-index: 2600;
@@ -555,282 +702,643 @@ onBeforeUnmount(() => {
   background: var(--paper);
   color: var(--ink);
   color-scheme: dark;
-  font-size: 14px;
+  font-size: var(--mp-text-body, 0.875rem);
 }
+
+.global-shelf-overlay.bookstore-scene {
+  --paper: #201813;
+  --ink: #f6ecd9;
+  --ink-muted: rgba(246, 236, 217, 0.72);
+  --brass: #c95647;
+  --brass-ink: #fff6e6;
+  --glass: rgba(34, 24, 18, 0.78);
+  --glass-strong: rgba(34, 24, 18, 0.9);
+  --line: rgba(245, 214, 168, 0.18);
+  --soft: rgba(255, 232, 196, 0.09);
+  --soft-hover: rgba(255, 232, 196, 0.15);
+  color-scheme: dark;
+}
+
 .light {
-  --paper: #f4ede1;
-  --ink: #37261a;
-  --tint: #814723;
-  --soft: #7a441210;
-  --line: #62330929;
+  --paper: #cbc4b8;
+  --glass: rgba(249, 245, 238, 0.76);
+  --glass-strong: rgba(250, 246, 239, 0.9);
+  --ink: #2a221c;
+  --ink-muted: rgba(42, 34, 28, 0.62);
+  --brass: #8f6b41;
+  --brass-ink: #fcf8f2;
+  --soft: rgba(54, 38, 22, 0.07);
+  --soft-hover: rgba(54, 38, 22, 0.12);
+  --line: rgba(54, 38, 22, 0.13);
+  --shadow: 0 10px 28px rgba(32, 24, 16, 0.14);
+  --vignette-top: rgba(196, 188, 174, 0.36);
+  --vignette-bottom: rgba(186, 176, 160, 0.42);
   color-scheme: light;
 }
+
+.bookstore-scene.light {
+  --paper: #eee1c8;
+  --ink: #3a291f;
+  --ink-muted: rgba(58, 41, 31, 0.68);
+  --brass: #a83a30;
+  --brass-ink: #fff5df;
+  --glass: rgba(255, 247, 229, 0.84);
+  --glass-strong: rgba(255, 248, 232, 0.94);
+  --line: rgba(80, 52, 32, 0.18);
+  --soft: rgba(125, 76, 42, 0.08);
+  --soft-hover: rgba(125, 76, 42, 0.14);
+}
+
 .shelf-shell {
+  position: relative;
+  block-size: 100%;
+  inline-size: 100%;
+  overflow: hidden;
+}
+
+/* 全屏舞台无缝贴边 */
+.stage {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.stage-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, var(--vignette-top) 0%, transparent 18%, transparent 78%, var(--vignette-bottom) 100%),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.18) 100%);
+}
+
+.chrome-top,
+.chrome-bottom {
+  position: absolute;
+  inset-inline: clamp(0.625rem, 2.2vw, 2rem);
+  z-index: 3;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  gap: 6px;
+  gap: 0.5rem;
+  pointer-events: none;
 }
-header,
-footer,
-.meta,
-.tools,
-.source-switch,
-.modes,
-.pager,
-label,
-form {
+
+.chrome-top {
+  inset-block-start: max(0.75rem, env(safe-area-inset-top));
+}
+
+.chrome-bottom {
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  align-items: center;
+}
+
+.floating-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-header,
-footer,
-.meta,
-.tools {
+  justify-content: space-between;
+  gap: 0.625rem;
   flex-wrap: wrap;
 }
-header,
-.meta,
-footer {
-  padding-inline: clamp(0px, 2vw, 40px);
+
+.pill-group,
+.meta-pill,
+.tools-panel,
+.caption-pill,
+.dock-pill,
+.stop-pill {
+  pointer-events: auto;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
 }
+
+.pill-group {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+}
+
 .brand {
-  font: bold 21px serif;
-  letter-spacing: 2px;
-  margin-inline: 6px 20px;
+  font-family: Georgia, 'Songti SC', 'Noto Serif SC', serif;
+  font-size: var(--mp-text-title, 1rem);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  padding-inline: 0.375rem 0.625rem;
+  white-space: nowrap;
 }
-.spacer {
-  flex: 1;
+
+.theme-chip {
+  font-size: var(--mp-text-caption, 0.75rem);
+  color: var(--ink-muted);
+  padding-inline: 0.625rem 0.25rem;
+  white-space: nowrap;
 }
+
+.divider {
+  inline-size: 1px;
+  block-size: 1.125rem;
+  background: var(--line);
+  margin-inline: 0.125rem;
+  flex: none;
+}
+
+.divider-sm {
+  inline-size: 1px;
+  block-size: 0.875rem;
+  background: var(--line);
+  flex: none;
+}
+
 .source-switch,
-.modes,
-.tools {
-  background: var(--soft);
-  border-radius: 14px;
-  padding: 3px;
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
 }
+
 button,
 select,
 input[type='search'] {
+  appearance: none;
+  border: 0;
   background: transparent;
-  border-radius: 10px;
   color: inherit;
-  min-height: 38px;
-  padding: 6px 13px;
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
 }
-button:hover,
-select:hover {
-  background: var(--soft);
+
+.source-switch button,
+.modes button,
+.ghost-btn,
+.primary-btn,
+.arrange-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-block-size: 2.125rem;
+  padding-inline: 0.75rem;
+  border-radius: 999px;
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  font-weight: 500;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.125rem;
+  block-size: 2.125rem;
+  border-radius: 999px;
+  transition: background-color 0.18s ease;
+}
+
+.icon-btn.sm {
+  inline-size: 1.875rem;
+  block-size: 1.875rem;
+}
+
+.source-switch button:hover,
+.modes button:hover,
+.ghost-btn:hover,
+.icon-btn:hover,
+.arrange-btn:hover,
+select:hover {
+  background: var(--soft-hover);
+}
+
 button[aria-pressed='true'],
-.empty button {
-  background: var(--tint);
-  color: var(--paper);
+.primary-btn {
+  background: var(--brass);
+  color: var(--brass-ink);
   font-weight: 600;
 }
+
+.primary-btn:hover {
+  filter: brightness(1.06);
+}
+
+.compact {
+  min-block-size: 1.95rem;
+  padding-inline: 0.75rem;
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--tint);
-  outline-offset: 1px;
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
 }
+
 button:disabled {
-  opacity: 0.38;
+  opacity: 0.36;
   cursor: default;
 }
-button.icon,
-.pager button {
-  font-size: 21px;
-  line-height: 1;
+
+.meta-bar {
+  display: flex;
+  align-items: center;
 }
-select {
+
+.meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.25rem 0.625rem 0.25rem 0.875rem;
+  border-radius: 999px;
+  font-size: var(--mp-text-caption, 0.75rem);
+  max-inline-size: 100%;
+}
+
+.meta-count {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.meta-pill select {
   appearance: auto;
-  max-width: 180px;
-  padding-inline: 6px;
+  min-block-size: 1.625rem;
+  padding-inline: 0.25rem 0.375rem;
+  border-radius: 999px;
+  max-inline-size: 12rem;
+  font-size: var(--mp-text-caption, 0.75rem);
 }
+
+.arrange-btn {
+  min-block-size: 1.625rem;
+  padding-inline: 0.625rem;
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
 option {
   background: var(--paper);
   color: var(--ink);
 }
-.tools {
-  padding: 10px 16px;
-  justify-content: center;
-  gap: 12px;
-}
-.tools select,
-input[type='search'] {
-  border: 1px solid var(--line);
-}
-input {
-  accent-color: var(--tint);
-}
-input[type='search'] {
-  flex: 1;
-  min-width: 0;
-  cursor: text;
-}
-form {
-  flex: 1;
-  max-width: 580px;
-  min-width: 200px;
-}
-.meta {
-  font-size: 13px;
-  gap: 4px 12px;
-}
-.meta select,
-.meta button {
-  min-height: 32px;
-}
+
 .term {
-  max-width: 35vw;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-inline-size: 32vw;
+  min-block-size: 1.5rem;
+  padding-inline: 0.5rem;
+  border-radius: 999px;
+  background: var(--soft);
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
+.term span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.theme {
-  opacity: 0.65;
+
+.tools-panel {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.625rem 1rem;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  max-inline-size: min(44rem, 100%);
 }
-.stage {
-  position: relative;
-  isolation: isolate;
+
+.tools-panel form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 16rem;
+  min-inline-size: 12rem;
+  padding-inline: 0.75rem 0.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.search-prefix {
+  color: var(--ink-muted);
+}
+
+input[type='search'] {
   flex: 1;
-  min-height: 0;
+  min-inline-size: 0;
+  min-block-size: 2.125rem;
+  cursor: text;
+  font-size: var(--mp-text-subbody, 0.8125rem);
+}
+
+input[type='search']::placeholder {
+  color: var(--ink-muted);
+}
+
+.field-item,
+.toggle-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--mp-text-caption, 0.75rem);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.field-item select {
+  appearance: auto;
+  min-block-size: 1.95rem;
+  padding-inline: 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.toggle-item input {
+  appearance: auto;
+  accent-color: var(--brass);
+  inline-size: 0.95rem;
+  block-size: 0.95rem;
+  cursor: pointer;
+}
+
+.caption-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-inline-size: min(42rem, 100%);
+  min-block-size: 2rem;
+  padding: 0.25rem 0.95rem;
+  border-radius: 999px;
+  font-size: var(--mp-text-caption, 0.75rem);
+  color: var(--ink-muted);
   overflow: hidden;
-  border-radius: 14px;
 }
-.empty {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  text-align: center;
-  gap: 16px;
-  height: 100%;
-}
-.empty strong {
-  font-size: 20px;
-}
-.caption {
-  font-size: 13px;
-  text-align: center;
+
+.cap-title {
+  color: var(--ink);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.8;
-  min-height: 20px;
 }
-footer {
+
+.cap-vol {
+  color: var(--brass);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cap-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 10rem;
+}
+
+.cap-progress {
+  position: absolute;
+  inset-inline: 1rem;
+  inset-block-end: 0;
+  block-size: 2px;
+  background: var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cap-progress i {
+  display: block;
+  block-size: 100%;
+  background: var(--brass);
+}
+
+.dock-pill {
+  display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 10px 26px;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+  padding: 0.25rem;
+  border-radius: 999px;
+  max-inline-size: 100%;
 }
+
 .pager {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-inline: 0.25rem 0.375rem;
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
+.page-num {
+  min-inline-size: 2.5rem;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+/* 定制书签式页码滑块轨道 */
+.pager input[type='range'] {
+  appearance: none;
+  inline-size: clamp(4.5rem, 11vw, 12rem);
+  block-size: 1.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pager input[type='range']::-webkit-slider-runnable-track {
+  block-size: 2px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.pager input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--brass);
+  border: 2px solid var(--paper);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+.pager input[type='range']::-moz-range-track {
+  block-size: 2px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.pager input[type='range']::-moz-range-thumb {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 50%;
+  background: var(--brass);
+  border: 2px solid var(--paper);
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  padding: 1rem;
+  pointer-events: none;
+}
+
+.empty-card {
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.875rem;
+  padding: 2rem 2.5rem;
+  border-radius: 20px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+}
+
+.empty-title {
+  font-size: var(--mp-text-heading, 1.125rem);
+  font-weight: 600;
+}
+
+.empty-desc {
+  color: var(--ink-muted);
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  margin: 0;
+}
+
+.stop-pill {
+  position: absolute;
+  inset-inline-end: 1rem;
+  inset-block-start: max(0.75rem, env(safe-area-inset-top));
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-block-size: 2.25rem;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  font-weight: 500;
+}
+
+.num {
   font-variant-numeric: tabular-nums;
 }
-.pager input {
-  width: clamp(80px, 15vw, 300px);
+
+.panel-fade-enter-active,
+.panel-fade-leave-active {
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
 }
-.stop {
-  position: absolute;
-  right: 12px;
-  top: 10px;
-  background: var(--paper);
-  z-index: 3;
+
+.panel-fade-enter-from,
+.panel-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
-.stop:hover {
-  background: var(--paper);
-}
+
 @media (max-width: 720px) {
   .brand,
-  .theme {
+  .theme-chip,
+  .btn-label,
+  .cap-author {
     display: none;
   }
-  .shelf-shell {
-    gap: 3px;
-    padding-inline: 6px;
+
+  .chrome-top,
+  .chrome-bottom {
+    inset-inline: 0.5rem;
+    gap: 0.375rem;
   }
-  .global-shelf-overlay {
-    font-size: 13px;
+
+  .source-switch button,
+  .modes button,
+  .ghost-btn,
+  .primary-btn {
+    min-block-size: 2rem;
+    padding-inline: 0.5rem;
+    font-size: var(--mp-text-caption, 0.75rem);
   }
-  header,
-  .source-switch,
+
+  .modes button {
+    gap: 0.25rem;
+  }
+
+  .meta-pill select {
+    max-inline-size: 7.5rem;
+  }
+
+  .dock-pill {
+    inline-size: 100%;
+    border-radius: 18px;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .dock-pill .divider {
+    display: none;
+  }
+
   .modes {
-    gap: 1px;
+    inline-size: 100%;
+    justify-content: space-between;
   }
-  button {
-    padding-inline: 8px;
-  }
-  .tools {
-    padding: 6px;
-    gap: 5px;
-  }
-  .meta {
-    gap: 4px;
-    padding-inline: 6px;
-  }
-  .meta select {
-    max-width: 115px;
-  }
-  .modes {
-    width: 100%;
-    justify-content: space-evenly;
-  }
+
   .pager {
-    width: 100%;
+    inline-size: 100%;
     justify-content: center;
   }
-  .pager input {
+
+  .pager input[type='range'] {
     flex: 1;
   }
-  footer {
-    gap: 2px;
-  }
-  .caption {
-    font-size: 12px;
-  }
-  .modes button {
-    padding-inline: 5px;
+
+  .tools-panel {
+    inline-size: 100%;
+    padding: 0.5rem 0.625rem;
+    gap: 0.5rem;
   }
 }
-@media (max-height: 530px) {
-  .brand,
-  .theme,
-  .caption {
+
+@media (max-width: 430px) {
+  .modes button span,
+  .source-switch button span {
+    font-size: var(--mp-text-micro, 0.6875rem);
+  }
+  .modes button :deep(.shelf-icon) {
     display: none;
   }
-  .shelf-shell {
-    gap: 1px;
-    padding-block: 3px;
+}
+
+@media (max-height: 520px) {
+  .caption-pill,
+  .meta-bar {
+    display: none;
   }
-  .meta {
-    position: absolute;
-    z-index: 2;
-    top: 49px;
-    left: 12px;
-    background: var(--paper);
-    border-radius: 10px;
-  }
-  .tools {
-    z-index: 4;
-    background: var(--paper);
-  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-fade-enter-active,
+  .panel-fade-leave-active,
   button {
-    min-height: 32px;
-    padding: 4px 7px;
-  }
-  footer {
-    flex-wrap: nowrap;
-  }
-  .pager {
-    width: auto;
-  }
-  .modes {
-    width: auto;
+    transition: none;
   }
 }
 </style>

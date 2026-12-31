@@ -1,5 +1,5 @@
-import type { StageMood } from './types'
 import * as THREE from 'three'
+import type { StageMood } from './types'
 
 function mulberry32(seed: number) {
   let a = seed >>> 0
@@ -19,7 +19,11 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [canvas, canvas.getContext('2d')!]
 }
 
-/** 按纹理的物理长度平铺，颜色贴图和高度贴图分别使用 sRGB 与线性采样。 */
+function clampByte(v: number) {
+  return v < 0 ? 0 : v > 255 ? 255 : v
+}
+
+/** 按纹理的物理长度平铺，颜色贴图和线性高度/粗糙度贴图分别设置色彩空间。 */
 function tile(canvas: HTMLCanvasElement, anisotropy: number, color = true) {
   const texture = new THREE.CanvasTexture(canvas)
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping
@@ -28,76 +32,183 @@ function tile(canvas: HTMLCanvasElement, anisotropy: number, color = true) {
   return texture
 }
 
-/** 同一块木皮连续包覆层板和前沿；长短纤维共享生长走向，不按面压缩纹理。 */
+// 缓存程序化离屏画布，避免切换主题时重复做百万级像素计算；每个 WebGL 实例仍独立持有 GPU 纹理。
+const woodCanvasCache = new Map<
+  StageMood,
+  { diffuse: HTMLCanvasElement; height: HTMLCanvasElement; rough: HTMLCanvasElement }
+>()
+
+/** 同一块拼接木皮连续包覆层板与倒角前沿，同步输出漫反射、高度与木蜡油粗糙度贴图。 */
 export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
-  const w = 1536
-  const h = 640
-  const [canvas, ctx] = makeCanvas(w, h)
-  const [relief, reliefCtx] = makeCanvas(w, h)
-  const diffuse = ctx.createImageData(w, h)
-  const height = reliefCtx.createImageData(w, h)
-  const rand = mulberry32(7184)
-  const oak = mood === 'alabaster'
-  const base = oak ? [196, 170, 139] : [106, 81, 66]
-  const fibers = Array.from({ length: h * 2 }, () => rand() - 0.5)
-  const tau = Math.PI * 2
-  for (let x = 0; x < w; x++) {
-    const u = (x / w) * tau
-    const drift = Math.sin(u) * 4.5 + Math.sin(u * 2 + 1.8) * 2.4 + Math.sin(u * 6) * 0.45
+  let cached = woodCanvasCache.get(mood)
+  if (!cached) {
+    const w = 1024
+    const h = 512
+    const [diffuseCanvas, ctx] = makeCanvas(w, h)
+    const [reliefCanvas, reliefCtx] = makeCanvas(w, h)
+    const [roughCanvas, roughCtx] = makeCanvas(w, h)
+    const diffuse = ctx.createImageData(w, h)
+    const height = reliefCtx.createImageData(w, h)
+    const rough = roughCtx.createImageData(w, h)
+    const rand = mulberry32(mood === 'alabaster' ? 7184 : 9241)
+    const oak = mood === 'alabaster'
+    // 日间温润白橡木，夜间烟熏胡桃木，均保持低饱和度以衬托真实封面。
+    const base = oak ? [198, 178, 152] : [92, 70, 56]
+    const fibers = Array.from({ length: h * 2 }, () => rand() - 0.5)
+    // 横向三道柔和宽板拼接带，给整板增加真实实木家具工艺层次。
+    const bands = [0, 170, 344]
+    const bandShift = [0, 3.2, -2.6]
+    const bandPhase = [0, 1.9, 4.1]
+    const tau = Math.PI * 2
+
     for (let y = 0; y < h; y++) {
-      const v = y + drift * Math.sin(y * 0.032) + Math.sin(3 * u + y * 0.014) * 2.3
-      const grain = Math.sin(v * 0.32 + Math.sin(v * 0.08) * 2.1 + Math.sin(u + v * 0.05))
-      const line = fibers[Math.floor(v * 2 + fibers.length) % fibers.length]
-      const pores = Math.max(0, line - 0.22) * (0.5 + 0.5 * Math.cos(35 * u + y))
-      const tone = grain * 4 + Math.sin(v * 0.068) * 6 + line * 18 - pores * 58 + (rand() - 0.5) * 9
-      const i = (y * w + x) * 4
-      for (let c = 0; c < 3; c++) {
-        diffuse.data[i + c] = base[c] + tone
-        height.data[i + c] = 132 + tone * 2
+      let band = 0
+      if (y >= bands[2]) band = 2
+      else if (y >= bands[1]) band = 1
+      const seamDist = Math.min(Math.abs(y - bands[1]), Math.abs(y - bands[2]))
+      const seamShade = seamDist <= 1 ? (seamDist === 0 ? -15 : -6) : 0
+      const phaseOffset = bandPhase[band]
+      const toneShift = bandShift[band]
+
+      for (let x = 0; x < w; x++) {
+        const u = (x / w) * tau
+        const drift =
+          Math.sin(u + phaseOffset) * 4.2 + Math.sin(u * 2 + 1.8 + phaseOffset) * 2.1 + Math.sin(u * 6) * 0.42
+        const v = y + drift * Math.sin(y * 0.032 + phaseOffset) + Math.sin(3 * u + y * 0.015) * 2.0
+        const grain = Math.sin(v * 0.34 + Math.sin(v * 0.085) * 2.0 + Math.sin(u + v * 0.048))
+        const line = fibers[Math.floor(v * 2 + fibers.length) % fibers.length]
+        const pores = Math.max(0, line - 0.2) * (0.5 + 0.5 * Math.cos(34 * u + y))
+        const ray = oak ? Math.max(0, Math.sin(u * 22 + y * 0.08)) * (rand() > 0.92 ? 4 : 0) : 0
+        const tone =
+          grain * 3.8 +
+          Math.sin(v * 0.072) * 5.2 +
+          line * 16 -
+          pores * 48 +
+          ray +
+          toneShift +
+          seamShade +
+          (rand() - 0.5) * 7
+
+        const i = (y * w + x) * 4
+        diffuse.data[i] = clampByte(base[0] + tone)
+        diffuse.data[i + 1] = clampByte(base[1] + tone * 0.96)
+        diffuse.data[i + 2] = clampByte(base[2] + tone * 0.9)
+        diffuse.data[i + 3] = 255
+
+        const hVal = clampByte(134 + tone * 1.9 + seamShade * 1.4)
+        height.data[i] = height.data[i + 1] = height.data[i + 2] = hVal
+        height.data[i + 3] = 255
+
+        // 导管和拼缝偏哑光，打磨木肌保留细腻缎面木蜡油反光。
+        const baseRough = oak ? 168 : 152
+        const rVal = clampByte(baseRough + pores * 66 - grain * 10 - (seamShade < 0 ? -36 : 0) + (rand() - 0.5) * 10)
+        rough.data[i] = rough.data[i + 1] = rough.data[i + 2] = rVal
+        rough.data[i + 3] = 255
       }
-      diffuse.data[i + 3] = height.data[i + 3] = 255
     }
+    ctx.putImageData(diffuse, 0, 0)
+    reliefCtx.putImageData(height, 0, 0)
+    roughCtx.putImageData(rough, 0, 0)
+    cached = { diffuse: diffuseCanvas, height: reliefCanvas, rough: roughCanvas }
+    woodCanvasCache.set(mood, cached)
   }
-  ctx.putImageData(diffuse, 0, 0)
-  reliefCtx.putImageData(height, 0, 0)
-  const map = tile(canvas, anisotropy)
-  const bumpMap = tile(relief, anisotropy, false)
+
+  const map = tile(cached.diffuse, anisotropy, true)
+  const bumpMap = tile(cached.height, anisotropy, false)
+  const roughnessMap = tile(cached.rough, anisotropy, false)
   return {
     map,
     bumpMap,
+    roughnessMap,
     dispose() {
       map.dispose()
       bumpMap.dispose()
+      roughnessMap.dispose()
     },
   }
 }
 
-/** 低对比度的竖向木皮背板，退到封面和书脊之后。 */
+const backCanvasCache = new Map<StageMood, HTMLCanvasElement>()
+
+/** 低对比度艺术石灰岩/微水泥护墙板，附带建筑竖向分缝，衬托彩色漫画封面。 */
 export function createBackPanelTexture(mood: StageMood, anisotropy: number) {
-  const [canvas, ctx] = makeCanvas(768, 768)
-  const rand = mulberry32(1001)
-  ctx.fillStyle = mood === 'alabaster' ? '#e0d8cb' : '#514a44'
-  ctx.fillRect(0, 0, 768, 768)
-  for (let i = 0; i < 6800; i++) {
-    ctx.fillStyle = rand() > 0.52 ? 'rgba(255,252,238,0.035)' : 'rgba(40,32,25,0.035)'
-    const x = rand() * 768
-    const y = rand() * 768
-    const length = rand() ** 3 * 274 + 2
-    ctx.fillRect(x, y, 1, length)
-    if (y + length > 768) ctx.fillRect(x, y - 768, 1, length)
+  let canvas = backCanvasCache.get(mood)
+  if (!canvas) {
+    const [next, ctx] = makeCanvas(768, 768)
+    const rand = mulberry32(mood === 'alabaster' ? 1001 : 2027)
+    const light = mood === 'alabaster'
+    ctx.fillStyle = light ? '#dcd6cc' : '#383430'
+    ctx.fillRect(0, 0, 768, 768)
+
+    // 柔和矿物云影底色
+    for (let i = 0; i < 42; i++) {
+      const cx = rand() * 768
+      const cy = rand() * 768
+      const r = 70 + rand() * 160
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r)
+      const alpha = light ? 0.022 : 0.032
+      g.addColorStop(0, rand() > 0.5 ? `rgba(255,250,242,${alpha})` : `rgba(20,16,14,${alpha})`)
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2)
+    }
+
+    // 细微矿物砂感与极淡竖向拉丝
+    for (let i = 0; i < 5200; i++) {
+      ctx.fillStyle =
+        rand() > 0.5 ? `rgba(255,252,244,${light ? 0.03 : 0.022})` : `rgba(22,18,15,${light ? 0.025 : 0.04})`
+      const x = rand() * 768
+      const y = rand() * 768
+      const len = rand() ** 3 * 160 + 2
+      ctx.fillRect(x, y, 1, len)
+      if (y + len > 768) ctx.fillRect(x, y - 768, 1, len)
+    }
+
+    // 建筑感护墙板极克制竖向榫槽分缝（每周期 2 道，滚动自然连续）
+    for (const sx of [0, 384]) {
+      ctx.fillStyle = light ? 'rgba(65,54,42,0.11)' : 'rgba(10,8,6,0.34)'
+      ctx.fillRect(sx, 0, 2, 768)
+      ctx.fillStyle = light ? 'rgba(255,253,248,0.22)' : 'rgba(255,245,232,0.045)'
+      ctx.fillRect(sx + 2, 0, 1, 768)
+    }
+
+    canvas = next
+    backCanvasCache.set(mood, canvas)
   }
-  return tile(canvas, anisotropy)
+  return tile(canvas, anisotropy, true)
 }
 
-/** 哑光书衣保留纸纤维和折痕，不用亮膜或金属涂层。 */
+/** 哑光拉丝黄铜/暗古铜纹理，用于书挡与层板极细收口线。 */
+export function createBrassTexture(mood: StageMood, anisotropy: number) {
+  const [canvas, ctx] = makeCanvas(128, 128)
+  const rand = mulberry32(mood === 'alabaster' ? 6103 : 6107)
+  ctx.fillStyle = mood === 'alabaster' ? '#b89b72' : '#856b4d'
+  ctx.fillRect(0, 0, 128, 128)
+  for (let y = 0; y < 128; y++) {
+    const bright = rand() > 0.5
+    const alpha = 0.03 + rand() * 0.06
+    ctx.fillStyle = bright ? `rgba(255,244,220,${alpha})` : `rgba(38,26,14,${alpha})`
+    ctx.fillRect(0, y, 128, 1)
+  }
+  const tex = tile(canvas, anisotropy, true)
+  return tex
+}
+
+/** 日本漫画护封（カバー）凹凸贴图：细微纸肌 + 距书脊约 4% 处的柔韧开封压痕线（スジ入れ）。 */
 export function createCoverBumpTexture() {
   const [canvas, ctx] = makeCanvas(256, 384)
   const data = ctx.createImageData(256, 384)
   const rand = mulberry32(4099)
   for (let i = 0; i < data.data.length; i += 4) {
-    const x = (i / 4) % 256
-    const fold = Math.max(0, 1 - Math.abs(x - 10) / 3)
-    const height = 138 + (rand() - 0.5) * 42 - fold * 84
+    const px = i / 4
+    const x = px % 256
+    const y = Math.floor(px / 256)
+    // 平装护封不是硬壳深槽，而是一条柔和纤细的折痕压线。
+    const crease = Math.exp(-(((x - 10) / 1.45) ** 2))
+    const lip = Math.exp(-(((x - 7) / 1.5) ** 2)) * 0.22 + Math.exp(-(((x - 13) / 1.5) ** 2)) * 0.2
+    const edgeSoft = Math.min(1, Math.min(x, 255 - x, y, 383 - y) / 3)
+    const fiber = (rand() - 0.5) * 18
+    const height = clampByte(138 + fiber - crease * 54 + lip * 18 - (1 - edgeSoft) * 14)
     data.data[i] = data.data[i + 1] = data.data[i + 2] = height
     data.data[i + 3] = 255
   }
@@ -105,7 +216,23 @@ export function createCoverBumpTexture() {
   return new THREE.CanvasTexture(canvas)
 }
 
-/** 书口千层纸页漫反射 + 凹凸条纹贴图 */
+/** 半哑光 PP 加工护封粗糙度贴图：比硬壳布纹更有细腻清透的覆膜光泽，折痕处略哑光。 */
+export function createCoverRoughnessTexture() {
+  const [canvas, ctx] = makeCanvas(256, 384)
+  const data = ctx.createImageData(256, 384)
+  const rand = mulberry32(5501)
+  for (let i = 0; i < data.data.length; i += 4) {
+    const x = (i / 4) % 256
+    const crease = Math.exp(-(((x - 10) / 1.9) ** 2))
+    const val = clampByte(116 + (rand() - 0.5) * 16 + crease * 68)
+    data.data[i] = data.data[i + 1] = data.data[i + 2] = val
+    data.data[i + 3] = 255
+  }
+  ctx.putImageData(data, 0, 0)
+  return new THREE.CanvasTexture(canvas)
+}
+
+/** 日本漫画平装纸芯切口贴图：顶/底含折口（そで）内折缝隙与背胶线，前口含极淡章节出血灰带。 */
 export function createPageBlockTextures(isTop: boolean): {
   map: THREE.CanvasTexture
   bumpMap: THREE.CanvasTexture
@@ -118,49 +245,72 @@ export function createPageBlockTextures(isTop: boolean): {
   const rand = mulberry32(isTop ? 9921 : 4483)
 
   if (isTop) {
-    // Pages run along X; thickness stacks along Y
+    // 再生纸天/地切口：微黄米灰色调，层理比精装白纸更细密柔和。
     for (let y = 0; y < h; y += 1) {
-      const shade = 212 + Math.floor(rand() * 32)
-      const isDarkLine = rand() > 0.72
-      const d = isDarkLine ? 24 : 0
-      dCtx.fillStyle = `rgb(${shade - d},${shade - 7 - d},${shade - 18 - d})`
+      const shade = 212 + Math.floor(rand() * 24)
+      const isDarkLine = rand() > 0.7
+      const d = isDarkLine ? 18 : 0
+      dCtx.fillStyle = `rgb(${shade - d},${shade - 6 - d},${shade - 18 - d})`
       dCtx.fillRect(0, y, w, 1)
 
-      const bv = isDarkLine ? 85 : 155 + Math.floor(rand() * 85)
+      const bv = isDarkLine ? 96 : 152 + Math.floor(rand() * 76)
       bCtx.fillStyle = `rgb(${bv},${bv},${bv})`
       bCtx.fillRect(0, y, w, 1)
     }
-    // Natural spine-side gutter ambient occlusion
-    const ao = dCtx.createLinearGradient(0, 0, w * 0.25, 0)
-    ao.addColorStop(0, 'rgba(65,50,35,0.42)')
-    ao.addColorStop(1, 'rgba(65,50,35,0)')
+    // 模拟真实漫画顶部能看到的护封折口（そで）双层内折边缝隙（靠近封面前/后两侧内折 ~42%）
+    for (const [edgeY, dir] of [
+      [0, 1],
+      [h - 1, -1],
+    ] as const) {
+      dCtx.fillStyle = 'rgba(248,244,236,0.92)'
+      dCtx.fillRect(0, dir > 0 ? edgeY : edgeY - 5, w * 0.44, 6)
+      dCtx.fillStyle = 'rgba(62,48,34,0.46)'
+      dCtx.fillRect(0, dir > 0 ? edgeY + 6 : edgeY - 7, w * 0.44, 2)
+      dCtx.fillStyle = 'rgba(54,42,30,0.3)'
+      dCtx.fillRect(w * 0.44, dir > 0 ? edgeY : edgeY - 3, w * 0.56, 3)
+    }
+    // 靠近书脊左侧的极细热熔胶脊线（のりしろ）与轻微内阴影
+    dCtx.fillStyle = 'rgba(242,236,222,0.88)'
+    dCtx.fillRect(0, 0, 5, h)
+    const ao = dCtx.createLinearGradient(5, 0, w * 0.2, 0)
+    ao.addColorStop(0, 'rgba(62,48,34,0.34)')
+    ao.addColorStop(1, 'rgba(62,48,34,0)')
     dCtx.fillStyle = ao
-    dCtx.fillRect(0, 0, w * 0.25, h)
+    dCtx.fillRect(5, 0, w * 0.2, h)
   } else {
-    // Fore-edge: pages run vertically along Y; stacked along X
+    // 真实日漫小口切面：微黄再生纸 + 极克制的跨页网点/黑墨出血章节灰带。
     for (let x = 0; x < w; x += 1) {
-      const shade = 215 + Math.floor(rand() * 30)
-      const isDarkLine = rand() > 0.7
-      const d = isDarkLine ? 22 : 0
-      dCtx.fillStyle = `rgb(${shade - d},${shade - 7 - d},${shade - 18 - d})`
+      const shade = 214 + Math.floor(rand() * 24)
+      const isDarkLine = rand() > 0.68
+      const d = isDarkLine ? 18 : 0
+      const chapterTint =
+        (x > 16 && x < 26) || (x > 46 && x < 62) || (x > 84 && x < 92) || (x > 106 && x < 114) ? 10 : 0
+      dCtx.fillStyle = `rgb(${shade - d - chapterTint},${shade - 6 - d - chapterTint},${shade - 17 - d - chapterTint})`
       dCtx.fillRect(x, 0, 1, h)
 
-      const bv = isDarkLine ? 80 : 150 + Math.floor(rand() * 90)
+      const bv = isDarkLine ? 88 : 150 + Math.floor(rand() * 80)
       bCtx.fillStyle = `rgb(${bv},${bv},${bv})`
       bCtx.fillRect(x, 0, 1, h)
     }
-    // Subtle top/bottom cover shadow
-    const topAo = dCtx.createLinearGradient(0, 0, 0, 32)
-    topAo.addColorStop(0, 'rgba(60,48,36,0.34)')
-    topAo.addColorStop(1, 'rgba(60,48,36,0)')
+    // 偶见的轻淡章节墨边短纹
+    for (let i = 0; i < 18; i++) {
+      const x = Math.floor(rand() * w)
+      const y = Math.floor(rand() * (h - 60))
+      const len = 18 + Math.floor(rand() * 90)
+      dCtx.fillStyle = 'rgba(42,38,34,0.09)'
+      dCtx.fillRect(x, y, 2, len)
+    }
+    const topAo = dCtx.createLinearGradient(0, 0, 0, 22)
+    topAo.addColorStop(0, 'rgba(56,44,32,0.22)')
+    topAo.addColorStop(1, 'rgba(56,44,32,0)')
     dCtx.fillStyle = topAo
-    dCtx.fillRect(0, 0, w, 32)
+    dCtx.fillRect(0, 0, w, 22)
 
-    const botAo = dCtx.createLinearGradient(0, h - 32, 0, h)
-    botAo.addColorStop(0, 'rgba(60,48,36,0)')
-    botAo.addColorStop(1, 'rgba(60,48,36,0.38)')
+    const botAo = dCtx.createLinearGradient(0, h - 22, 0, h)
+    botAo.addColorStop(0, 'rgba(56,44,32,0)')
+    botAo.addColorStop(1, 'rgba(56,44,32,0.28)')
     dCtx.fillStyle = botAo
-    dCtx.fillRect(0, h - 32, w, 32)
+    dCtx.fillRect(0, h - 22, w, 22)
   }
 
   const map = new THREE.CanvasTexture(dCanvas)
@@ -180,7 +330,7 @@ export function createPageBlockTextures(isTop: boolean): {
 export function createHeadbandTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(64, 16)
   for (let x = 0; x < 64; x += 8) {
-    ctx.fillStyle = (x / 8) % 2 === 0 ? '#d8cfc0' : '#8b3a3a'
+    ctx.fillStyle = (x / 8) % 2 === 0 ? '#dbd2c3' : '#8b3a3a'
     ctx.fillRect(x, 0, 8, 16)
   }
   const tex = new THREE.CanvasTexture(canvas)
@@ -188,15 +338,19 @@ export function createHeadbandTexture(): THREE.CanvasTexture {
   return tex
 }
 
-/** 书底是一条窄矩形，边缘向外扩散。抬书时由实例逐渐淡出。 */
+/** 暖灰接触环境光遮蔽条：书底柔和贴合木板，避免死黑边界。 */
 export function createContactAoTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 128)
   const data = ctx.createImageData(256, 128)
   for (let y = 0; y < 128; y++) {
     for (let x = 0; x < 256; x++) {
-      const dx = Math.max(0, Math.abs(x - 127.5) - 96) / 12
-      const dy = Math.max(0, Math.abs(y - 63.5) - 18) / 18
-      data.data[(y * 256 + x) * 4 + 3] = 255 * Math.exp(-dx * dx - dy * dy)
+      const dx = Math.max(0, Math.abs(x - 127.5) - 96) / 14
+      const dy = Math.max(0, Math.abs(y - 63.5) - 18) / 20
+      const i = (y * 256 + x) * 4
+      data.data[i] = 28
+      data.data[i + 1] = 20
+      data.data[i + 2] = 14
+      data.data[i + 3] = 255 * Math.exp(-dx * dx - dy * dy)
     }
   }
   ctx.putImageData(data, 0, 0)

@@ -1,7 +1,7 @@
 import type { Router } from 'vue-router'
 import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './types'
 
-export type ShelfMode = ShelfLayoutMode | 'room' | 'featured'
+export type ShelfMode = ShelfLayoutMode | 'room' | 'featured' | 'bookstore'
 export type Quality = 'low' | 'standard' | 'high'
 /** 浏览位置保留在内存中，不将搜索词、作者和阅读轨迹写入持久存储。 */
 export interface Position {
@@ -39,7 +39,7 @@ export function takeReturn() {
   return value
 }
 
-const modes = ['gallery', 'spine', 'arc', 'room', 'featured'] as const
+const modes = ['gallery', 'spine', 'arc', 'room', 'featured', 'bookstore'] as const
 const sources = ['local', '115', 'doujin'] as const
 export function preferences() {
   let mode: ShelfMode = 'room',

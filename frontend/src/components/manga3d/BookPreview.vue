@@ -7,7 +7,18 @@ import { readerApi } from '@/api/mangaReader'
 import { useUserStore } from '@/stores'
 import { buildUserPermissionContext, hasItemPermission, PERMISSION_FEATURE } from '@/utils/permission'
 import { cloudVolumes, localVolumes, readingRoute, resumeVolume, type PreviewVolume } from './bookPreview'
-import { generateFrontCoverCanvas, generateBackCoverCanvas, generateSpineCanvas } from './coverArt'
+import {
+  drawRealImageOnSpine,
+  generateBackCoverCanvas,
+  generateFrontCoverCanvas,
+  generateObiBackCanvas,
+  generateObiFrontCanvas,
+  generateObiSpineCanvas,
+  generateSpineCanvas,
+  getObiPalette,
+  isUnreadBook,
+} from './coverArt'
+import ShelfIcon from './ShelfIcon.vue'
 import type { ShelfBookData, StageMood } from './types'
 
 const props = defineProps<{ book: ShelfBookData; instant: boolean; pinned: boolean; mood: StageMood }>()
@@ -25,6 +36,8 @@ const gaps = ref<string[]>([])
 const loading = ref(false)
 const problem = ref('')
 const isLocal = computed(() => props.book.source === 'local')
+const isUnread = computed(() => isUnreadBook(props.book))
+const obiPalette = computed(() => getObiPalette(props.book))
 const primary = computed(() => resumeVolume(volumes.value, latest.value))
 const expanded = ref(false)
 const list = ref<HTMLElement>()
@@ -33,6 +46,11 @@ const turn = ref(22)
 const zoom = ref(1)
 const dragging = ref(false)
 const cloudKey = computed(() => `mp-3d-last:${user.userName}:${props.book.id}`)
+// 随旋转角度与缩放比例实时驱动地面柔影和模拟窗光扫过位置。
+const rad = computed(() => (turn.value * Math.PI) / 180)
+const shadowScaleX = computed(() => (0.62 + Math.abs(Math.cos(rad.value)) * 0.42) * zoom.value)
+const shadowOpacity = computed(() => Math.min(0.42, 0.24 + (zoom.value - 0.75) * 0.16))
+const sheenPos = computed(() => `${50 - Math.sin(rad.value) * 65}%`)
 let generation = 0
 let dragOrigin = 0
 let dragAngle = 0
@@ -56,7 +74,22 @@ function resetView() {
 const vJacket = {
   mounted(face: HTMLElement, { value }: { value: 'front' | 'back' | 'spine' }) {
     const draw = { front: generateFrontCoverCanvas, back: generateBackCoverCanvas, spine: generateSpineCanvas }[value]
-    face.prepend(draw(props.book))
+    const canvas = draw(props.book)
+    face.prepend(canvas)
+    if (value === 'spine' && props.book.coverUrl) {
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        if (canvas.isConnected && img.naturalWidth) drawRealImageOnSpine(canvas, img)
+      }
+      img.src = props.book.coverUrl
+    }
+  },
+}
+const vObi = {
+  mounted(el: HTMLElement, { value }: { value: 'front' | 'back' | 'spine' }) {
+    const draw = { front: generateObiFrontCanvas, back: generateObiBackCanvas, spine: generateObiSpineCanvas }[value]
+    el.prepend(draw(props.book))
   },
 }
 function read(volume: PreviewVolume) {
@@ -158,16 +191,28 @@ onBeforeUnmount(() => {
     @click.self="emit('close')"
     @wheel.stop
   >
-    <div v-if="instant && loading" role="status">正在定位阅读进度… <button @click="emit('close')">取消</button></div>
+    <div v-if="instant && loading" class="instant-loading" role="status">
+      <span>正在定位阅读进度…</span>
+      <button @click="emit('close')">取消</button>
+    </div>
     <div v-else :key="book.id" class="sheet">
       <header>
-        <button @click="emit('close')">← 放回书架</button>
-        <button class="pin" :aria-pressed="pinned" @click="emit('pin')">
-          {{ pinned ? '★ 已精选' : '☆ 加入精选' }}
+        <button class="nav-btn" @click="emit('close')">
+          <ShelfIcon name="back" :size="16" />
+          <span>放回书架</span>
         </button>
-        <button aria-label="上一本" @click="emit('step', -1)">‹</button>
-        <button aria-label="下一本" @click="emit('step', 1)">›</button>
+        <button class="pin" :aria-pressed="pinned" @click="emit('pin')">
+          <ShelfIcon :name="pinned ? 'starFilled' : 'star'" :size="15" />
+          <span>{{ pinned ? '已精选' : '加入精选' }}</span>
+        </button>
+        <button class="icon-btn" aria-label="上一本" @click="emit('step', -1)">
+          <ShelfIcon name="chevronLeft" :size="18" />
+        </button>
+        <button class="icon-btn" aria-label="下一本" @click="emit('step', 1)">
+          <ShelfIcon name="chevronRight" :size="18" />
+        </button>
       </header>
+
       <div class="content">
         <div class="display">
           <div
@@ -180,7 +225,16 @@ onBeforeUnmount(() => {
             @wheel.prevent="scale($event.deltaY < 0 ? 0.1 : -0.1)"
             @dblclick="resetView"
           >
-            <div class="model" :style="{ transform: `scale(${zoom}) rotateY(${turn}deg)` }">
+            <!-- 随角度和缩放联动的椭圆接触柔影 -->
+            <div class="floor-shadow" :style="{ transform: `scaleX(${shadowScaleX})`, opacity: shadowOpacity }" />
+            <div
+              class="model"
+              :style="{
+                transform: `scale(${zoom}) rotateY(${turn}deg)`,
+                '--sheen-pos': sheenPos,
+                '--edge-color': book.bgPrimary,
+              }"
+            >
               <div v-jacket="'front'" class="face front">
                 <img
                   v-if="book.coverUrl"
@@ -189,59 +243,105 @@ onBeforeUnmount(() => {
                   draggable="false"
                   @error="($event.target as HTMLImageElement).hidden = true"
                 />
+                <span v-if="book.progress && book.progress < 1" class="preview-ribbon" />
               </div>
               <div v-jacket="'back'" class="face back" />
               <div v-jacket="'spine'" class="face spine" />
               <div class="face pages" />
+              <div class="face pages-top" />
+              <div class="face pages-bottom" />
+              <!-- 未读新书底部立体环绕腰封（帯），浮于护封外 1.5px -->
+              <template v-if="isUnread">
+                <div v-obi="'front'" class="obi-band obi-front" />
+                <div v-obi="'back'" class="obi-band obi-back" />
+                <div v-obi="'spine'" class="obi-band obi-spine" />
+                <div class="obi-band obi-pages" :style="{ background: obiPalette.bg }" />
+              </template>
             </div>
           </div>
+
           <div class="controls">
-            <button aria-label="缩小" @click="scale(-0.15)">−</button>
-            <button @click="turn += 90">旋转书籍</button>
-            <button aria-label="放大" @click="scale(0.15)">＋</button>
+            <button class="icon-btn sm" aria-label="缩小" @click="scale(-0.15)">
+              <ShelfIcon name="minus" :size="15" />
+            </button>
+            <button class="ctrl-btn" @click="turn += 90">
+              <ShelfIcon name="rotate" :size="14" />
+              <span>旋转书籍</span>
+            </button>
+            <button class="icon-btn sm" aria-label="放大" @click="scale(0.15)">
+              <ShelfIcon name="plus" :size="15" />
+            </button>
           </div>
         </div>
+
         <section>
           <div class="kicker">
-            {{ book.publisher }}<span v-if="book.rating"> · ★ {{ book.rating }}</span>
+            <span>{{ book.publisher }}</span>
+            <span v-if="book.rating" class="rating num">· ★ {{ book.rating }}</span>
           </div>
           <h2>{{ book.title }}</h2>
           <p class="muted">{{ book.author }} · {{ book.volumeLabel }}</p>
           <p v-if="book.summary && book.summary !== book.title && !expanded" class="summary">{{ book.summary }}</p>
-          <p v-if="loading" role="status">正在加载卷册…</p>
+          <p v-if="loading" class="status-note" role="status">正在加载卷册…</p>
           <template v-else>
-            <p v-if="problem" role="alert">{{ problem }}<button @click="load">重试</button></p>
-            <p v-else-if="!primary.volume">暂无可读卷册</p>
+            <p v-if="problem" class="problem-note" role="alert">
+              <span>{{ problem }}</span>
+              <button class="ghost-inline" @click="load">重试</button>
+            </p>
+            <p v-else-if="!primary.volume" class="status-note">暂无可读卷册</p>
             <div v-if="primary.volume && book.source !== 'doujin'" class="position">
               {{ primary.volume.title }} · {{ primary.volume.note }}
             </div>
-            <progress v-if="book.progress" aria-label="阅读进度" :value="book.progress" max="1" />
+            <div
+              v-if="book.progress"
+              class="progress-wrap"
+              :aria-label="`阅读进度 ${Math.round(book.progress * 100)}%`"
+            >
+              <div class="progress-track">
+                <span :style="{ width: `${Math.round(book.progress * 100)}%` }" />
+              </div>
+              <span class="progress-pct num">{{ Math.round(book.progress * 100) }}%</span>
+            </div>
             <div class="actions">
-              <button v-if="primary.volume" class="read" @click="read(primary.volume)">{{ primary.label }}</button>
+              <button v-if="primary.volume" class="read" @click="read(primary.volume)">
+                <ShelfIcon name="play" :size="13" />
+                <span>{{ primary.label }}</span>
+              </button>
               <button
                 v-if="book.source !== 'doujin' && volumes.length"
+                class="secondary"
                 :aria-expanded="expanded"
                 @click="selectVolumes"
               >
                 {{ expanded ? '收起卷册' : `选卷 · ${volumes.length}` }}
               </button>
-              <button v-if="isLocal" @click="emit('navigate', { path: '/manga/detail', query: { id: book.seriesId } })">
+              <button
+                v-if="isLocal"
+                class="secondary"
+                @click="emit('navigate', { path: '/manga/detail', query: { id: book.seriesId } })"
+              >
                 查看详情
               </button>
-              <button v-if="book.source === '115' && !primary.volume" @click="emit('navigate', { path: '/manga/115' })">
+              <button
+                v-if="book.source === '115' && !primary.volume"
+                class="secondary"
+                @click="emit('navigate', { path: '/manga/115' })"
+              >
                 打开云书架
               </button>
             </div>
             <div v-if="gaps.length" class="gaps">
-              缺卷话：<template v-if="canSearch"
-                ><button
+              <span class="gaps-label">缺卷话：</span>
+              <template v-if="canSearch">
+                <button
                   v-for="gap in gaps"
                   :key="gap"
                   @click="emit('navigate', { path: '/resource', query: { keyword: `${book.title} ${gap}` } })"
                 >
                   搜索{{ gap }}
-                </button></template
-              ><span v-else>{{ gaps.join('、') }}</span>
+                </button>
+              </template>
+              <span v-else>{{ gaps.join('、') }}</span>
             </div>
             <div v-if="expanded" ref="list" class="volumes">
               <button
@@ -251,8 +351,8 @@ onBeforeUnmount(() => {
                 :disabled="v.disabled"
                 @click="read(v)"
               >
-                <span>{{ v.title }}</span
-                ><small>{{ v.note }}</small>
+                <span class="vol-title">{{ v.title }}</span>
+                <small class="num">{{ v.note }}</small>
               </button>
             </div>
           </template>
@@ -264,10 +364,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .preview {
-  --ink: #fff7e9;
-  --tone: #edc48c;
-  --sheet: #211c18;
-  --line: #ffffff24;
+  --ink: #f4ece0;
+  --muted: rgba(244, 236, 224, 0.64);
+  --tone: #c9a675;
+  --tone-ink: #1e1712;
+  --sheet: #201c18;
+  --stage-glow: rgba(255, 228, 190, 0.08);
+  --soft: rgba(255, 246, 232, 0.07);
+  --line: rgba(255, 244, 226, 0.14);
+
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -275,105 +380,191 @@ onBeforeUnmount(() => {
   place-items: center;
   overflow: auto;
   overscroll-behavior: contain;
-  background: #090604af;
-  backdrop-filter: blur(9px);
+  background: rgba(14, 11, 8, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: var(--ink);
   outline: none;
-  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  padding: max(0.875rem, env(safe-area-inset-top)) 0.875rem max(0.875rem, env(safe-area-inset-bottom));
 }
+
 .light {
-  --ink: #352a20;
-  --tone: #8d531c;
-  --sheet: #fff9ec;
-  --line: #43362629;
+  --ink: #2a221c;
+  --muted: rgba(42, 34, 28, 0.62);
+  --tone: #8f6b41;
+  --tone-ink: #fcf8f2;
+  --sheet: #f8f3eb;
+  --stage-glow: rgba(143, 107, 65, 0.1);
+  --soft: rgba(54, 38, 22, 0.055);
+  --line: rgba(54, 38, 22, 0.13);
+  background: rgba(40, 32, 24, 0.34);
 }
+
+.instant-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 999px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  font-size: var(--mp-text-body, 0.875rem);
+}
+
 .sheet {
-  width: min(900px, 100%);
+  width: min(58rem, 100%);
   min-width: 0;
   background: var(--sheet);
   border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: 0 24px 90px #0006;
+  border-radius: 24px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 80px rgba(0, 0, 0, 0.42);
   overflow: hidden;
 }
+
 header,
 .actions,
 .controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
+
 header {
-  padding: 12px 18px;
+  padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--line);
 }
+
 button {
+  appearance: none;
+  border: 0;
+  background: transparent;
   color: inherit;
-  font-size: 14px;
-  min-width: 42px;
-  min-height: 42px;
-  padding: 6px 12px;
-  border-radius: 10px;
+  font: inherit;
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  min-block-size: 2.25rem;
+  padding-inline: 0.75rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
   cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease;
 }
+
+.icon-btn {
+  inline-size: 2.25rem;
+  padding-inline: 0;
+}
+
+.icon-btn.sm {
+  inline-size: 2rem;
+  min-block-size: 2rem;
+}
+
 button:hover,
-button:focus-visible,
-button[aria-current='true'] {
-  background: var(--line);
+button:focus-visible {
+  background: var(--soft);
 }
+
+button:focus-visible {
+  outline: 2px solid var(--tone);
+  outline-offset: 2px;
+}
+
 button:disabled {
-  opacity: 0.48;
+  opacity: 0.42;
   cursor: not-allowed;
 }
+
 .pin {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--tone);
+  border: 1px solid transparent;
 }
-header button[aria-label] {
-  font-size: 24px;
-  line-height: 1;
+
+.pin[aria-pressed='true'] {
+  background: var(--soft);
+  border-color: var(--line);
 }
+
 .content {
   display: grid;
   grid-template-columns: 46% minmax(0, 1fr);
   align-items: center;
 }
+
 .display {
-  background: radial-gradient(ellipse at center, var(--line), transparent 68%);
-  padding-block: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: radial-gradient(ellipse at 50% 42%, var(--stage-glow), transparent 70%);
+  padding-block: 1.5rem 1rem;
 }
+
 .stage {
-  height: clamp(280px, 54vh, 460px);
+  position: relative;
+  height: clamp(270px, 52vh, 430px);
   display: grid;
   place-items: center;
-  perspective: 1200px;
+  perspective: 1300px;
   touch-action: pan-y;
   cursor: grab;
   user-select: none;
 }
+
 .dragging {
   cursor: grabbing;
 }
+
+.floor-shadow {
+  position: absolute;
+  inset-block-end: 10%;
+  inline-size: min(46%, 15rem);
+  block-size: 1.6rem;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, transparent 72%);
+  filter: blur(4px);
+  pointer-events: none;
+  transition:
+    transform 0.25s ease-out,
+    opacity 0.25s ease-out;
+}
+
+.dragging .floor-shadow {
+  transition: none;
+}
+
+/* 六面封闭日本漫画单行本 CSS 3D 模型：新書判比例、三边齐平零飘口、PP 覆膜护封。 */
 .model {
-  width: min(56%, 34vh);
-  aspect-ratio: 600/860;
+  --depth: min(1.38vw, 1.85vh);
+  --overhang: 0px;
+
+  width: min(49%, 28.5vh);
+  aspect-ratio: 112 / 176;
   position: relative;
   transform-style: preserve-3d;
   transition: transform 0.25s ease-out;
   animation: lift 0.52s cubic-bezier(0.2, 0.78, 0.26, 1) both;
-  --depth: min(2vw, 2.6vh);
 }
+
 .dragging .model {
   transition: none;
 }
+
 .face {
   position: absolute;
   inset: 0;
   backface-visibility: hidden;
   pointer-events: none;
-  background: #d8c3a4;
+  background: var(--edge-color, #d8c3a4);
 }
+
 .face :deep(canvas),
 .face img {
   position: absolute;
@@ -382,119 +573,356 @@ header button[aria-label] {
   height: 100%;
   object-fit: cover;
 }
+
 .front {
   transform: translateZ(var(--depth));
-  box-shadow: 2px 14px 30px #0004;
+  border-radius: 0 1px 1px 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  overflow: hidden;
 }
+
+/* 距书脊约 4% 的护封压痕折线（スジ入れ）+ 清透半光泽 PP 加工护封反光 */
 .front::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, #0004, transparent 4%, #0002 5%, transparent 6%),
-    linear-gradient(130deg, #fff3, transparent 55%);
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.14),
+      transparent 2.4%,
+      rgba(255, 255, 255, 0.16) 3.4%,
+      rgba(0, 0, 0, 0.16) 4.2%,
+      transparent 5.6%
+    ),
+    linear-gradient(
+      115deg,
+      transparent calc(var(--sheen-pos, 40%) - 24%),
+      rgba(255, 255, 255, 0.22) var(--sheen-pos, 40%),
+      transparent calc(var(--sheen-pos, 40%) + 24%)
+    );
 }
+
+/* 夹页薄纸质书签条（しおり） */
+.preview-ribbon {
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-end: 20%;
+  inline-size: 10px;
+  block-size: 28px;
+  background: linear-gradient(90deg, #9d322c, #c44a42 48%, #a2342e);
+  border-radius: 0 0 1px 1px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  z-index: 2;
+}
+
 .back {
   transform: rotateY(180deg) translateZ(var(--depth));
+  border-radius: 1px 0 0 1px;
 }
-.spine,
-.pages {
+
+.spine {
   width: calc(var(--depth) * 2);
   transform-origin: left;
   transform: translateZ(calc(-1 * var(--depth))) rotateY(-90deg);
 }
+
+/* 齐平微黄再生纸前口（含极淡章节墨边灰带），无硬壳飘口 */
 .pages {
   left: 100%;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--depth) * 2);
+  transform-origin: left;
   transform: translateZ(var(--depth)) rotateY(90deg);
-  background: repeating-linear-gradient(90deg, #ddcdb2, #f8edda 2px);
+  background:
+    linear-gradient(180deg, rgba(56, 44, 32, 0.16), transparent 8%, transparent 92%, rgba(56, 44, 32, 0.2)),
+    linear-gradient(
+      90deg,
+      transparent 16%,
+      rgba(48, 42, 36, 0.08) 18% 24%,
+      transparent 26% 52%,
+      rgba(48, 42, 36, 0.07) 54% 62%,
+      transparent 64%
+    ),
+    repeating-linear-gradient(90deg, #d8cfc0 0 1px, #eee8da 1px 2.2px);
 }
+
+/* 顶/底书口：模拟真实漫画护封折口（そで）内折双层纸缝与热熔背胶线 */
+.pages-top,
+.pages-bottom {
+  left: 0;
+  right: 0;
+  height: calc(var(--depth) * 2);
+  background:
+    linear-gradient(90deg, rgba(246, 240, 228, 0.92) 0 3px, rgba(56, 44, 32, 0.28) 3px 5px, transparent 14%),
+    linear-gradient(
+      180deg,
+      var(--edge-color, #d8c3a4) 0 2px,
+      rgba(56, 44, 32, 0.42) 2px 3.5px,
+      transparent 3.5px calc(100% - 3.5px),
+      rgba(56, 44, 32, 0.42) calc(100% - 3.5px) calc(100% - 2px),
+      var(--edge-color, #d8c3a4) calc(100% - 2px) 100%
+    ),
+    repeating-linear-gradient(0deg, #d8cfc0 0 1px, #eee8da 1px 2.2px);
+}
+
+.pages-top {
+  top: 0;
+  bottom: auto;
+  transform-origin: top;
+  transform: translateZ(calc(-1 * var(--depth))) rotateX(90deg);
+}
+
+.pages-bottom {
+  top: auto;
+  bottom: 0;
+  transform-origin: bottom;
+  transform: translateZ(calc(-1 * var(--depth))) rotateX(-90deg);
+}
+
+/* 独立环绕书底 19% 的未读腰封纸带（帯），浮于护封外 1.5px */
+.obi-band {
+  position: absolute;
+  inset-block-end: 0;
+  height: 19%;
+  pointer-events: none;
+  backface-visibility: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.obi-band :deep(canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.obi-front {
+  inset-inline: -1.5px;
+  transform: translateZ(calc(var(--depth) + 1.5px));
+}
+
+.obi-back {
+  inset-inline: -1.5px;
+  transform: rotateY(180deg) translateZ(calc(var(--depth) + 1.5px));
+}
+
+.obi-spine {
+  left: -1.5px;
+  width: calc(var(--depth) * 2 + 3px);
+  transform-origin: left;
+  transform: translateZ(calc(-1 * var(--depth) - 1.5px)) rotateY(-90deg);
+}
+
+.obi-pages {
+  left: calc(100% + 1.5px);
+  width: calc(var(--depth) * 2 + 3px);
+  transform-origin: left;
+  transform: translateZ(calc(var(--depth) + 1.5px)) rotateY(90deg);
+  filter: brightness(0.95);
+}
+
 .controls {
   justify-content: center;
   color: var(--tone);
+  margin-top: 0.25rem;
 }
+
+.ctrl-btn {
+  min-block-size: 2rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--line);
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
 section {
-  padding: 24px 30px 24px 12px;
+  padding: 1.75rem 2.25rem 1.75rem 1rem;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--mp-text-body, 0.875rem);
   line-height: 1.65;
-  animation: appear 0.35s 0.15s both;
+  animation: appear 0.35s 0.12s both;
 }
+
+.kicker {
+  font-size: var(--mp-text-caption, 0.75rem);
+  color: var(--tone);
+  letter-spacing: 0.04em;
+}
+
 h2 {
-  font-size: clamp(20px, 2.3vw, 32px);
-  line-height: 1.35;
-  margin: 8px 0;
+  font-family: Georgia, 'Songti SC', 'Noto Serif SC', serif;
+  font-size: clamp(1.3rem, 2.2vw, 1.95rem);
+  font-weight: 600;
+  line-height: 1.32;
+  margin: 0.4rem 0 0.35rem;
   color: inherit;
 }
-.kicker,
-.position {
-  color: var(--tone);
-}
+
 .muted,
 .summary,
-small {
-  opacity: 0.75;
+small,
+.status-note {
+  color: var(--muted);
 }
+
 .summary {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin: 16px 0;
+  margin: 1rem 0;
+  font-size: var(--mp-text-subbody, 0.8125rem);
 }
+
 .position {
-  margin-top: 18px;
+  margin-top: 1rem;
+  color: var(--tone);
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  font-weight: 500;
 }
-progress {
-  width: 100%;
-  height: 6px;
-  accent-color: var(--tone);
+
+.problem-note {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: var(--mp-text-subbody, 0.8125rem);
+  color: #d97b6c;
 }
-.actions {
-  margin-top: 16px;
-}
-.actions button,
-.gaps button {
+
+.ghost-inline {
+  min-block-size: 1.75rem;
+  padding-inline: 0.625rem;
   border: 1px solid var(--line);
 }
+
+.progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+}
+
+.progress-track {
+  flex: 1;
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.progress-track span {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--tone);
+}
+
+.progress-pct {
+  font-size: var(--mp-text-caption, 0.75rem);
+  color: var(--muted);
+}
+
+.actions {
+  margin-top: 1.15rem;
+}
+
 .actions .read {
   background: var(--tone);
-  color: var(--sheet);
-  font-weight: 700;
+  color: var(--tone-ink);
+  font-weight: 600;
+  padding-inline: 1.25rem;
+  min-block-size: 2.5rem;
 }
-.gaps,
+
+.actions .read:hover {
+  filter: brightness(1.06);
+}
+
+.actions .secondary,
+.gaps button {
+  border: 1px solid var(--line);
+  min-block-size: 2.35rem;
+  padding-inline: 1rem;
+}
+
+.gaps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 1rem;
+  max-height: 12vh;
+  overflow: auto;
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
+.gaps-label {
+  color: var(--muted);
+}
+
+.gaps button {
+  min-block-size: 1.85rem;
+  padding-inline: 0.65rem;
+  font-size: var(--mp-text-caption, 0.75rem);
+}
+
 .volumes {
-  margin-top: 14px;
+  margin-top: 0.9rem;
   overflow: auto;
   max-height: 24vh;
   overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-inline-end: 0.25rem;
+  scrollbar-width: thin;
 }
-.gaps {
-  max-height: 12vh;
-}
-.gaps button {
-  margin: 2px;
-  font-size: 13px;
-}
+
 .volumes button {
   display: flex;
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0.75rem;
   text-align: left;
+  border-radius: 10px;
+  padding: 0.45rem 0.75rem;
+  border-inline-start: 2px solid transparent;
 }
+
+.volumes button[aria-current='true'] {
+  background: var(--soft);
+  border-inline-start-color: var(--tone);
+}
+
+.vol-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 small {
   flex-shrink: 0;
+  font-size: var(--mp-text-caption, 0.75rem);
 }
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes lift {
   from {
-    transform: translateY(12%) scale(0.58) rotateY(80deg);
-    opacity: 0.2;
+    transform: translateY(12%) scale(0.6) rotateY(78deg);
+    opacity: 0.15;
   }
   to {
     opacity: 1;
   }
 }
+
 @keyframes appear {
   from {
     opacity: 0;
@@ -503,49 +931,65 @@ small {
     opacity: 1;
   }
 }
+
 @media (max-width: 680px) {
   .content {
     grid-template-columns: minmax(0, 1fr);
   }
+
   header {
-    padding: 6px;
-    gap: 2px;
+    padding: 0.5rem 0.625rem;
+    gap: 0.25rem;
   }
+
   button {
-    padding: 6px 9px;
-    font-size: 13px;
-    min-width: 36px;
+    padding-inline: 0.625rem;
+    font-size: var(--mp-text-caption, 0.75rem);
   }
+
   .display {
-    padding: 8px 0 0;
+    padding: 0.75rem 0 0;
   }
+
   .stage {
-    height: clamp(165px, 31vh, 290px);
+    height: clamp(175px, 31vh, 280px);
   }
+
   .model {
-    width: min(36%, 18vh);
-    --depth: 1.6vh;
+    width: min(34%, 17vh);
+    --depth: 1.1vh;
   }
+
+  .floor-shadow {
+    inset-block-end: 6%;
+  }
+
   section {
-    padding: 10px 18px 20px;
+    padding: 0.875rem 1.15rem 1.25rem;
   }
+
   .summary {
     -webkit-line-clamp: 2;
-    margin: 8px 0;
+    margin: 0.5rem 0;
   }
+
   .position {
-    margin-top: 10px;
+    margin-top: 0.65rem;
   }
+
   .actions {
-    gap: 6px;
-    margin-top: 10px;
+    gap: 0.4rem;
+    margin-top: 0.75rem;
   }
+
   .sheet {
-    border-radius: 14px;
+    border-radius: 18px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .model,
+  .floor-shadow,
   section {
     animation: none;
     transition: none;

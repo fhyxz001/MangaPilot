@@ -11,7 +11,17 @@ vi.mock('@/api/mangaU115', () => ({ mangaU115Api: { getIndexSeriesDetail: cloud 
 vi.mock('@/stores', () => ({ useUserStore: () => ({ superUser: true, userName: 'demo' }) }))
 vi.mock('../coverArt', () => {
   const canvas = () => document.createElement('canvas')
-  return { generateFrontCoverCanvas: canvas, generateBackCoverCanvas: canvas, generateSpineCanvas: canvas }
+  return {
+    generateFrontCoverCanvas: canvas,
+    generateBackCoverCanvas: canvas,
+    generateSpineCanvas: canvas,
+    generateObiFrontCanvas: canvas,
+    generateObiBackCanvas: canvas,
+    generateObiSpineCanvas: canvas,
+    drawRealImageOnSpine: vi.fn(),
+    isUnreadBook: (item: { progress?: number }) => !(item.progress && item.progress > 0),
+    getObiPalette: () => ({ bg: '#b93a32', fg: '#faf6ee', accent: '#f3d48c', muted: '#faf6ee' }),
+  }
 })
 const book = { id: 'series-1', seriesId: 1, source: 'local', title: '星海', volumeLabel: '全三卷' } as ShelfBookData
 function preview(item = book, instant = false) {

@@ -272,12 +272,15 @@ onBeforeUnmount(() => {
                   class="shelf-caption-pill"
                   @click="handleSelectBook(hoveredBook)"
                 >
-                  <span class="shelf-caption-vol num">{{ hoveredBook.volumeLabel }}</span>
                   <span class="shelf-caption-title">{{ hoveredBook.title }}</span>
+                  <span class="shelf-caption-vol num">{{ hoveredBook.volumeLabel }}</span>
                   <span class="shelf-caption-author">{{ hoveredBook.author }}</span>
                   <span v-if="hoveredBook.rating" class="shelf-caption-rating num"
                     >★ {{ hoveredBook.rating.toFixed(1) }}</span
                   >
+                  <span v-if="hoveredBook.progress" class="shelf-caption-progress">
+                    <i :style="{ width: `${Math.round(hoveredBook.progress * 100)}%` }" />
+                  </span>
                 </button>
                 <div v-else key="idle" class="shelf-caption-pill">
                   <VIcon icon="mdi-gesture-swipe-horizontal" size="15" />
@@ -359,14 +362,35 @@ onBeforeUnmount(() => {
 }
 
 .manga-hero-stage {
+  --stage-paper: #23201d;
+  --stage-glass: rgba(31, 27, 24, 0.74);
+  --stage-ink: #f4ece0;
+  --stage-muted: rgba(244, 236, 224, 0.66);
+  --stage-brass: #c9a675;
+  --stage-brass-ink: #1e1712;
+  --stage-line: rgba(255, 244, 226, 0.14);
+  --stage-hover: rgba(255, 246, 232, 0.14);
+
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--mp-border);
+  border: 1px solid var(--stage-line);
   border-radius: 20px;
   block-size: calc(100svh - 6.8rem);
   min-block-size: min(520px, 86svh);
   container-type: inline-size;
-  color: var(--mp-fg);
+  background: var(--stage-paper);
+  color: var(--stage-ink);
+}
+
+.manga-hero-stage--alabaster {
+  --stage-paper: #cbc4b8;
+  --stage-glass: rgba(249, 245, 238, 0.78);
+  --stage-ink: #2a221c;
+  --stage-muted: rgba(42, 34, 28, 0.62);
+  --stage-brass: #8f6b41;
+  --stage-brass-ink: #fcf8f2;
+  --stage-line: rgba(54, 38, 22, 0.14);
+  --stage-hover: rgba(54, 38, 22, 0.12);
 }
 
 .manga-hero-stage--theater {
@@ -384,6 +408,20 @@ onBeforeUnmount(() => {
   inset: 0;
 }
 
+.manga-hero-stage__canvas-wrap::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.08) 0%,
+    transparent 18%,
+    transparent 78%,
+    rgba(0, 0, 0, 0.18) 100%
+  );
+  content: '';
+}
+
 .shelf-status {
   display: flex;
   flex-direction: column;
@@ -397,12 +435,13 @@ onBeforeUnmount(() => {
 
 .shelf-floating-bar {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  inset-block-end: max(1.25rem, env(safe-area-inset-bottom));
-  inset-inline: clamp(1rem, 2.4cqi, 2rem);
+  gap: 0.75rem;
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  inset-inline: clamp(0.75rem, 2.2cqi, 1.75rem);
   pointer-events: none;
 }
 
@@ -412,13 +451,18 @@ onBeforeUnmount(() => {
 
 .shelf-floating-bar__controls,
 .shelf-caption-pill {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  border: 1px solid var(--mp-border);
-  border-radius: 16px;
-  background: rgba(var(--mp-popover-rgb), 0.94);
-  color: var(--mp-fg);
+  overflow: hidden;
+  border: 1px solid var(--stage-line);
+  border-radius: 999px;
+  background: var(--stage-glass);
+  box-shadow: 0 10px 28px rgba(12, 9, 6, 0.22);
+  backdrop-filter: blur(18px) saturate(1.16);
+  -webkit-backdrop-filter: blur(18px) saturate(1.16);
+  color: var(--stage-ink);
   font-size: var(--mp-text-subbody);
   font-weight: 500;
   pointer-events: auto;
@@ -426,8 +470,23 @@ onBeforeUnmount(() => {
 
 .shelf-caption-pill {
   max-inline-size: 100%;
-  min-block-size: 46px;
+  min-block-size: 42px;
   padding-inline: 1rem;
+}
+
+.shelf-caption-progress {
+  position: absolute;
+  inset-inline: 1rem;
+  inset-block-end: 0;
+  block-size: 2px;
+  background: var(--stage-line);
+  border-radius: 999px;
+}
+
+.shelf-caption-progress i {
+  display: block;
+  block-size: 100%;
+  background: var(--stage-brass);
 }
 
 .shelf-floating-bar__controls {
@@ -439,7 +498,7 @@ onBeforeUnmount(() => {
 .dock-segment {
   display: flex;
   gap: 2px;
-  border-inline-end: 1px solid var(--mp-border);
+  border-inline-end: 1px solid var(--stage-line);
   margin-inline-end: 4px;
   padding-inline-end: 6px;
 }
@@ -451,32 +510,33 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border-radius: 12px;
-  block-size: 36px;
+  border-radius: 999px;
+  block-size: 34px;
   color: inherit;
-  font-weight: 600;
-  min-inline-size: 36px;
-  padding-inline: 10px;
+  font-weight: 500;
+  min-inline-size: 34px;
+  padding-inline: 11px;
   white-space: nowrap;
   transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .manga-hero-stage button:focus-visible {
-  outline: 2px solid var(--mp-ring);
-  outline-offset: 1px;
+  outline: 2px solid var(--stage-brass);
+  outline-offset: 2px;
 }
 
 .dock-btn:hover,
 .hud-icon-btn:hover,
 .hud-pill:hover {
-  background: var(--mp-border);
+  background: var(--stage-hover);
 }
 
 .dock-btn[aria-pressed='true'] {
-  background: var(--mp-fg);
-  color: rgb(var(--mp-popover-rgb));
+  background: var(--stage-brass);
+  color: var(--stage-brass-ink);
+  font-weight: 600;
 }
 
 .shelf-caption-title,
@@ -487,7 +547,7 @@ onBeforeUnmount(() => {
 }
 
 .shelf-caption-title {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .shelf-caption-author {
@@ -495,11 +555,15 @@ onBeforeUnmount(() => {
 }
 
 .shelf-caption-vol,
-.shelf-caption-author,
 .shelf-caption-rating {
-  color: var(--mp-muted-fg);
+  color: var(--stage-brass);
   font-size: var(--mp-text-caption);
   white-space: nowrap;
+}
+
+.shelf-caption-author {
+  color: var(--stage-muted);
+  font-size: var(--mp-text-caption);
 }
 
 .spotlight-swap-enter-active,

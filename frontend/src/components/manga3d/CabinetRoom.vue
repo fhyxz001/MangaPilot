@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { generateFrontCoverCanvas } from './coverArt'
+import {
+  generateFrontCoverCanvas,
+  getObiPalette,
+  getPublisherMonogram,
+  getSpineBadgeColor,
+  isUnreadBook,
+} from './coverArt'
 import type { ShelfBookData, StageMood } from './types'
 
 /** 每本书只出现一次；排序始终使用父级本页书单的索引。 */
@@ -25,20 +31,22 @@ const target = ref('')
 const failed = ref(new Set<string>())
 const selectedIndex = computed(() => props.books.findIndex(book => book.id === picked.value))
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-const available = computed(() => Math.max(160, width.value - (width.value < 600 ? 38 : 80)))
-// 每层优先填满整本书，留出层板与翻起书签的空间。精选模式只展示正面。
+const available = computed(() => Math.max(160, width.value - (width.value < 600 ? 44 : 96)))
+// 精选展柜留出更大的画廊呼吸感与展签高度；普通藏书室按日本单行本纤长开本排布。
 const bookHeight = computed(() => {
   const compact = width.value < 600
   const levels = props.featured || width.value > height.value * 1.6 ? 2 : 3
-  const ideal = Math.min(props.featured ? 298 : 260, Math.max(128, height.value / levels - 60))
-  const minColumns = compact ? (props.featured ? 2 : 3) : props.featured ? 3 : 4
-  const columns = Math.max(minColumns, Math.round(available.value / (ideal * 0.8)))
-  return Math.floor(Math.min(ideal, available.value / columns / 0.8))
+  const reserve = props.featured ? 88 : 66
+  const ideal = Math.min(props.featured ? 286 : 254, Math.max(122, height.value / levels - reserve))
+  const spread = props.featured ? 0.8 : 0.68
+  const minColumns = compact ? (props.featured ? 2 : 3) : props.featured ? 3 : 5
+  const columns = Math.max(minColumns, Math.round(available.value / (ideal * spread)))
+  return Math.floor(Math.min(ideal, available.value / columns / spread))
 })
 const rows = computed(() => {
   const layers: { book: ShelfBookData; index: number; spine: boolean }[][] = []
-  const coverWidth = bookHeight.value * 0.8
-  const spineWidth = Math.max(40, bookHeight.value * 0.23)
+  const coverWidth = bookHeight.value * (props.featured ? 0.8 : 0.68)
+  const spineWidth = Math.max(34, bookHeight.value * 0.18)
   let index = 0
   while (index < props.books.length) {
     const layer = []
@@ -55,6 +63,10 @@ const rows = computed(() => {
   }
   return layers
 })
+
+function isLatinTitle(title: string) {
+  return /^[\x20-\x7E\u00C0-\u024F]+$/.test(title.trim())
+}
 
 let resize: ResizeObserver | undefined
 let visible: IntersectionObserver | undefined
@@ -195,58 +207,105 @@ function navigate(e: KeyboardEvent, row: number, col: number, index: number) {
     @pointerup="pan = undefined"
     @pointercancel="pan = undefined"
   >
-    <div v-for="(layer, r) in rows" :key="r" class="layer">
-      <button
-        v-for="({ book, index, spine }, c) in layer"
-        :key="book.id"
-        :data-book-index="index"
-        type="button"
-        class="slot"
-        :class="{ spine, located: book.id === focusId, picked: book.id === picked, drop: book.id === target }"
-        :title="`${book.title} · ${book.volumeLabel}`"
-        :aria-label="`${book.title} · ${book.volumeLabel}`"
-        :aria-pressed="arranging ? picked === book.id : undefined"
-        :draggable="arranging"
-        :style="{ '--paper': book.bgPrimary, '--ink': book.secondaryAccent, '--foil': book.accent }"
-        @click="activate(index)"
-        @keydown="navigate($event, r, c, index)"
-        @mouseenter="emit('hoverChange', book)"
-        @mouseleave="emit('hoverChange', null)"
-        @focus="emit('hoverChange', book)"
-        @blur="emit('hoverChange', null)"
-        @dragstart="picked = book.id"
-        @dragover.prevent="target = book.id"
-        @dragleave="target = ''"
-        @drop.prevent="place(index)"
-        @dragend="cancel"
-      >
-        <span class="volume" aria-hidden="true">
-          <span v-if="spine" class="binding">
-            <b>{{ book.volumeNumber }}</b
-            ><span>{{ book.title }}</span
-            ><i>MP</i>
+    <div class="room-inner">
+      <div v-for="(layer, r) in rows" :key="r" class="layer">
+        <button
+          v-for="({ book, index, spine }, c) in layer"
+          :key="book.id"
+          :data-book-index="index"
+          type="button"
+          class="slot"
+          :class="{ spine, located: book.id === focusId, picked: book.id === picked, drop: book.id === target }"
+          :title="`${book.title} · ${book.volumeLabel}`"
+          :aria-label="`${book.title} · ${book.volumeLabel}`"
+          :aria-pressed="arranging ? picked === book.id : undefined"
+          :draggable="arranging"
+          :style="{ '--paper': book.bgPrimary, '--ink': book.secondaryAccent, '--foil': book.accent }"
+          @click="activate(index)"
+          @keydown="navigate($event, r, c, index)"
+          @mouseenter="emit('hoverChange', book)"
+          @mouseleave="emit('hoverChange', null)"
+          @focus="emit('hoverChange', book)"
+          @blur="emit('hoverChange', null)"
+          @dragstart="picked = book.id"
+          @dragover.prevent="target = book.id"
+          @dragleave="target = ''"
+          @drop.prevent="place(index)"
+          @dragend="cancel"
+        >
+          <span class="volume" aria-hidden="true">
+            <span v-if="spine" class="binding" :class="{ latin: isLatinTitle(book.title) }">
+              <span class="binding-title">{{ book.title }}</span>
+              <b class="binding-vol" :style="{ background: getSpineBadgeColor(book) }">{{
+                Number.parseInt(book.volumeNumber, 10) || book.volumeNumber
+              }}</b>
+              <span
+                class="binding-thumb"
+                :style="{ background: `linear-gradient(180deg, ${book.bgPrimary}, ${book.bgSecondary})` }"
+              >
+                <img
+                  v-if="book.coverUrl && !failed.has(book.coverUrl)"
+                  :key="book.coverUrl"
+                  loading="lazy"
+                  decoding="async"
+                  :src="book.coverUrl"
+                  alt=""
+                  draggable="false"
+                  @error="book.coverUrl && failed.add(book.coverUrl)"
+                />
+              </span>
+              <span class="binding-author">{{ book.author.split('/')[0].trim() }}</span>
+              <i class="binding-pub"
+                ><span>{{ getPublisherMonogram(book.publisher) }}</span></i
+              >
+            </span>
+            <img
+              v-else-if="book.coverUrl && !failed.has(book.coverUrl)"
+              :key="book.coverUrl"
+              loading="lazy"
+              decoding="async"
+              :src="book.coverUrl"
+              alt=""
+              draggable="false"
+              @error="book.coverUrl && failed.add(book.coverUrl)"
+            />
+            <canvas v-else :key="quality" v-print="book" />
+            <span
+              v-if="isUnreadBook(book)"
+              class="obi"
+              :class="{ 'obi-spine': spine }"
+              :style="{
+                '--obi-bg': getObiPalette(book).bg,
+                '--obi-fg': getObiPalette(book).fg,
+                '--obi-accent': getObiPalette(book).accent,
+                '--obi-badge-fg':
+                  getObiPalette(book).accent === '#b93a32' || getObiPalette(book).accent === '#a82c26'
+                    ? '#faf6ee'
+                    : '#1c1814',
+              }"
+            >
+              <template v-if="spine">未读</template>
+              <template v-else>
+                <b>未读</b>
+                <span class="obi-text">{{ book.volumeLabel }}</span>
+              </template>
+            </span>
+            <span
+              v-if="book.progress && book.progress < 1"
+              class="ribbon"
+              :style="{ left: `${22 + book.progress * 52}%` }"
+            />
+            <span v-else-if="book.progress === 1" class="finished">✓</span>
           </span>
-          <img
-            v-else-if="book.coverUrl && !failed.has(book.coverUrl)"
-            :key="book.coverUrl"
-            loading="lazy"
-            decoding="async"
-            :src="book.coverUrl"
-            alt=""
-            draggable="false"
-            @error="book.coverUrl && failed.add(book.coverUrl)"
-          />
-          <canvas v-else :key="quality" v-print="book" />
-          <span
-            v-if="book.progress && book.progress < 1"
-            class="ribbon"
-            :style="{ left: `${20 + book.progress * 55}%` }"
-          />
-          <span v-else-if="book.progress === 1" class="finished">✓</span>
-        </span>
-      </button>
-      <div class="ledge" aria-hidden="true">
-        <span>{{ String(r + 1).padStart(2, '0') }}</span>
+          <span v-if="featured" class="plaque" aria-hidden="true">{{ book.title }}</span>
+        </button>
+        <div class="ledge" aria-hidden="true">
+          <span class="ledge-lip" />
+          <span class="ledge-front">
+            <span class="ledge-trim" />
+            <span class="ledge-tag">{{ String(r + 1).padStart(2, '0') }}</span>
+          </span>
+        </div>
       </div>
     </div>
   </div>
@@ -254,87 +313,163 @@ function navigate(e: KeyboardEvent, row: number, col: number, index: number) {
 
 <style scoped>
 .cabinet {
-  --wood: #72523f;
-  --wall: #473428;
-  --sun: #f6be7936;
-  --edge: 40px;
-  height: 100%;
-  width: 100%;
-  min-height: 0;
+  --wood: #5c4638;
+  --wood-top: #6d5444;
+  --wood-dark: #3f2f25;
+  --wall: #312d29;
+  --brass: #c9a675;
+  --brass-muted: rgba(201, 166, 117, 0.78);
+  --wash: rgba(255, 226, 184, 0.14);
+  --edge: 48px;
+  --pillar: 16px;
+  --focus-ring: rgba(226, 192, 138, 0.9);
+  --focus-glow: rgba(226, 192, 138, 0.28);
+
+  position: relative;
+  block-size: 100%;
+  inline-size: 100%;
+  min-block-size: 0;
   overflow: auto;
   overflow-x: clip;
   overscroll-behavior: contain;
-  background: linear-gradient(90deg, #0005, transparent 12%, transparent 88%, #0005), var(--wall);
+  /* 统一自上而下的建筑壁龛光照，告别每层生硬重复的亮斑。 */
+  background:
+    radial-gradient(ellipse 90% 42% at 50% 0%, var(--wash), transparent 72%),
+    linear-gradient(90deg, rgba(8, 6, 4, 0.42), transparent 11%, transparent 89%, rgba(8, 6, 4, 0.42)), var(--wall);
   scrollbar-width: thin;
-  scrollbar-color: var(--wood) transparent;
+  scrollbar-color: rgba(201, 166, 117, 0.35) transparent;
   touch-action: pan-y;
   user-select: none;
 }
+
 .alabaster {
-  --wood: #bd976f;
-  --wall: #cead85;
-  --sun: #fff5c770;
+  --wood: #c6b298;
+  --wood-top: #d6c4ab;
+  --wood-dark: #9e886d;
+  --wall: #dbd5cb;
+  --brass: #8f6b41;
+  --brass-muted: rgba(112, 82, 48, 0.8);
+  --wash: rgba(255, 250, 240, 0.45);
+  --focus-ring: rgba(143, 107, 65, 0.92);
+  --focus-glow: rgba(143, 107, 65, 0.22);
+  scrollbar-color: rgba(120, 96, 68, 0.3) transparent;
 }
+
+.room-inner {
+  min-block-size: 100%;
+  padding-block: 5.5rem 6.5rem;
+}
+
+.featured .room-inner {
+  padding-block: 6rem 7rem;
+}
+
 .layer {
   position: relative;
   display: flex;
   align-items: end;
   justify-content: center;
-  padding: 34px var(--edge) 26px;
+  padding: 2.25rem var(--edge) 1.9rem;
   background:
-    radial-gradient(ellipse at 50% 6%, var(--sun), transparent 77%),
-    repeating-linear-gradient(92deg, #27140306 0 1px, transparent 2px 7px),
-    linear-gradient(#12080073, transparent 25%, transparent 75%, #14090063), var(--wall);
-  box-shadow: inset 0 12px 20px #11060152;
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.015) 0 1px, transparent 1px 160px),
+    linear-gradient(180deg, rgba(16, 11, 7, 0.26) 0%, transparent 26%, transparent 78%, rgba(16, 11, 7, 0.22) 100%);
 }
+
+.alabaster .layer {
+  background:
+    repeating-linear-gradient(90deg, rgba(60, 48, 34, 0.03) 0 1px, transparent 1px 160px),
+    linear-gradient(180deg, rgba(48, 38, 26, 0.14) 0%, transparent 24%, transparent 80%, rgba(48, 38, 26, 0.1) 100%);
+}
+
+.featured .layer {
+  padding-block: 2.75rem 2.35rem;
+  gap: clamp(0.65rem, 1.8vw, 1.5rem);
+  background:
+    linear-gradient(180deg, var(--wash) 0%, transparent 56%),
+    linear-gradient(180deg, rgba(16, 11, 7, 0.28) 0%, transparent 22%, transparent 82%, rgba(16, 11, 7, 0.18) 100%);
+}
+
+/* 两侧竖向实木立柱 */
 .layer::before,
 .layer::after {
   content: '';
   position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--edge) * 0.4);
-  background: linear-gradient(90deg, #27130566, #fff2 80%, #190d0766), var(--wood);
-  box-shadow: 5px 0 13px #14090060;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--pillar);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.34) 0%, rgba(255, 248, 236, 0.1) 70%, rgba(0, 0, 0, 0.28) 100%), var(--wood);
+  box-shadow: 6px 0 18px rgba(12, 8, 5, 0.28);
 }
+
 .layer::after {
-  left: auto;
-  right: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   transform: scaleX(-1);
 }
+
+/* 三层结构立体倒角层板：微斜承书顶面 + 厚实前缘 + 拉丝铜嵌线 */
 .ledge {
   position: absolute;
-  inset: auto 0 0;
-  height: 21px;
-  background:
-    linear-gradient(#fffa, transparent 10%, #12080330 72%, #1309007a),
-    repeating-linear-gradient(1deg, #160e0522 0 1px, transparent 1px 4px), var(--wood);
+  inset-inline: 0;
+  inset-block-end: 0;
   z-index: 1;
-  box-shadow: 0 4px 9px #1c100c50;
-  text-align: center;
+  pointer-events: none;
 }
-.ledge::before {
-  content: '';
+
+.ledge-lip {
+  display: block;
+  block-size: 13px;
+  margin-inline: calc(var(--pillar) - 2px);
+  background: linear-gradient(180deg, rgba(14, 10, 6, 0.36) 0%, rgba(255, 248, 235, 0.12) 100%), var(--wood-top);
+}
+
+.alabaster .ledge-lip {
+  background: linear-gradient(180deg, rgba(64, 48, 30, 0.2) 0%, rgba(255, 252, 244, 0.28) 100%), var(--wood-top);
+}
+
+.ledge-front {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 250, 240, 0.2) 0%, transparent 18%, rgba(12, 8, 4, 0.28) 100%),
+    repeating-linear-gradient(1deg, rgba(18, 10, 4, 0.08) 0 1px, transparent 1px 4px), var(--wood);
+  box-shadow: 0 8px 18px rgba(12, 8, 4, 0.34);
+}
+
+.ledge-trim {
   position: absolute;
-  inset: auto 0 100%;
-  height: 15px;
-  clip-path: polygon(1% 0, 99% 0, 100% 100%, 0 100%);
-  background: linear-gradient(#210d025c, #f6c88c44), var(--wood);
+  inset-inline: 0;
+  inset-block-start: 46%;
+  block-size: 1.5px;
+  background: var(--brass);
+  opacity: 0.62;
 }
-.ledge span {
-  display: inline-block;
-  vertical-align: top;
-  margin-top: 3px;
-  min-width: 46px;
-  line-height: 14px;
+
+/* 极克制的暗哑微缩层号铜标 */
+.ledge-tag {
+  position: relative;
+  z-index: 1;
+  padding: 0 0.55rem;
   font:
-    bold 11px/14px Georgia,
+    500 var(--mp-text-micro, 0.6875rem)/1.25rem Georgia,
     serif;
-  color: #432b13;
-  letter-spacing: 1px;
+  letter-spacing: 0.14em;
+  color: var(--brass-muted);
+  background: var(--wood-dark);
+  border: 1px solid rgba(255, 244, 220, 0.12);
   border-radius: 2px;
-  background: linear-gradient(105deg, #b08049, #f7e1a4, #b28850);
-  box-shadow: 0 1px 2px #0008;
+  font-variant-numeric: tabular-nums;
 }
+
+.alabaster .ledge-tag {
+  background: #ede4d6;
+  border-color: rgba(86, 62, 36, 0.16);
+}
+
 .slot {
   position: relative;
   z-index: 2;
@@ -342,35 +477,55 @@ function navigate(e: KeyboardEvent, row: number, col: number, index: number) {
   grid-template-rows: 100%;
   place-items: end center;
   flex: none;
-  height: var(--height);
-  width: calc(var(--height) * 0.8);
+  block-size: var(--height);
+  inline-size: calc(var(--height) * 0.68);
   padding: 0;
   border: 0;
   background: none;
-  perspective: 800px;
+  perspective: 900px;
   cursor: pointer;
 }
-.slot.spine {
-  width: max(40px, calc(var(--height) * 0.23));
+
+.featured .slot {
+  inline-size: calc(var(--height) * 0.8);
 }
+
+.slot.spine {
+  inline-size: max(34px, calc(var(--height) * 0.18));
+}
+
 .volume {
   position: relative;
   display: block;
-  height: 100%;
-  width: 86%;
+  block-size: 100%;
+  inline-size: 88%;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 2px 4px 4px 2px;
+  border-radius: 1px 2px 2px 1px;
   box-shadow:
-    -6px 0 0 -2px var(--paper),
-    -7px 3px 5px #1307027a,
-    0 4px 5px #1405009c;
-  transform: rotateY(-8deg);
+    -2px 0 0 var(--paper),
+    -6px 4px 10px rgba(10, 6, 3, 0.36),
+    0 6px 10px rgba(10, 6, 3, 0.3);
+  transform: rotateY(-6deg);
   transform-origin: center bottom;
   transition:
-    transform 0.23s ease,
-    box-shadow 0.23s ease;
+    transform 0.24s cubic-bezier(0.2, 0.72, 0.24, 1),
+    box-shadow 0.24s ease;
 }
+
+/* 齐平微黄再生纸前口叠层，模拟平装单行本（无硬壳飘口）。 */
+.volume::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -4px;
+  inline-size: 4px;
+  background: repeating-linear-gradient(90deg, #d8cfc0 0 1px, #eee8da 1px 2px);
+  border-radius: 1px 0 0 1px;
+  pointer-events: none;
+}
+
+/* 护封压痕折线（スジ入れ）+ 半光泽 PP 加工护封反光 */
 .volume::after {
   content: '';
   position: absolute;
@@ -378,135 +533,338 @@ function navigate(e: KeyboardEvent, row: number, col: number, index: number) {
   border-radius: inherit;
   pointer-events: none;
   background:
-    linear-gradient(90deg, #12080260, #fff3 3%, #0004 5%, transparent 8%),
-    linear-gradient(120deg, #fff2, transparent 56%, #0002);
-  box-shadow:
-    inset 0 1px 1px #fff8,
-    inset 0 -4px 6px #0002;
+    linear-gradient(
+      90deg,
+      rgba(16, 10, 4, 0.18),
+      transparent 2.5%,
+      rgba(255, 255, 255, 0.18) 3.6%,
+      rgba(0, 0, 0, 0.14) 4.6%,
+      transparent 6%
+    ),
+    linear-gradient(122deg, rgba(255, 255, 255, 0.16), transparent 48%, rgba(0, 0, 0, 0.06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
+
 .volume > img,
 .volume > canvas {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  block-size: 100%;
+  inline-size: 100%;
   object-fit: cover;
   border-radius: inherit;
 }
+
 .spine .volume {
-  width: 98%;
-  height: 96%;
+  inline-size: 96%;
+  block-size: 96%;
+  background: #faf9f5;
+  color: #1c1917;
   transform: none;
-  box-shadow: -3px 3px 6px #1c0b0290;
-  border-radius: 3px;
+  box-shadow: -2px 4px 8px rgba(14, 8, 4, 0.34);
+  border-radius: 1px;
 }
+
+.spine .volume::before {
+  display: none;
+}
+
 .spine:nth-child(3n) .volume {
-  height: 94%;
+  block-size: 93.5%;
 }
+
 .spine .volume::after {
-  background: linear-gradient(90deg, #14050066, #fff3 23%, transparent 57%, #14050052);
+  background: linear-gradient(90deg, rgba(16, 8, 2, 0.14), transparent 14%, transparent 86%, rgba(16, 8, 2, 0.16));
 }
+
+/* 白底五段式日漫方脊：名称 -> 序号徽章 -> 封面缩略图 -> 作者 -> 红底出版社标 */
 .binding {
   position: absolute;
-  inset: 5% 0;
+  inset: 0;
+  padding-block: 4% 2%;
   display: flex;
   align-items: center;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  font:
-    bold clamp(11px, calc(var(--height) * 0.074), 18px)/1.2 Georgia,
-    serif;
+  gap: 2px;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  color: #1c1917;
 }
-.binding b {
-  font-size: 0.87em;
-  border-block: 1px solid currentColor;
-  padding: 1px 4px;
-}
-.binding span {
+
+.binding-title {
+  flex: 1 1 30%;
+  min-block-size: 0;
   writing-mode: vertical-rl;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
-  min-height: 0;
+  font-size: clamp(0.6875rem, calc(var(--height) * 0.06), 0.875rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
-.binding i {
-  font:
-    bold 9px Georgia,
-    serif;
-  background: var(--foil);
-  color: var(--paper);
-  padding: 2px;
+
+.binding.latin .binding-title {
+  writing-mode: horizontal-tb;
+  transform: rotate(90deg);
+  max-inline-size: calc(var(--height) * 0.28);
 }
+
+.binding-vol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 66%;
+  min-inline-size: 18px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #faf9f5;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.binding-thumb {
+  position: relative;
+  flex: 0 0 28%;
+  inline-size: 100%;
+  overflow: hidden;
+  border-block: 1px solid rgba(20, 16, 12, 0.14);
+}
+
+.binding-thumb img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+}
+
+.binding-author {
+  flex: 0 1 12%;
+  min-block-size: 0;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  color: #2a2522;
+}
+
+.binding-pub {
+  display: grid;
+  place-items: center;
+  flex: 0 0 9%;
+  min-block-size: 20px;
+  inline-size: 86%;
+  border-radius: 3px;
+  background: #c8322b;
+  color: #ffffff;
+  font-style: normal;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.binding-pub span {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  white-space: nowrap;
+  transform: scale(0.72);
+}
+
+/* 日本漫画未读新书底部环绕腰封（帯 / おび）：比护封略宽出 2px 呈现纸带包裹感 */
+.obi {
+  position: absolute;
+  inset-inline: -2px;
+  inset-block-end: 0;
+  block-size: 19%;
+  min-block-size: 24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+  background: var(--obi-bg);
+  color: var(--obi-fg);
+  border-radius: 0 0 1px 1px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 -2px 5px rgba(0, 0, 0, 0.22);
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.obi b {
+  flex: none;
+  padding: 2px 4px;
+  border-radius: 2px;
+  background: var(--obi-accent);
+  color: var(--obi-badge-fg, #1c1814);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.obi-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.obi.obi-spine {
+  inset-inline: -1px;
+  justify-content: center;
+  padding-inline: 0;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.08em;
+}
+
+/* 日本书店常见平裁夹页薄纸书签条（しおり） */
 .ribbon {
   position: absolute;
-  top: -9px;
-  width: 10px;
-  height: 29px;
+  inset-block-start: -10px;
+  inline-size: 8px;
+  block-size: 24px;
   z-index: 2;
-  background: linear-gradient(90deg, #8b171b, #ed4647, #9d1717);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 79%, 0 100%);
+  background: linear-gradient(90deg, #9d322c, #c44a42 48%, #a2342e);
+  border-radius: 1px 1px 0 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28);
 }
+
+/* 哑光古铜已读完微徽章 */
 .finished {
   position: absolute;
-  right: 4px;
-  bottom: 5px;
-  background: #24211ccf;
-  color: #fce9ac;
-  border: 1px solid currentColor;
-  font: bold 11px/16px sans-serif;
-  width: 18px;
+  inset-inline-end: 5px;
+  inset-block-end: 6px;
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  background: rgba(28, 23, 19, 0.82);
+  color: #e6c68e;
+  border: 1px solid rgba(230, 198, 142, 0.65);
+  font: 600 0.6875rem/1 sans-serif;
   border-radius: 50%;
 }
+
+/* 精选展柜独立陈列质感：更立体倾角 + 极简美术馆展签 */
 .featured .volume {
-  transform: rotateY(-12deg);
+  inline-size: 78%;
+  transform: rotateY(-11deg) rotateX(2deg);
   box-shadow:
-    -8px 0 0 -2px var(--paper),
-    -11px 4px 9px #170a0194;
+    -4px 0 0 var(--paper),
+    -12px 6px 18px rgba(10, 6, 2, 0.42),
+    0 12px 22px rgba(10, 6, 2, 0.32);
 }
+
+.plaque {
+  position: absolute;
+  inset-block-end: -24px;
+  inset-inline: 10%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: var(--mp-text-micro, 0.6875rem);
+  font-weight: 500;
+  color: var(--brass-muted);
+  pointer-events: none;
+  z-index: 2;
+}
+
 .high .layer {
   background-image:
-    radial-gradient(ellipse at 50% 0, var(--sun), transparent 83%),
-    repeating-linear-gradient(93deg, #2109030a 0 1px, transparent 2px 5px),
-    linear-gradient(#12080073, transparent 25%, transparent 75%, #14090063);
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.02) 0 1px, transparent 1px 128px),
+    linear-gradient(180deg, rgba(16, 11, 7, 0.28) 0%, transparent 26%, transparent 78%, rgba(16, 11, 7, 0.22) 100%);
 }
+
 .low .volume {
-  box-shadow: 0 3px 5px #0008;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.34);
   transform: none;
 }
-.slot.located .volume {
-  outline: 2px solid #ffe3a2;
-  outline-offset: 2px;
+
+.low .volume::before {
+  display: none;
 }
+
+.slot.located .volume {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 5px var(--focus-glow),
+    -8px 6px 14px rgba(10, 6, 3, 0.44);
+}
+
 .arranging .slot {
   cursor: grab;
 }
+
 .arranging .volume {
   pointer-events: none;
 }
+
 .slot:is(:hover, :focus-visible, .picked, .drop) {
   z-index: 3;
 }
+
 .slot:is(:hover, :focus-visible, .picked, .drop) .volume {
-  transform: translateY(-7px) translateZ(22px);
-  box-shadow: -7px 9px 12px #18090080;
+  transform: translateY(-8px) translateZ(24px);
+  box-shadow:
+    -3px 0 0 var(--paper),
+    -10px 14px 22px rgba(10, 6, 2, 0.46);
 }
+
 .slot:is(:focus-visible, .picked, .drop) .volume {
-  outline: 3px solid #ffda77;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  box-shadow:
+    0 0 0 5px var(--focus-glow),
+    -10px 14px 22px rgba(10, 6, 2, 0.46);
 }
+
 .slot.drop .volume {
   outline-style: dashed;
 }
+
 @media (max-width: 600px) {
   .cabinet {
-    --edge: 19px;
+    --edge: 22px;
+    --pillar: 9px;
+  }
+
+  .room-inner {
+    padding-block: 6.2rem 7.5rem;
+  }
+
+  .ledge-lip {
+    block-size: 9px;
+  }
+
+  .ledge-front {
+    block-size: 16px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .volume {
     transition: none;
   }
+
   .slot:is(:hover, :focus-visible, .picked, .drop) .volume {
     transform: none;
   }

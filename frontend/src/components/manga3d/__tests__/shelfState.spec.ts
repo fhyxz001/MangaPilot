@@ -22,6 +22,11 @@ it('默认打开藏书室，仅使用本机保存的主题和画质', () => {
   expect(preferences()).toMatchObject({ mode: 'featured', mood: 'alabaster', quality: 'standard' })
 })
 
+it('允许恢复持久化的书店模式', () => {
+  localStorage.setItem('mp-3d-layout-mode', 'bookstore')
+  expect(preferences().mode).toBe('bookstore')
+})
+
 it('精选只缓存可展示书目，不写入摘要、进度和带参数的图片地址', () => {
   const book = {
     id: 'series-1',
