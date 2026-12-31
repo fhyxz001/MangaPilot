@@ -28,7 +28,7 @@ it('标题只显示 MangaPilot 品牌，不附带 v3 运行时标识', () => {
   })
 
   try {
-    expect(wrapper.text()).toContain('MANGAPILOT')
+    expect(wrapper.text()).toContain('MangaPilot')
     expect(wrapper.text()).not.toMatch(/\bv3t?\b/i)
   } finally {
     wrapper.unmount()
