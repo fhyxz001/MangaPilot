@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import String, cast, func, or_, select, update
 
-from app.adapters.external.manga_identify import identify_names, model_config
+from app.adapters.external.manga_identify import identify_names, list_models, model_config
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.response import ResponseAPIRouter
 from app.application.manga.parser import format_number_label, parse_manga_path
@@ -33,6 +33,28 @@ def ai_settings() -> Response[dict]:
         'model': get_runtime_setting('LLM_MODEL', '') or '',
         'has_key': bool(str(get_runtime_setting('LLM_API_KEY', '') or '').strip()),
     })
+
+
+class ModelListQuery(BaseModel):
+    """拉取模型列表时允许使用当前表单地址，未填密钥时仅在同地址下复用已保存密钥。"""
+
+    base_url: str | None = Field(None, max_length=512, description='OpenAI 兼容服务 Base URL')
+    api_key: str | None = Field(None, max_length=512, description='临时使用的 API Key')
+
+
+@router.post('/ai/models', summary='拉取 OpenAI 兼容服务支持的模型列表')
+def ai_models(payload: ModelListQuery | None = None) -> Response[list[str]]:
+    """
+    通过 `/models` 接口获取可用模型 ID 列表，不回传也不记录 API 密钥。
+    """
+    try:
+        items = list_models(
+            base_url=payload.base_url if payload else None,
+            api_key=payload.api_key if payload else None,
+        )
+    except (ValueError, OSError) as exc:
+        return Response(success=False, message=str(exc) or '拉取模型列表失败，请检查地址、密钥和网络。')
+    return Response(success=True, data=items)
 
 
 @router.post('/ai/test', summary='使用虚构文件名测试已保存的漫画识别配置')

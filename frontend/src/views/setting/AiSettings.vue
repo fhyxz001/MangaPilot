@@ -12,6 +12,7 @@ const saved = ref<ModelInfo>()
 const base = ref('')
 const model = ref('')
 const secret = ref('')
+const models = ref<string[]>([])
 const visible = ref(false)
 const busy = ref('')
 const error = ref('')
@@ -27,6 +28,24 @@ const endpoint = computed(() => {
   const value = input.slice(0, end)
   return value.endsWith('/chat/completions') ? value : value + '/chat/completions'
 })
+const baseProblem = computed(() => {
+  const input = base.value.trim()
+  if (!input) return '请先填写 Base URL。'
+  try {
+    const url = new URL(input)
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    if (url.username || url.password || url.search || url.hash || /[\s\\?#]/.test(input))
+      return '地址中请勿包含账号、密码、空格、查询参数或片段。'
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '接口地址仅支持 HTTP 或 HTTPS。'
+    const key = secret.value.trim()
+    if (/\s/.test(key)) return 'API Key 不能包含空格或换行，请只填写密钥。'
+    const reuseSaved = !!saved.value?.has_key && input === saved.value.base_url
+    if (!local && !key && !reuseSaved) return '远程服务需要 API Key。'
+    return ''
+  } catch {
+    return '请填写完整的 Base URL，例如 https://api.openai.com/v1。'
+  }
+})
 const problem = computed(() => {
   if (!base.value.trim() || !model.value.trim()) return '请填写 Base URL 和模型名称。'
   try {
@@ -34,8 +53,7 @@ const problem = computed(() => {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
     if (url.username || url.password || url.search || url.hash || /[\s\\?#]/.test(base.value.trim()))
       return '地址中请勿包含账号、密码、空格、查询参数或片段。'
-    if (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))
-      return '远程服务请使用 HTTPS，仅本机允许 HTTP。'
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '接口地址仅支持 HTTP 或 HTTPS。'
     if (saved.value?.has_key && base.value.trim() !== saved.value.base_url)
       return '更换地址前，请先移除旧密钥，再填写新服务的密钥。'
     if (!local && !secret.value.trim() && !saved.value?.has_key) return '远程服务需要 API Key。'
@@ -53,7 +71,7 @@ async function refresh() {
   secret.value = ''
   visible.value = false
 }
-async function run(action: 'load' | 'save' | 'remove' | 'test') {
+async function run(action: 'load' | 'save' | 'remove' | 'test' | 'models') {
   if (busy.value) return
   if (action === 'remove' && !window.confirm('确认从服务器移除已保存的 API Key？远程 AI 识别将暂停。')) return
   error.value = message.value = ''
@@ -61,6 +79,24 @@ async function run(action: 'load' | 'save' | 'remove' | 'test') {
   try {
     if (action === 'load') {
       await refresh()
+      return
+    }
+    if (action === 'models') {
+      if (baseProblem.value) {
+        error.value = baseProblem.value
+        return
+      }
+      const key = secret.value.trim()
+      const list = await api.post<string[]>(
+        'manga/health/ai/models',
+        { base_url: base.value.trim(), ...(key ? { api_key: key } : {}) },
+        { feedback: 'silent', timeout: 25000 },
+      )
+      models.value = Array.isArray(list) ? list : []
+      if (models.value.length && !model.value.trim()) model.value = models.value[0]
+      message.value = models.value.length
+        ? `已拉取 ${models.value.length} 个可用模型，可直接从下拉列表选择。`
+        : '接口已响应，但未返回可用模型。'
       return
     }
     if (action === 'test') {
@@ -86,9 +122,11 @@ async function run(action: 'load' | 'save' | 'remove' | 'test') {
     error.value =
       action === 'test'
         ? '测试失败，请检查地址、模型名、密钥及服务是否支持 Chat Completions。'
-        : action === 'load'
-          ? '读取 AI 配置失败，请重试。'
-          : '保存或重新读取失败，请检查配置目录权限、环境变量或 Secret 文件，刷新后核对。'
+        : action === 'models'
+          ? '拉取模型列表失败，请检查地址、密钥及服务是否支持 /models 接口。'
+          : action === 'load'
+            ? '读取 AI 配置失败，请重试。'
+            : '保存或重新读取失败，请检查配置目录权限、环境变量或 Secret 文件，刷新后核对。'
   } finally {
     busy.value = ''
   }
@@ -106,7 +144,8 @@ watch(
 )
 watch(
   [base, model, secret],
-  () => {
+  ([nextBase], [prevBase]) => {
+    if (nextBase !== prevBase) models.value = []
     message.value = error.value = ''
   },
   { flush: 'sync' },
@@ -131,13 +170,16 @@ watch(
           persistent-hint
           :hint="base.trim() ? '请求地址：' + endpoint : '请包含服务商要求的版本路径，例如 /v1。'"
         />
-        <VTextField
+        <VCombobox
           v-model="model"
+          :items="models"
           label="Model · 模型名称"
           :disabled="!!busy"
-          placeholder="填写服务商提供的模型 ID"
+          placeholder="填写或选择服务商提供的模型 ID"
           variant="outlined"
-          hide-details
+          :persistent-hint="models.length > 0"
+          :hint="models.length > 0 ? `已拉取 ${models.length} 个模型，可直接输入或从下拉列表选择。` : undefined"
+          :hide-details="models.length === 0"
         />
         <VTextField
           v-model="secret"
@@ -154,6 +196,14 @@ watch(
         <div v-if="problem" class="text-body-2 text-medium-emphasis">{{ problem }}</div>
         <div class="d-flex flex-wrap gap-3">
           <VBtn type="submit" :loading="busy === 'save'" :disabled="!!busy || !!problem || !changed">保存配置</VBtn>
+          <VBtn
+            type="button"
+            variant="tonal"
+            :disabled="!!busy || !!baseProblem"
+            :loading="busy === 'models'"
+            @click="run('models')"
+            >拉取模型</VBtn
+          >
           <VBtn
             type="button"
             variant="tonal"

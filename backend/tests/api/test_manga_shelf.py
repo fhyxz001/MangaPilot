@@ -385,6 +385,33 @@ def test_ai_settings_and_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     assert settings.LLM_API_KEY == 'dummy-key'
     monkeypatch.setattr(health, 'identify_names', lambda names: [{'index': 0, 'title': '星海'}] if names == ['星海 第02卷.cbz'] else [])
     assert health.test_ai_connection().success
+    captured = {}
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {'data': [{'id': 'gpt-4o-mini'}, {'id': 'deepseek-chat'}, {'id': 'gpt-4o-mini'}]}
+
+    class _FakeReq:
+        def __init__(self, headers=None, **kwargs):
+            captured['headers'] = headers
+
+        def request(self, method, url, **kwargs):
+            captured['method'] = method
+            captured['url'] = url
+            return _FakeResp()
+
+    monkeypatch.setattr(manga_identify, 'RequestUtils', _FakeReq)
+    assert health.ai_models(health.ModelListQuery(base_url='https://example.org/v1')).data == ['deepseek-chat', 'gpt-4o-mini']
+    assert captured['url'] == 'https://example.org/v1/models'
+    assert captured['headers']['Authorization'] == 'Bearer dummy-key'
+    assert health.ai_models(health.ModelListQuery(base_url='http://other.example/v1')).success is False
+    assert health.ai_models(health.ModelListQuery(base_url='http://other.example/v1', api_key='temp-key')).data == [
+        'deepseek-chat', 'gpt-4o-mini'
+    ]
+    assert captured['url'] == 'http://other.example/v1/models'
+    assert captured['headers']['Authorization'] == 'Bearer temp-key'
     assert settings.update_setting('LLM_API_KEY', None)[0]
     assert not health.ai_settings().data['has_key']
     assert 'dummy-key' not in path.read_text(encoding='utf-8')

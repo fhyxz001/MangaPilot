@@ -11,12 +11,16 @@ it('首次保存密钥、修改模型保留密钥，连接测试不传任何凭�
     .mockResolvedValueOnce({ ...info, has_key: true, model: 'other' })
   const wrapper = shallowMount(AiSettings, {
     props: { active: true },
-    global: { renderStubDefaultSlot: true, stubs: { VTextField: true } },
+    global: {
+      renderStubDefaultSlot: true,
+      stubs: { VTextField: true, VCombobox: { name: 'VCombobox', props: ['items', 'modelValue'], template: '<div />' } },
+    },
   })
   try {
     await flushPromises()
     const fields = wrapper.findAllComponents({ name: 'VTextField' })
-    fields[2].vm.$emit('update:modelValue', ' dummy ')
+    const modelField = wrapper.getComponent({ name: 'VCombobox' })
+    fields[1].vm.$emit('update:modelValue', ' dummy ')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith(
@@ -25,7 +29,7 @@ it('首次保存密钥、修改模型保留密钥，连接测试不传任何凭�
       { feedback: 'silent' },
     )
     expect(wrapper.html()).not.toContain('dummy')
-    fields[1].vm.$emit('update:modelValue', 'other')
+    modelField.vm.$emit('update:modelValue', 'other')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.post).toHaveBeenLastCalledWith(
@@ -33,15 +37,27 @@ it('首次保存密钥、修改模型保留密钥，连接测试不传任何凭�
       { LLM_MODEL: 'other', LLM_BASE_URL: info.base_url },
       { feedback: 'silent' },
     )
+    vi.mocked(api.post).mockResolvedValueOnce(['model-a', 'model-b'])
+    await wrapper
+      .findAllComponents({ name: 'VBtn' })
+      .find(btn => btn.text() === '拉取模型')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith(
+      'manga/health/ai/models',
+      { base_url: info.base_url },
+      expect.anything(),
+    )
+    expect(modelField.props('items')).toEqual(['model-a', 'model-b'])
     await wrapper
       .findAllComponents({ name: 'VBtn' })
       .find(btn => btn.text() === '测试连接')!
       .trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenLastCalledWith('manga/health/ai/test', {}, expect.anything())
-    fields[0].vm.$emit('update:modelValue', 'https://other.example/v1')
+    fields[0].vm.$emit('update:modelValue', 'http://other.example/v1')
     await wrapper.get('form').trigger('submit')
-    expect(api.post).toHaveBeenCalledTimes(3)
+    expect(api.post).toHaveBeenCalledTimes(4)
   } finally {
     wrapper.unmount()
   }
