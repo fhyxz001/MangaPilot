@@ -1,4 +1,24 @@
 import type { MangaSeries } from '@/api/manga'
+import type { Work } from '@/components/manga/doujin'
+
+/** 同人志每个文件对应一本，不显示漫画系列的卷话提示。 */
+export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
+  const artKind = ART_KINDS[index % ART_KINDS.length]
+  return {
+    id: `doujin-${work.id}`,
+    seriesId: work.series_id ?? 0,
+    source: 'local',
+    title: work.title,
+    author: work.author,
+    volumeLabel: `${work.page_count} 页`,
+    volumeNumber: String(index + 1).padStart(2, '0'),
+    publisher: '同人志',
+    summary: work.title,
+    coverUrl: work.cover_url,
+    artKind,
+    ...PRINT_PALETTES[artKind],
+  }
+}
 import type { U115IndexSeries } from '@/api/mangaU115'
 
 export type ShelfSource = 'local' | '115'
@@ -98,8 +118,7 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
 export function mapU115IndexToShelfBook(entry: U115IndexSeries, index: number): ShelfBookData {
   const artKind = ART_KINDS[index % ART_KINDS.length]
   const count = entry.book_count || 0
-  const label =
-    entry.picture_count > 0 && count === 1 ? `${entry.picture_count} 页` : `${count} 卷/话`
+  const label = entry.picture_count > 0 && count === 1 ? `${entry.picture_count} 页` : `${count} 卷/话`
 
   return {
     id: `u115-${entry.id}`,

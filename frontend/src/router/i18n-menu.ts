@@ -26,6 +26,15 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       permission: 'manage',
     },
     {
+      title: t('navItems.doujin'),
+      icon: 'mdi-book-account-outline',
+      iconColor: 'primary',
+      to: '/manga/doujin',
+      header: t('menu.reading'),
+      admin: false,
+      permission: 'manage',
+    },
+    {
       title: t('navItems.mangaSuwayomi'),
       icon: 'mdi-book-sync-outline',
       iconColor: 'secondary',

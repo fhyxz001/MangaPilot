@@ -3,6 +3,8 @@ services:
     image: ghcr.io/fhyxz001/mangapilot:latest
     container_name: mangapilot
     restart: unless-stopped
+    depends_on:
+      - doujin
     ports:
       - "6262:3000"
     environment:
@@ -27,3 +29,23 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
+    networks: [default, bookshelf]
+
+  # 只供主服务反向代理访问，独立 SQLite、封面与进度；禁止复用主库挂载。
+  doujin:
+    image: ghcr.io/fhyxz001/mangapilot:latest
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      CONFIG_DIR: /config
+      PORT: "3001"
+      UMASK: "022"
+    volumes:
+      - ./config-doujin:/config
+      # 默认与 MangaData 平级，而非它的子目录。原始收藏只读。
+      - ${DOUJIN_DATA_DIR:-/vol1/1000/Doujin}:/data/library:ro
+    networks: [bookshelf]
+
+networks:
+  bookshelf:
+    internal: true

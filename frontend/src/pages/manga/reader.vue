@@ -34,11 +34,14 @@ let restoring = false
 
 function loadPreferences(target: ReaderBook) {
   // 115 没有系列 ID，卷目录是服务端返回的同组边界。
-  const scope = cloudSource.value
-    ? `115:${cloudSource.value.cid}`
-    : target.series_id
-      ? `series:${target.series_id}`
-      : `item:${target.id}`
+  const scope =
+    cloudSource.value?.source === 'doujin'
+      ? `doujin:${target.id}`
+      : cloudSource.value
+        ? `115:${cloudSource.value.cid}`
+        : target.series_id
+          ? `series:${target.series_id}`
+          : `item:${target.id}`
   bookKey = `${prefKey}:${scope}`
   const override = readPreferences(bookKey)
   custom.value = !!override
@@ -76,8 +79,11 @@ function toggleCustom() {
   }
 }
 const itemId = computed(() => Number(route.query.id))
-const cloudSource = computed<ReaderSource | undefined>(() => {
+// 来源随已打开的书籍固定，切换路由或卸载时仍向原库保存进度。
+const cloudSource = shallowRef<ReaderSource>()
+const requestedSource = computed<ReaderSource | undefined>(() => {
   const source = route.query.source
+  if (source === 'doujin') return { source }
   const cid = route.query.cid
   if (source === '115' && typeof cid === 'string' && /^\d{1,24}$/.test(cid)) {
     return { source: '115', cid }
@@ -191,6 +197,7 @@ async function open() {
   attempts.value = {}
   try {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请从漫画详情页选择有效的卷或话')
+    cloudSource.value = requestedSource.value
     const data = await readerApi.book(id, cloudSource.value)
     if (seq !== generation) return
     loadPreferences(data)
@@ -282,7 +289,7 @@ async function changePart(id?: number) {
   if (cloudSource.value?.source === '115' && cloudSource.value.cid) {
     query.source = '115'
     query.cid = cloudSource.value.cid
-  }
+  } else if (cloudSource.value?.source === 'doujin') query.source = 'doujin'
   await router.replace({ path: '/manga/reader', query })
 }
 async function leave(toShelf = false) {
@@ -290,6 +297,7 @@ async function leave(toShelf = false) {
   await persist()
   if (conflict.value || (saveFailed.value && !window.confirm('阅读进度尚未同步，仍然离开？'))) return
   if (!toShelf && router.options.history.state.back) router.back()
+  else if (cloudSource.value?.source === 'doujin') await router.replace('/manga/doujin')
   else if (cloudSource.value?.source === '115') {
     await router.replace({
       path: '/manga/115',
@@ -509,7 +517,7 @@ function stop() {
   window.removeEventListener('online', sync)
   void persist()
 }
-watch(itemId, () => {
+watch([itemId, () => route.query.source, () => route.query.cid], () => {
   if (active.value && route.path === '/manga/reader') void open()
 })
 onMounted(start)
@@ -592,7 +600,15 @@ onBeforeUnmount(stop)
           </template>
           <div class="end-actions">
             <button @click="showContents">查看目录</button>
-            <button @click="leave(true)">{{ cloudSource ? '返回云书架' : '返回书架' }}</button>
+            <button @click="leave(true)">
+              {{
+                cloudSource?.source === '115'
+                  ? '返回云书架'
+                  : cloudSource?.source === 'doujin'
+                    ? '返回同人志'
+                    : '返回书架'
+              }}
+            </button>
             <button @click="endPanel?.close()">返回末页</button>
           </div>
         </dialog>
@@ -612,7 +628,7 @@ onBeforeUnmount(stop)
           </div>
           <div class="pref-scope">
             <label
-              >{{ cloudSource ? '为此云目录单独保存设置' : '为这部漫画单独保存设置'
+              >{{ cloudSource?.source === '115' ? '为此云目录单独保存设置' : '为这部漫画单独保存设置'
               }}<input type="checkbox" :checked="custom" @change="toggleCustom"
             /></label>
             <small>{{ custom ? '关闭后恢复全局设置。' : '正在使用全局设置，缩放仅本次有效。' }}</small>

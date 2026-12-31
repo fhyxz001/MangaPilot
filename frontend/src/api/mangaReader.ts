@@ -45,9 +45,9 @@ export interface SeriesProgress {
   readable_count: number
 }
 
-/** 阅读来源：本地书库或 115 云书架。 */
+/** 普通本地书库省略来源；同人志和 115 使用各自独立的接口。 */
 export interface ReaderSource {
-  source?: '115'
+  source?: '115' | 'doujin'
   cid?: string
 }
 
@@ -57,6 +57,7 @@ const cloudRoot = 'manga/115/reader'
 const quiet = { feedback: 'silent' as const, timeout: 35000 }
 
 function resolveRoot(cloud?: ReaderSource) {
+  if (cloud?.source === 'doujin') return 'doujin/reader'
   return cloud?.source === '115' && cloud.cid ? cloudRoot : localRoot
 }
 

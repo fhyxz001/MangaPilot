@@ -922,6 +922,7 @@ export default {
   navItems: {
     dashboard: 'Dashboard',
     mangaShelf: 'Manga Shelf',
+    doujin: 'Doujinshi',
     readingHistory: 'Reading History',
     libraryManager: 'Library Tools',
     librarySettings: 'Library & Import',

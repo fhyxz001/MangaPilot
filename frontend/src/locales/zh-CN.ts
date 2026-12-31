@@ -898,6 +898,7 @@ export default {
   navItems: {
     dashboard: '首页',
     mangaShelf: '我的书架',
+    doujin: '同人志',
     readingHistory: '阅读历史',
     libraryManager: '书库管理',
     librarySettings: '书库与入库',

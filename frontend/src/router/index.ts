@@ -37,6 +37,11 @@ const router = createRouter({
           meta: { keepAlive: true, permission: 'manage' },
         },
         {
+          path: '/manga/doujin',
+          component: () => import('../pages/manga/doujin.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
           path: '/manga/all',
           component: () => import('../pages/manga/all.vue'),
           meta: { keepAlive: true, permission: 'manage' },
