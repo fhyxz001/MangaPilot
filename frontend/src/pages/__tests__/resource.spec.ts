@@ -94,7 +94,7 @@ it('站点先返回，慢扩展和失败扩展不阻塞；在线漫画按扩展�
   try {
     await flushPromises()
     expect(wrapper.text()).toContain('星海 Vol.01.cbz')
-    expect(wrapper.text()).toContain('站点资源 · 漫画站')
+    expect(wrapper.text()).toContain('漫画站')
     expect(api.get).toHaveBeenCalledWith(
       'manga/suwayomi/search',
       expect.objectContaining({
@@ -110,6 +110,8 @@ it('站点先返回，慢扩展和失败扩展不阻塞；在线漫画按扩展�
       ],
     })
     await flushPromises()
+    expect(wrapper.text()).not.toContain('星海在线')
+    await wrapper.findAll('.result-tabs button')[1].trigger('click')
     expect(wrapper.text()).toContain('甲源')
     expect(wrapper.text().match(/星海在线/g)).toHaveLength(1)
     expect(api.post).toHaveBeenCalledTimes(1)
@@ -118,6 +120,37 @@ it('站点先返回，慢扩展和失败扩展不阻塞；在线漫画按扩展�
       { resources: [{ title: '星海 Vol.01.cbz', magnet: '' }] },
       expect.anything(),
     )
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('站点资源可按做种和大小排序，切换分类后保留排序，新搜索恢复默认', async () => {
+  vi.mocked(api.get).mockImplementation(async path =>
+    path === 'search/title'
+      ? [
+          { torrent_info: { title: '甲', seeders: 1, size: 20 } },
+          { torrent_info: { title: '乙', seeders: 4, size: 10 } },
+        ]
+      : [],
+  )
+  const { wrapper, route } = mountSearch()
+  try {
+    await flushPromises()
+    const first = () => wrapper.get('article h3').text()
+    expect(first()).toBe('甲')
+    await wrapper.get('select').setValue('seeders')
+    expect(first()).toBe('乙')
+    const tabs = wrapper.findAll('.result-tabs button')
+    await tabs[2].trigger('click')
+    expect(wrapper.find('article').exists()).toBe(false)
+    await tabs[0].trigger('click')
+    expect(first()).toBe('乙')
+    await wrapper.get('select').setValue('size')
+    expect(first()).toBe('甲')
+    route.query.keyword = '森林'
+    await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('default')
   } finally {
     wrapper.unmount()
   }

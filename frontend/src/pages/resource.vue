@@ -89,7 +89,32 @@ const resourcesLoading = ref(false)
 const resourcesSearched = ref(false)
 const resourcesError = ref('')
 const resourceKeyword = ref('')
-const resourceHint = ref('')
+// 保留用户选择，避免较慢的来源返回时切换已展示的内容。
+type ResultKind = 'site' | 'online' | 'metadata'
+const chosen = ref<ResultKind | null>(null)
+const sections = computed(() => {
+  const items: { id: ResultKind; label: string; count: number; busy: boolean }[] = [
+    { id: 'site', label: '站点下载', count: resources.value.length, busy: resourcesLoading.value },
+    { id: 'online', label: '在线阅读', count: books.value.length, busy: onlineLoading.value },
+  ]
+  if (!selectedCandidate.value)
+    items.push({ id: 'metadata', label: '作品资料', count: candidates.value.length, busy: searchLoading.value })
+  return items
+})
+const current = computed<ResultKind>(() => {
+  if (chosen.value) return chosen.value
+  if (resourcesLoading.value) return 'site'
+  return sections.value.find(section => section.count)?.id ?? 'site'
+})
+watch(current, kind => {
+  if (kind !== 'site' && !chosen.value) chosen.value = kind
+})
+const order = ref('default')
+const sortedResources = computed(() => {
+  const key = order.value
+  if (key !== 'seeders' && key !== 'size') return resources.value
+  return [...resources.value].sort((a, b) => b[key] - a[key])
+})
 const selectedDownload = ref<MangaResource | null>(null)
 const submitting = ref(false)
 const downloadError = ref('')
@@ -273,7 +298,6 @@ async function runSearch(keyword?: string) {
   resources.value = []
   resourcesSearched.value = false
   resourcesError.value = ''
-  resourceHint.value = ''
   void searchResources([kw])
   try {
     const res = await mangaApi.searchMetadata(kw, 12, undefined, 'bangumi')
@@ -314,7 +338,6 @@ async function openCandidate(candidate: MetadataCandidate) {
   resources.value = []
   resourcesSearched.value = false
   resourcesError.value = ''
-  resourceHint.value = ''
   if (route.query.subject !== candidate.id) {
     await router.replace({
       path: '/resource',
@@ -343,12 +366,13 @@ async function searchResources(keywords: string[]) {
   const token = ++resourceToken
   selectedDownload.value = null
   onlineQueued.value = []
+  chosen.value = null
+  order.value = 'default'
   void searchOnline(keywords[0])
   resourcesLoading.value = true
   resourcesSearched.value = false
   resourcesError.value = ''
   resources.value = []
-  resourceHint.value = ''
 
   let lastError = ''
   try {
@@ -365,7 +389,6 @@ async function searchResources(keywords: string[]) {
         if (normalized.length) {
           resources.value = normalized
           void checkResources(resources.value)
-          resourceHint.value = `按关键词「${kw}」匹配到 ${normalized.length} 个站点资源`
           break
         }
       } catch (err) {
@@ -375,7 +398,6 @@ async function searchResources(keywords: string[]) {
     if (token === resourceToken) {
       resourcesSearched.value = true
       if (!resources.value.length && lastError) resourcesError.value = `站点搜索失败：${lastError}`
-      else if (!resources.value.length) resourceHint.value = `已尝试关键词：${keywords.join(' / ')}，未找到站点资源`
     }
   } finally {
     if (token === resourceToken) resourcesLoading.value = false
@@ -450,45 +472,27 @@ watch(
         </VCardActions>
       </VCard>
     </VDialog>
-    <!-- 顶部搜索区 -->
-    <VCard class="search-hero mb-4" elevation="0">
-      <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-3">
-        <div class="d-flex align-center gap-3">
-          <VBtn icon="mdi-arrow-left" variant="text" size="small" @click="backToResults" v-if="selectedCandidate" />
-          <VAvatar color="primary" variant="tonal" size="42">
-            <VIcon :icon="selectedCandidate ? 'mdi-book-open-page-variant' : 'mdi-bookshelf'" />
-          </VAvatar>
-          <div>
-            <div class="text-h6 font-weight-bold">漫画资源检索</div>
-            <div class="text-caption text-medium-emphasis">
-              同时检索站点与已启用的 Suwayomi，可通过 Bangumi 作品详情按别名再搜
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="d-flex flex-wrap gap-2 align-center">
+    <header class="search-header" :class="{ 'search-start': !hasSearched && !selectedCandidate }">
+      <VBtn v-if="selectedCandidate" variant="text" prepend-icon="mdi-arrow-left" @click="backToResults">返回搜索</VBtn>
+      <h1 v-else class="text-h5 font-weight-bold">资源搜索</h1>
+      <form role="search" class="search-form" @submit.prevent="submitSearch">
         <VTextField
           v-model="searchQuery"
-          placeholder="输入漫画名，支持中文 / 日文 / 英文，例如：一拳超人、葬送的芙莉莲"
+          placeholder="输入漫画名或别名"
+          aria-label="漫画名或别名"
           prepend-inner-icon="mdi-magnify"
           variant="outlined"
           density="comfortable"
           hide-details
           clearable
-          class="flex-grow-1 search-input"
-          @keyup.enter="submitSearch"
+          class="search-input"
         />
-        <VBtn
-          color="primary"
-          size="large"
-          prepend-icon="mdi-magnify-scan"
-          :disabled="!searchQuery?.trim()"
-          @click="submitSearch"
-        >
-          搜索漫画
-        </VBtn>
-      </div>
-    </VCard>
+        <VBtn type="submit" color="primary" height="48" :disabled="!searchQuery?.trim()">搜索</VBtn>
+      </form>
+      <p v-if="!hasSearched && !selectedCandidate" class="text-body-2 text-medium-emphasis">
+        支持中文、日文和英文书名，可查找下载资源、在线漫画和作品资料。
+      </p>
+    </header>
 
     <!-- 详情视图 -->
     <template v-if="selectedCandidate">
@@ -644,32 +648,35 @@ watch(
       </VCard>
     </template>
 
-    <template v-if="resourcesLoading || resourcesSearched || selectedCandidate">
-      <VCard class="resources-card mb-4" elevation="0">
-        <div class="d-flex flex-wrap align-center justify-space-between gap-2 pa-4 pb-2">
-          <div class="d-flex align-center gap-2">
-            <VIcon icon="mdi-server-network" color="primary" />
-            <span class="text-subtitle-1 font-weight-bold">漫画资源</span>
-            <span v-if="resourcesLoading || resourcesSearched" class="text-caption num"
-              >站点 {{ resources.length }} · Suwayomi {{ books.length }}</span
-            >
-          </div>
-          <span v-if="resourceHint" class="text-caption text-medium-emphasis">{{ resourceHint }}</span>
+    <VCard v-if="resourcesLoading || resourcesSearched" class="results" elevation="0">
+      <div role="group" aria-label="结果分类" class="result-tabs">
+        <button
+          v-for="section in sections"
+          :key="section.id"
+          type="button"
+          :aria-pressed="current === section.id"
+          @click="chosen = section.id"
+        >
+          {{ section.label }} <span>{{ section.busy && !section.count ? '…' : section.count }}</span>
+        </button>
+      </div>
+      <section v-if="current === 'online'" class="pa-4">
+        <div class="text-caption text-medium-emphasis mb-2">Suwayomi 扩展源</div>
+        <div v-if="!onlineLoading && !books.length" class="pa-6 text-center">
+          {{ partial ? '扩展源未响应，请稍后重试' : '未找到在线漫画，请确认已启用扩展源' }}
         </div>
-
         <div v-if="onlineLoading || (partial && books.length)" class="px-4 pb-2 text-caption text-medium-emphasis">
           {{ onlineLoading ? '正在检索 Suwayomi 扩展源…' : '部分扩展源未响应，已显示可用结果' }}
         </div>
-        <VList v-if="books.length" class="online-results pa-2" aria-label="Suwayomi 漫画">
+        <VList v-if="books.length" class="pa-0" aria-label="Suwayomi 漫画">
           <VListItem
             v-for="book in books"
             :key="`${book.source_id}:${book.id}`"
-            class="resource-item rounded mb-2"
+            class="resource-item"
             @click="openOnline(book)"
           >
             <VListItemTitle class="resource-title">{{ book.title }}</VListItemTitle>
             <div class="d-flex align-center flex-wrap gap-2 mt-1 text-caption">
-              <VChip color="primary" size="x-small">Suwayomi</VChip>
               <span class="text-truncate">{{ book.source_name }}{{ book.author ? ` · ${book.author}` : '' }}</span>
               <span v-if="book.in_library" class="text-success">已追更</span>
             </div>
@@ -682,158 +689,92 @@ watch(
           @follow="followChanged"
           @queued="onlineQueued.push($event)"
         />
-        <VProgressLinear v-if="resourcesLoading" indeterminate color="primary" class="mb-2" />
-
-        <div v-if="resourcesLoading" class="pa-4 pt-2">
-          <div class="text-body-2 text-medium-emphasis mb-2">
-            正在站点搜索：<strong>{{ resourceKeyword || displayTitle }}</strong>
-          </div>
-          <div class="resource-skeleton mb-2" v-for="i in 3" :key="i">
-            <div class="skeleton-line w-60" />
-            <div class="skeleton-line w-40" />
-          </div>
+      </section>
+      <section v-else-if="current === 'site'">
+        <div v-if="resourcesLoading" class="pa-5 text-body-2">
+          正在搜索「{{ resourceKeyword }}」…<VProgressLinear indeterminate color="primary" class="mt-3" />
         </div>
-
-        <VAlert v-else-if="resourcesError" type="error" variant="tonal" class="mx-4 mb-4">
+        <VAlert v-else-if="resourcesError" type="error" variant="tonal" class="ma-4">
           {{ resourcesError }}
         </VAlert>
 
-        <div v-else-if="!resourcesSearched" class="empty-resource pa-6 text-center">
-          <VIcon icon="mdi-file-search-outline" size="46" color="grey" />
-          <div class="text-body-1 font-weight-medium mt-2">还未搜索漫画资源</div>
-          <div class="text-caption text-medium-emphasis mt-1">
-            点击上方「搜索漫画资源」，在站点和 Suwayomi 中查找这部漫画。
-          </div>
+        <div v-else-if="!resources.length" class="pa-8 text-center">
+          <strong>未找到站点资源</strong>
+          <p class="text-body-2 text-medium-emphasis mt-2">试试更短的书名，或检查站点是否已启用。</p>
         </div>
-
-        <div v-else-if="!resources.length && !books.length && !onlineLoading" class="empty-resource pa-6 text-center">
-          <VIcon icon="mdi-book-search-outline" size="46" color="grey" />
-          <div class="mp-empty-bubble mt-2">没有找到相关资源</div>
-          <div class="text-caption text-medium-emphasis mt-1">
-            可尝试更换更短的标题关键词，或在站点管理中确认已启用站点和 Cookie。
+        <template v-else>
+          <div class="result-tools">
+            <span class="text-truncate">「{{ resourceKeyword }}」的下载资源</span>
+            <select v-if="resources.length > 1" v-model="order" aria-label="资源排序">
+              <option value="default">默认排序</option>
+              <option value="seeders">做种最多</option>
+              <option value="size">体积最大</option>
+            </select>
           </div>
-        </div>
-
-        <VList v-else-if="resources.length" class="resource-list pa-2">
-          <VListItem v-for="res in resources" :key="res.key" class="resource-item rounded mb-2" lines="three">
-            <template #prepend>
-              <VAvatar rounded="lg" color="primary" variant="tonal" size="54" class="mr-3">
-                <VIcon icon="mdi-book-open-page-variant" size="28" />
-              </VAvatar>
-            </template>
-            <VListItemTitle class="resource-title">
-              {{ res.title }}
-            </VListItemTitle>
-            <VListItemSubtitle>
-              <div v-if="res.description" class="text-body-2 text-medium-emphasis mb-1 resource-desc">
-                {{ res.description }}
+          <article v-for="res in sortedResources" :key="res.key" class="resource-item download-row">
+            <div>
+              <h3 class="resource-title">{{ res.title }}</h3>
+              <div class="resource-stats text-medium-emphasis">
+                <span>{{ res.site }}</span
+                ><strong v-if="res.volumeHint" class="text-primary">{{ res.volumeHint }}</strong>
+                <span v-if="res.format">{{ res.format }}</span
+                ><span>{{ formatBytes(res.size) }}</span
+                ><span>做种 {{ res.seeders }}</span>
               </div>
-              <div class="d-flex flex-wrap align-center gap-1">
-                <VChip size="x-small" color="secondary" variant="tonal">站点资源 · {{ res.site }}</VChip>
-                <VChip v-if="res.volumeHint" size="x-small" color="primary" variant="tonal">
-                  <VIcon start icon="mdi-book-multiple-outline" size="12" />{{ res.volumeHint }}
-                </VChip>
-                <VChip v-if="res.format" size="x-small" color="info" variant="tonal">{{ res.format }}</VChip>
-                <VChip v-for="label in res.labels.slice(0, 4)" :key="label" size="x-small" variant="outlined">
-                  {{ label }}
-                </VChip>
+              <details class="text-caption text-medium-emphasis">
+                <summary>更多信息</summary>
+                <div>{{ res.pubdate || res.elapsed || '时间未知' }} · 下载 {{ res.peers }} · 完成 {{ res.grabs }}</div>
+                <div v-if="res.labels.length">{{ res.labels.join(' · ') }}</div>
+                <div>{{ res.description }}</div>
+              </details>
+            </div>
+            <div class="resource-actions">
+              <div
+                v-if="res.enclosure"
+                class="text-caption"
+                :class="res.check?.warning === false ? 'text-medium-emphasis' : 'text-warning'"
+              >
+                {{ res.checking ? '查重中…' : res.check?.label || '查重失败' }}
               </div>
-            </VListItemSubtitle>
-            <template #append>
-              <div class="resource-actions">
-                <div class="resource-stats">
-                  <span class="stat stat-size">{{ formatBytes(res.size) }}</span>
-                  <span class="stat stat-seed" title="做种数"
-                    ><VIcon icon="mdi-arrow-up-bold" size="12" />{{ res.seeders }}</span
-                  >
-                  <span class="stat stat-peer" title="下载数"
-                    ><VIcon icon="mdi-arrow-down-bold" size="12" />{{ res.peers }}</span
-                  >
-                  <span class="stat stat-grab" title="完成数"
-                    ><VIcon icon="mdi-check-circle-outline" size="12" />{{ res.grabs }}</span
-                  >
-                </div>
-                <div class="text-caption text-medium-emphasis mt-1">
-                  {{ res.pubdate || res.elapsed || '时间未知' }}
-                </div>
-                <div
-                  class="text-caption mt-1"
-                  style="max-width: 18rem; white-space: normal"
-                  :class="res.check?.warning === false ? 'text-success' : 'text-warning'"
+              <div class="d-flex gap-1">
+                <VBtn
+                  v-if="res.enclosure"
+                  size="small"
+                  color="primary"
+                  variant="tonal"
+                  prepend-icon="mdi-download"
+                  :disabled="submitting || res.checking || res.submitted || res.check?.blocked"
+                  @click="openDownload(res)"
                 >
-                  {{ res.checking ? '查重中…' : res.check?.label || '查重失败' }}
-                </div>
-                <div class="d-flex gap-1 mt-2 justify-end">
-                  <VBtn
-                    v-if="res.enclosure"
-                    size="small"
-                    color="primary"
-                    variant="tonal"
-                    prepend-icon="mdi-download"
-                    :disabled="submitting || res.checking || res.submitted || res.check?.blocked"
-                    @click="openDownload(res)"
-                  >
-                    {{
-                      res.submitted
-                        ? '已提交'
-                        : res.check?.blocked
-                          ? '已存在'
-                          : res.check || res.checking
-                            ? '下载'
-                            : '重试查重'
-                    }}
-                  </VBtn>
-                  <VBtn
-                    v-if="res.pageUrl"
-                    size="small"
-                    variant="text"
-                    prepend-icon="mdi-open-in-new"
-                    :href="res.pageUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    详情
-                  </VBtn>
-                </div>
-              </div>
-            </template>
-          </VListItem>
-        </VList>
-      </VCard>
-    </template>
-
-    <!-- 搜索结果列表（漫画视图） -->
-    <template v-if="!selectedCandidate">
-      <div v-if="searchLoading" class="pa-4">
-        <VProgressLinear indeterminate color="primary" class="mb-4" />
-        <div class="text-body-2 text-medium-emphasis mb-3">正在 Bangumi 检索漫画…</div>
-        <VRow dense>
-          <VCol v-for="i in 6" :key="i" cols="12" sm="6" lg="4">
-            <div class="candidate-skeleton">
-              <div class="skeleton-cover" />
-              <div class="flex-grow-1">
-                <div class="skeleton-line w-80" />
-                <div class="skeleton-line w-50" />
-                <div class="skeleton-line w-100" />
-                <div class="skeleton-line w-90" />
+                  {{
+                    res.submitted
+                      ? '已提交'
+                      : res.check?.blocked
+                        ? '已存在'
+                        : res.check || res.checking
+                          ? '下载'
+                          : '重试查重'
+                  }}
+                </VBtn>
+                <VBtn
+                  v-if="res.pageUrl"
+                  size="small"
+                  variant="text"
+                  prepend-icon="mdi-open-in-new"
+                  :href="res.pageUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  详情
+                </VBtn>
               </div>
             </div>
-          </VCol>
-        </VRow>
-      </div>
-
-      <template v-else-if="hasSearched">
-        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
-          <div class="text-body-2">
-            在 <strong>Bangumi</strong> 中找到
-            <strong class="text-primary">{{ candidates.length }}</strong>
-            部与「{{ submittedKeyword }}」相关的漫画，点击卡片查看详情
-          </div>
-          <VChip v-if="candidates.length" size="x-small" variant="tonal" prepend-icon="mdi-gesture-tap">
-            点击进入详情
-          </VChip>
-        </div>
-
+          </article>
+        </template>
+      </section>
+      <section v-else class="pa-4">
+        <VProgressLinear v-if="searchLoading" indeterminate color="primary" />
+        <div v-else class="text-body-2 text-medium-emphasis mb-3">Bangumi · 选择作品查看详情，或按别名查找资源</div>
         <VAlert
           v-for="(msg, src) in searchErrors"
           :key="src"
@@ -890,87 +831,97 @@ watch(
                     {{ cand.publisher }}
                   </VChip>
                 </div>
-                <p class="candidate-summary text-caption text-medium-emphasis mb-2">
-                  {{ cand.summary || '暂无简介' }}
-                </p>
-                <div class="d-flex flex-wrap gap-1 candidate-tags">
-                  <VChip
-                    v-for="tag in cand.tags.slice(0, 4)"
-                    :key="tag"
-                    size="x-small"
-                    variant="tonal"
-                    color="grey-darken-1"
-                  >
-                    {{ tag }}
-                  </VChip>
-                </div>
               </div>
             </VCard>
           </VCol>
         </VRow>
 
-        <div v-else-if="!Object.keys(searchErrors).length" class="empty-resource pa-8 text-center">
+        <div v-else-if="!searchLoading && !Object.keys(searchErrors).length" class="empty-resource pa-8 text-center">
           <VIcon icon="mdi-book-search-outline" size="54" color="grey" />
           <div class="text-h6 font-weight-medium mt-2">Bangumi 未匹配到作品资料</div>
           <div class="text-body-2 text-medium-emphasis mt-1">
             可以尝试日文原名、英文名或更短的关键词，例如「进击的巨人」「葬送的芙莉莲」。
           </div>
         </div>
-      </template>
-
-      <!-- 初始引导 -->
-      <div v-else class="search-guide">
-        <div class="guide-card">
-          <VIcon icon="mdi-book-search-outline" size="42" color="primary" />
-          <div class="text-subtitle-1 font-weight-medium mt-2">一次搜索，多种来源</div>
-          <div class="text-caption text-medium-emphasis mt-1">
-            输入作品名即可查找站点资源、Suwayomi 在线漫画与 Bangumi 资料。
-          </div>
-        </div>
-        <div class="guide-step">
-          <span class="step-index">1</span>
-          <div>
-            <div class="font-weight-medium">Bangumi 匹配</div>
-            <div class="text-caption text-medium-emphasis">按标题、作者、别名和简介展示漫画卡片</div>
-          </div>
-        </div>
-        <div class="guide-step">
-          <span class="step-index">2</span>
-          <div>
-            <div class="font-weight-medium">查看漫画详情</div>
-            <div class="text-caption text-medium-emphasis">封面、卷话数、评分排名、出版社、标签与简介</div>
-          </div>
-        </div>
-        <div class="guide-step">
-          <span class="step-index">3</span>
-          <div>
-            <div class="font-weight-medium">按作品搜索资源</div>
-            <div class="text-caption text-medium-emphasis">用作品名同步检索 Suwayomi 和站点，站点无结果时尝试别名</div>
-          </div>
-        </div>
-      </div>
-    </template>
+      </section>
+    </VCard>
   </div>
 </template>
 
 <style scoped>
 .manga-search-page {
-  max-width: 1440px;
+  max-width: 1160px;
   margin: 0 auto;
 }
 
-.search-hero {
-  background: var(--mp-tone-soft) var(--mp-paper) !important;
-  border-block: var(--mp-frame-border);
-  padding: 20px;
+.search-header,
+.search-form,
+.result-tools,
+.resource-stats,
+.result-tabs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
-
+.search-header {
+  margin: 12px 0 24px;
+  gap: 24px;
+}
+.search-form {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  max-width: 760px;
+}
+.search-input {
+  min-width: 0;
+}
+.search-start {
+  flex-direction: column;
+  text-align: center;
+  padding: min(12vh, 120px) 0;
+  gap: 16px;
+}
+.result-tabs {
+  padding: 0 16px;
+  gap: 24px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.16);
+}
+.result-tabs button {
+  padding: 16px 0;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  border-bottom: 3px solid transparent;
+}
+.result-tabs button[aria-pressed='true'] {
+  color: rgb(var(--v-theme-primary));
+  border-color: currentColor;
+}
+.result-tabs span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.result-tools {
+  justify-content: space-between;
+  padding: 12px 20px;
+  font-size: 13px;
+  color: rgba(var(--v-theme-on-surface), 0.75);
+  background: rgba(var(--v-theme-on-surface), 0.035);
+}
+.result-tools select {
+  appearance: auto;
+  cursor: pointer;
+  color: inherit;
+  padding: 4px;
+}
+.result-tools option {
+  background: rgb(var(--v-theme-surface));
+}
 .search-input :deep(.v-field) {
   background: rgb(var(--v-theme-surface));
 }
 
-.detail-hero,
-.resources-card {
+.detail-hero {
   border: 1px solid rgba(var(--v-border-color), 0.16);
   padding: 18px;
 }
@@ -1072,199 +1023,82 @@ watch(
   text-overflow: ellipsis;
 }
 
-.candidate-summary {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  line-height: 1.6;
+.resource-item + .resource-item {
+  border-top: 1px solid rgba(var(--v-border-color), 0.14);
 }
-
-.candidate-tags {
-  margin-top: auto;
-}
-
-.resource-item {
-  border: 1px solid rgba(var(--v-border-color), 0.14) !important;
-  background: rgba(var(--v-theme-surface), 0.7);
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
-.resource-title {
-  overflow-wrap: anywhere;
-  font-size: 14px !important;
-  white-space: normal !important;
-  line-height: 1.5;
-  font-weight: 600;
-}
-
-.online-results {
-  max-height: 22rem;
-  overflow-y: auto;
-}
-
-.resource-desc {
-  white-space: normal;
-  line-height: 1.6;
-}
-
-.resource-actions {
-  min-width: 205px;
-  text-align: right;
-}
-
-.resource-stats {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px 10px;
-  font-size: 12px;
-}
-
-.stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  font-weight: 600;
-}
-
-.stat-size {
-  color: rgb(var(--v-theme-primary));
-}
-
-.stat-seed {
-  color: var(--mp-ink);
-}
-
-.stat-peer {
-  color: var(--mp-ink-muted);
-}
-
-.stat-grab {
-  color: rgba(var(--v-theme-on-surface), 0.65);
-}
-
-.empty-resource {
-  background: var(--mp-tone-soft);
-  color: rgba(var(--v-theme-on-surface), 0.7);
-}
-
-.search-guide {
+.download-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 14px;
-}
-
-.guide-card,
-.guide-step {
-  border: 1px dashed rgba(var(--v-border-color), 0.35);
-  padding: 18px;
-  background: rgba(var(--v-theme-surface), 0.65);
-}
-
-.guide-step {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.step-index {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  border-radius: 50%;
-  display: inline-flex;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 25%);
+  gap: 16px;
+  padding: 18px 20px;
   align-items: center;
-  justify-content: center;
+  overflow-wrap: anywhere;
+}
+.resource-title {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.resource-stats {
   font-size: 13px;
-  font-weight: 700;
-  color: rgb(var(--v-theme-primary));
-  background: var(--mp-tone);
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0;
 }
-
-.candidate-skeleton {
+.resource-actions {
   display: flex;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid rgba(var(--v-border-color), 0.12);
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 8px;
 }
-
-.skeleton-cover {
-  width: 112px;
-  height: 158px;
-  flex: 0 0 112px;
-  background: rgba(var(--v-theme-on-surface), 0.07);
-  animation: pulse 1.2s ease-in-out infinite;
+summary {
+  cursor: pointer;
+  width: fit-content;
 }
-
-.skeleton-line {
-  height: 12px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-  margin-bottom: 10px;
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.resource-skeleton {
-  border: 1px solid rgba(var(--v-border-color), 0.12);
-  padding: 12px;
-}
-
-.w-40 {
-  width: 40%;
-}
-.w-50 {
-  width: 50%;
-}
-.w-60 {
-  width: 60%;
-}
-.w-80 {
-  width: 80%;
-}
-.w-90 {
-  width: 90%;
-}
-.w-100 {
-  width: 100%;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.5;
+@media (max-width: 700px) {
+  .search-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 16px;
   }
-  50% {
-    opacity: 1;
+  .search-header > .v-btn {
+    align-self: flex-start;
   }
-}
-
-@media (max-width: 600px) {
-  .resource-list :deep(.v-list-item) {
-    display: block;
+  .search-form {
+    gap: 8px;
   }
-  .resource-list :deep(.v-list-item__prepend) {
-    display: none;
+  .result-tabs {
+    padding: 0 8px;
+    gap: 4px;
+    justify-content: space-around;
+    font-size: 13px;
   }
-  .resource-list :deep(.v-list-item__append) {
-    justify-content: flex-end;
-    margin-top: 0.5rem;
+  .download-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 16px;
+  }
+  .result-tools {
+    padding: 10px 12px;
+  }
+  .resource-actions {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    flex-wrap: wrap;
   }
   .detail-cover {
     width: 140px;
-    flex-basis: 140px;
+    flex-basis: auto;
   }
   .candidate-cover {
-    width: 88px;
-    flex-basis: 88px;
-  }
-  .skeleton-cover {
-    width: 88px;
-    flex-basis: 88px;
-    height: 126px;
-  }
-  .resource-actions {
-    min-width: 160px;
+    width: 78px;
+    flex-basis: 78px;
   }
 }
 </style>
