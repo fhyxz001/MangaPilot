@@ -2,6 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import api from '@/api'
+import MangaFollow from '@/components/manga/MangaFollow.vue'
 import Detail from '../detail.vue'
 
 vi.mock('@/api', () => ({ default: { get: vi.fn() } }))
@@ -119,10 +120,12 @@ it('切换系列后丢弃迟到进度；无可读文件时提供带书名的资�
     finish(progress(volume(2)))
     await flushPromises()
     expect(wrapper.get('.reading-action').text()).toContain('开始阅读')
+    expect(wrapper.getComponent(MangaFollow).props('seriesId')).toBe(2)
     route.query.id = '3'
     vi.mocked(api.get).mockImplementation(async path => (path === 'manga/reader/progress' ? {} : detail(3, [])))
     await flushPromises()
     expect(wrapper.find('.reading-action').exists()).toBe(false)
+    expect(wrapper.getComponent(MangaFollow).props('seriesId')).toBe(3)
     expect(
       wrapper
         .findAllComponents({ name: 'VBtn' })

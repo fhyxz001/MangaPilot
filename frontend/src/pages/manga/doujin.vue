@@ -327,7 +327,8 @@ function hover(book: ShelfBookData | null) {
           >
           <template v-else>
             <h2>{{ scanning ? '正在扫描同人志' : '同人志书架暂无作品' }}</h2>
-            <p>请将「作者名 / 作品.zip」或「作者名 / 作品 / 图片」放入同人志专用目录，然后点击「扫描同人志」。</p>
+            <p>请按「作者名 / 作品.cbz」或「作者名 / 作品目录 / 作品.cbz」存放，然后点击「扫描同人志」。</p>
+            <p>也支持「作者名 / 作品.zip」和「作者名 / 作品目录 / 图片」。</p>
             <p>默认目录：/vol1/1000/Doujinshi，可通过 DOUJIN_DATA_DIR 调整。</p>
           </template>
         </div>

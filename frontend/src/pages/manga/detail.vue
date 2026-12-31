@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MoreActions from '@/components/manga/MoreActions.vue'
+import MangaFollow from '@/components/manga/MangaFollow.vue'
 import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
@@ -636,6 +637,7 @@ onBeforeUnmount(() => {
                 >查找资源</VBtn
               >
             </template>
+            <MangaFollow :series-id="series.id" />
             <MoreActions label="管理系列" wide>
               <VListSubheader>漫画资料</VListSubheader>
               <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />

@@ -136,12 +136,12 @@ onBeforeUnmount(stop)
 
 <template>
   <VBtn v-if="!hideTrigger" prepend-icon="mdi-bell-outline" color="primary" variant="tonal" @click="open = true">
-    {{ seriesId ? '缺卷与追更' : '追更管理' }}
+    {{ seriesId ? '缺卷与追更' : '本地追更管理' }}
   </VBtn>
   <VDialog v-model="open" max-width="820" scrollable>
     <VCard :loading="busy">
       <VCardTitle class="d-flex align-center">
-        {{ seriesId ? '缺卷与追更' : `追更管理 · ${rows.length}` }}
+        {{ seriesId ? '缺卷与追更' : `本地追更管理 · ${rows.length}` }}
         <VSpacer />
         <VBtn variant="text" icon="mdi-refresh" aria-label="刷新追更状态" :disabled="busy" @click="load()" />
         <VBtn variant="text" icon="mdi-close" aria-label="关闭" @click="open = false" />
@@ -149,7 +149,8 @@ onBeforeUnmount(stop)
       <VCardText>
         <VAlert v-if="error" type="error" variant="tonal" class="mb-3">{{ error }}</VAlert>
         <div v-if="!busy && !error && !rows.length" class="text-center py-8">
-          <span class="mp-empty-bubble">暂无追更。进入漫画详情，点击「缺卷与追更」即可添加。</span>
+          <span class="mp-empty-bubble">暂无本地追更。打开本地漫画详情，点击「缺卷与追更」即可添加。</span>
+          <div class="mt-5"><VBtn variant="tonal" to="/manga" @click="open = false">去本地书架</VBtn></div>
         </div>
         <section v-for="row in rows" :key="row.id" class="follow-row mb-4 pa-4">
           <div class="follow-header d-flex align-center flex-wrap ga-2">

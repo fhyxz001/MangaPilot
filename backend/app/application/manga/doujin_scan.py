@@ -1,4 +1,4 @@
-"""同人志限定目录扫描。仅查看作者下的归档或单本目录中的直接图片。"""
+"""同人志限定目录扫描。作品目录可放直接图片或 CBZ，不再向下递归。"""
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -10,6 +10,7 @@ from app.application.manga.parser import MANGA_ARCHIVE_EXTENSIONS
 from app.application.manga.reader import SEVEN_ZIP_EXTENSIONS, ReaderError, read_book
 
 _EXTENSIONS = MANGA_ARCHIVE_EXTENSIONS | SEVEN_ZIP_EXTENSIONS
+_NESTED_EXTENSION = '.cbz'
 _IGNORED = {'@eadir', '#recycle', '__macosx'}
 _REPORT_LIMIT = 200
 
@@ -55,31 +56,80 @@ class ScanReport:
                 yield child
 
 
-def _folder_info(path: Path, report: ScanReport) -> tuple[int, int]:
+def is_work_path(root: Path, name: str) -> bool:
     """
-    只合计直接图片，不能把嵌套的多本作品误拼进一本。
+    按扫描层级校验索引路径，逐层检查挂载点及其下的链接，防止扫描后目录被替换。
+
+    :param root: 同人志挂载点。
+    :param name: 索引保存的相对路径。
+    :return: 作品是否仍是允许读取的文件或图片目录。
+    """
+    relative = Path(name)
+    if relative.anchor or '..' in relative.parts or relative.as_posix() != name:
+        return False
+    nested = len(relative.parts) == 3 and relative.suffix.lower() == _NESTED_EXTENSION
+    if len(relative.parts) != 2 and not nested:
+        return False
+    if root.is_symlink() or root.is_junction():
+        return False
+    path = root
+    for part in relative.parts:
+        path = path / part
+        if path.is_symlink() or path.is_junction():
+            return False
+    return path.is_file() or (not nested and path.is_dir())
+
+
+def _folder_info(path: Path, report: ScanReport) -> tuple[int, int, list[Path]]:
+    """
+    只查看作品目录的直接子项，不合并不同归档的页面。
 
     :param path: 作品目录。
     :param report: 本次扫描报告。
-    :return: 图片总大小和页数。
+    :return: 图片总大小、页数和目录内的 CBZ 文件。
     """
     size = pages = 0
+    archives = []
     for child in report.entries(path):
-        if child.is_dir() or child.suffix.lower() in _EXTENSIONS:
+        if child.suffix.lower() == _NESTED_EXTENSION and child.is_file():
+            archives.append(child)
+        elif child.is_dir() or child.suffix.lower() in _EXTENSIONS:
             report.skip(child, '目录层级过深，请放到作者目录下')
         elif child.is_file() and _is_image_name(child.name):
             size += child.stat().st_size
             pages += 1
-    return size, pages
+    return size, pages, archives
+
+
+def _archive_row(path: Path, root: Path, known: Mapping[str, Any]) -> tuple[str, int, int, int]:
+    """
+    按归档自身的相对路径和指纹复用页数，坏包留在索引中并在下次扫描时重试。
+
+    :param path: 归档文件。
+    :param root: 同人志挂载点。
+    :param known: 现有索引的文件指纹。
+    :return: 相对路径、字节数、纳秒时间戳及可读页数。
+    """
+    name = path.relative_to(root).as_posix()
+    stat = path.stat()
+    old = known.get(name)
+    if old and old['pages'] and (old['size'], old['stamp']) == (stat.st_size, stat.st_mtime_ns):
+        pages = old['pages']
+    else:
+        try:
+            pages = read_book(str(path))[0]
+        except ReaderError:
+            pages = 0
+    return name, stat.st_size, stat.st_mtime_ns, pages
 
 
 def scan_works(report: ScanReport, known: Mapping[str, Any]) -> Iterator[tuple[str, int, int, int]]:
     """
-    枚举两层书架；坏包保留在索引，目录无法读取时向上传递错误并停止发布。
+    枚举作者下的作品，目录无法读取时向上传递错误并停止发布。
 
     :param report: 指定挂载点并收集跳过原因。
     :param known: 现有索引的文件指纹。
-    :return: 相对路径、字节数、纳秒时间戳及可读页数。
+    :yields: 相对路径、字节数、纳秒时间戳及可读页数。
     """
     root = report.root
     if root.is_symlink() or root.is_junction() or not root.is_dir():
@@ -89,24 +139,17 @@ def scan_works(report: ScanReport, known: Mapping[str, Any]) -> Iterator[tuple[s
             report.skip(author, '根目录散本，请放到作者目录下')
             continue
         for path in report.entries(author):
-            name = path.relative_to(root).as_posix()
-            stat = path.stat()
             if path.is_dir():
-                size, pages = _folder_info(path, report)
-                if not pages:
-                    report.skip(path, '作品目录内没有直接可读的图片')
-                    continue
-            elif path.is_file() and path.suffix.lower() in _EXTENSIONS:
-                size = stat.st_size
-                old = known.get(name)
-                if old and old['pages'] and (old['size'], old['stamp']) == (size, stat.st_mtime_ns):
-                    pages = old['pages']
+                size, pages, archives = _folder_info(path, report)
+                # 归档旁的封面和预览图不应再生成一本图片作品。
+                if archives:
+                    for archive in archives:
+                        yield _archive_row(archive, root, known)
+                elif pages:
+                    yield path.relative_to(root).as_posix(), size, path.stat().st_mtime_ns, pages
                 else:
-                    try:
-                        pages = read_book(str(path))[0]
-                    except ReaderError:
-                        pages = 0
+                    report.skip(path, '作品目录内没有直接可读的图片或 CBZ')
+            elif path.is_file() and path.suffix.lower() in _EXTENSIONS:
+                yield _archive_row(path, root, known)
             else:
                 report.skip(path, '不支持的文件格式，散图请放入作品目录')
-                continue
-            yield name, size, stat.st_mtime_ns, pages

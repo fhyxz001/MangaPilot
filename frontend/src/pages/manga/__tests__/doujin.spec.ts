@@ -27,7 +27,7 @@ function item(id: number, file_path: string) {
 }
 it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人志作品 ID 直达阅读器', async () => {
   const rows = Array.from({ length: 24 }, (_, i) => item(i + 1, `/doujin/A/${i}.zip`))
-  const autumn = { ...item(25, '/doujin/B/秋.zip'), favorite: true, finished: true }
+  const autumn = { ...item(25, '/doujin/B/秋 (17091)/秋.CBZ'), favorite: true, finished: true }
   vi.mocked(api.get)
     .mockResolvedValueOnce({ items: rows, total: 25 })
     .mockResolvedValueOnce({
@@ -61,6 +61,7 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     })
     expect(wrapper.text()).toContain('2/2')
     expect(shelf().props('books')[0].author).toBe('B')
+    expect(shelf().props('books')[0].title).toBe('秋')
     await wrapper.get('select').setValue('A')
     await flushPromises()
     expect(shelf().props('books')).toHaveLength(24)
@@ -79,7 +80,7 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     wrapper.unmount()
   }
 })
-it('只按直属作者目录收录，排除相似根目录、散本与更深的子目录', () => {
+it('按作者目录收录，排除相似根目录、散本与嵌套的普通压缩包', () => {
   const rows = ['甲/第10篇.zip', '甲/第2篇.cbz', '乙/冬.pdf', '单本.zip', '甲/合集/冬.zip', '../其他.zip'].map((p, i) =>
     item(i, `/本/${p}`),
   )
@@ -100,11 +101,13 @@ it('使用索引标题和作者，兼容 7z、cb7、图片文件夹，拒绝不�
   expect(toWork(item(2, '/doujin/A/冬.7z'))?.title).toBe('冬')
   expect(toWork(item(3, '/doujin/A/图片.01'))?.title).toBe('图片.01')
   expect(toWork(item(4, '/doujin/A/..'))).toBeUndefined()
+  expect(toWork(item(5, '/doujin/A/../春.cbz'))).toBeUndefined()
+  expect(toWork(item(6, '/doujin/A/合集/春/春.cbz'))).toBeUndefined()
   expect(exactTag('artist', 'a "b"')).toBe('artist:"a \\"b\\""$')
 })
 it('切换作者后仅加载作者当前页，从作品条目而非系列进入阅读器', async () => {
   vi.mocked(api.get).mockClear()
-  const second = { ...item(2, '/doujin/B/春.zip'), cover_url: '/api/v1/doujin/covers/2.jpg?v=123' }
+  const second = { ...item(2, '/doujin/B/[B] 春 (17091)/[B] 春.cbz'), cover_url: '/api/v1/doujin/covers/2.jpg?v=123' }
   vi.mocked(api.get).mockImplementation(async (path, config) => {
     if (path === 'doujin/authors')
       return {

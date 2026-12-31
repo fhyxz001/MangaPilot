@@ -35,7 +35,7 @@ export function exactTag(namespace: string, value: string) {
   return `${namespace}:${JSON.stringify(value)}$`
 }
 
-/** 保留挂载边界校验；文件夹、7z 与普通压缩包均由扫描器识别。 */
+/** 作者目录下可直接放作品，CBZ 还可放在单独的作品目录内。 */
 export function toWork(item: ShelfItem, root = '/doujin'): Work | undefined {
   const normalized = root.replaceAll('\\', '/')
   let end = normalized.length
@@ -46,10 +46,11 @@ export function toWork(item: ShelfItem, root = '/doujin'): Work | undefined {
   const base = path.slice(0, prefix.length)
   if (!root || (windows ? base.toLowerCase() !== prefix.toLowerCase() : base !== prefix)) return
   const parts = path.slice(prefix.length).split('/')
-  if (parts.length !== 2 || parts.some(part => !part || part === '.' || part === '..')) return
-  const [directory, file] = parts
+  if (parts.some(part => !part || part === '.' || part === '..')) return
+  const file = parts[parts.length - 1]
+  if (parts.length !== 2 && !(parts.length === 3 && file.toLowerCase().endsWith('.cbz'))) return
   const title = item.title || file.replace(/\.(zip|cbz|rar|cbr|pdf|7z|cb7)$/i, '')
-  return { ...item, title, author: item.author || directory, cover_url: doujinCover(item.cover_url) }
+  return { ...item, title, author: item.author || parts[0], cover_url: doujinCover(item.cover_url) }
 }
 
 /** 兼容离线小批书架按作者分组；在线筛选由数据库返回分页结果。 */

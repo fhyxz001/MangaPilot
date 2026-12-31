@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints.manga_reader import Mark, Position
 from app.api.response import ResponseAPIRouter
-from app.application.manga.doujin_scan import ScanReport, scan_works
+from app.application.manga.doujin_scan import ScanReport, is_work_path, scan_works
 from app.application.manga.reader import ReaderError, read_book
 from app.application.manga.settings import DOUJIN_ROOT
 from app.db.adapters import doujin as index
@@ -27,7 +27,7 @@ _status: dict[str, Any] = {'running': False, 'error': '', 'scanned': 0, 'corrupt
 
 def _scan() -> None:
     """
-    在后台枚举两层目录，未完成的扫描不覆盖已发布索引。坏包单独标识。
+    在后台扫描作者目录，未完成的扫描不覆盖已发布索引。坏包单独标识。
     """
     error = ''
     rows = []
@@ -121,13 +121,11 @@ def _item(item_id: int) -> sqlite3.Row:
     row = index.find(item_id)
     if not row:
         raise HTTPException(404, '同人志不存在，请重新扫描')
-    path = DOUJIN_ROOT / row['name']
-    if (path.parent.parent != DOUJIN_ROOT or '..' in path.parts or DOUJIN_ROOT.is_symlink() or DOUJIN_ROOT.is_junction()
-            or path.parent.is_symlink() or path.parent.is_junction() or path.is_symlink() or path.is_junction()
-            or not (path.is_file() or path.is_dir())):
+    if not is_work_path(DOUJIN_ROOT, row['name']):
         raise HTTPException(404, '同人志文件不可用')
     if not row['pages']:
         raise HTTPException(422, '此文件没有可读取的页面')
+    path = DOUJIN_ROOT / row['name']
     stat = path.stat()
     # 图片目录的索引大小是全部页面字节数，不能用目录项本身的大小进行比较。
     if stat.st_mtime_ns != row['stamp'] or (path.is_file() and stat.st_size != row['size']):

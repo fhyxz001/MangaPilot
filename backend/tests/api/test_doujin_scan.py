@@ -4,7 +4,9 @@ import io
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -26,6 +28,7 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (root / '作者').mkdir(parents=True)
     monkeypatch.setattr(doujin, 'DOUJIN_ROOT', root)
     monkeypatch.setattr(doujin.index, 'get_manga_config_dir', lambda: tmp_path)
+    monkeypatch.setattr(doujin.store, 'get_manga_config_dir', lambda: tmp_path)
     monkeypatch.setattr(doujin, '_status', dict(doujin._status))
     return doujin, root
 
@@ -73,6 +76,92 @@ def test_folder_scan_and_report(library) -> None:
     assert exc.value.status_code == 409
     api._scan()
     assert api._item(row['id'])['pages'] == 1
+
+
+@pytest.mark.parametrize('name', ['作者/春.cbz', '作者/[作者] 春 (17091)/[作者] 春.CBZ'])
+def test_cbz_reading(library, tmp_path: Path, name: str) -> None:
+    """
+    直接归档和带作品目录的 CBZ 均按文件入库，封面、页序和重扫后的进度一致。
+
+    :param library: 隔离的扫描端点和测试挂载点。
+    :param tmp_path: 归档外的测试图片目录。
+    :param name: 归档相对路径。
+    """
+    api, root = library
+    archive = root / name
+    archive.parent.mkdir(exist_ok=True)
+    _pages(tmp_path / '原图')
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as book:
+        book.writestr('ComicInfo.xml', '<ComicInfo/>')
+        for page in ('10.png', '2.png'):
+            book.write(tmp_path / '原图' / page, f'章节/{page}')
+    api._scan()
+    status = api.status().data
+    assert (status['scanned'], status['corrupt'], status['skipped']) == (1, 0, [])
+    user = SimpleNamespace(id=1)
+    work, = api.items(1, 24, '', 'id', user).data['items']
+    assert work['file_path'] == f'/doujin/{name}' and work['page_count'] == 2
+    assert (work['author'], work['title'], work['availability']) == ('作者', '春', 'available')
+    item = api._item(work['id'])
+    assert api.cover(item).body.startswith(b'\xff\xd8')
+    assert api.book(item, user).data['total'] == 2
+    for number, page in enumerate(('2.png', '10.png'), 1):
+        response = api.image(number, item)
+        assert response.media_type == 'image/png' and response.body == (tmp_path / '原图' / page).read_bytes()
+    assert api.progress(api.Position(page=2, revision=0), item, user).data['saved']
+    api._scan()
+    assert api.book(api._item(work['id']), user).data['page'] == 2
+    assert list(archive.parent.iterdir()) == [archive]
+
+
+def test_nested_cbz_boundaries(library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    同目录的坏包独立标记，不把封面当成另一本，也不进入更深目录或联接。
+
+    :param library: 隔离的扫描端点和测试挂载点。
+    :param monkeypatch: 模拟入库后被替换的目录联接。
+    """
+    api, root = library
+    folder = root / '作者' / '作品'
+    folder.mkdir()
+    Image.new('RGB', (2, 2)).save(folder / 'cover.jpg')
+    with zipfile.ZipFile(folder / '上.cbz', 'w') as book:
+        book.write(folder / 'cover.jpg', '1.jpg')
+    (folder / '下.cbz').touch()
+    (folder / '更深').mkdir()
+    (folder / '更深' / '忽略.cbz').touch()
+    api._scan()
+    rows = api.index.known()
+    assert set(rows) == {'作者/作品/上.cbz', '作者/作品/下.cbz'}
+    assert api.status().data['corrupt'] == 1
+    assert [entry['path'] for entry in api.status().data['skipped']] == ['作者/作品/更深']
+    with pytest.raises(HTTPException) as exc:
+        api._item(rows['作者/作品/下.cbz']['id'])
+    assert exc.value.status_code == 422
+    for link in (root, folder.parent, folder, folder / '上.cbz'):
+        monkeypatch.setattr(Path, 'is_junction', lambda path, target=link: path == target)
+        with pytest.raises(HTTPException) as exc:
+            api._item(rows['作者/作品/上.cbz']['id'])
+        assert exc.value.status_code == 404
+
+
+def test_work_path_limits(library) -> None:
+    """
+    即使索引含有过期或非规范的记录，也不读取散本、越界路径或第三层非 CBZ 作品。
+
+    :param library: 隔离的扫描端点和测试挂载点。
+    """
+    from app.application.manga.doujin_scan import is_work_path
+
+    _, root = library
+    folder = root / '作者' / '目录'
+    (folder / '子目录.cbz').mkdir(parents=True)
+    (root / '散本.cbz').touch()
+    (folder / '作品.zip').touch()
+    (folder / '子目录.cbz' / '作品.cbz').touch()
+    for name in ('散本.cbz', '作者/../散本.cbz', '作者/目录/作品.zip', '作者/目录/子目录.cbz',
+                 '作者/目录/子目录.cbz/作品.cbz', folder.as_posix()):
+        assert not is_work_path(root, name)
 
 
 @pytest.mark.parametrize('extension', ['.7z', '.CB7'])
