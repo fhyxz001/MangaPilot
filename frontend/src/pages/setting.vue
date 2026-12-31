@@ -8,6 +8,25 @@ const route = useRoute()
 
 const settingTabs = computed(() => getSettingTabs(t))
 
+// 只索引设置名称，不读取表单值，也不提前加载尚未访问的设置面板。
+const topics: Record<string, string> = {
+  system: '基础设置、下载器、qBittorrent、API 令牌、Bangumi',
+  library: '目录、115、扫描、封面、刮削、归档、标签、路径映射、命名模板',
+  doujin: 'E-Hentai、标签翻译、刮削',
+  ai: '模型、服务地址、API Key',
+  mcp: '客户端、令牌权限、调用记录',
+  reading: '阅读器、翻页、阅读偏好',
+  site: '站点、Cookie',
+  search: '资源搜索、搜索规则、筛选',
+}
+const categoryOptions = computed(() =>
+  settingTabs.value.map(({ title, tab, icon }) => ({
+    title,
+    value: tab,
+    props: { prependIcon: icon, subtitle: topics[tab] },
+  })),
+)
+
 // 设置页的每个大类都很重，按标签页拆包，避免进入设置时一次性下载全部配置面板。
 const AccountSettingSystem = defineAsyncComponent(() => import('@/views/setting/AccountSettingSystem.vue'))
 const LibrarySettings = defineAsyncComponent(() => import('@/views/setting/LibrarySettings.vue'))
@@ -58,15 +77,6 @@ registerHeaderTab({
   modelValue: activeTab,
 })
 
-// 注册动态标签页
-onMounted(() => {
-  // 无效的深链参数不能让设置页停留在空白 VWindow。
-  if (!settingTabValues.has(activeTab.value) && settingTabs.value.length > 0) {
-    activeTab.value = settingTabs.value[0].tab
-  }
-  markTabVisited(activeTab.value)
-})
-
 watch(activeTab, markTabVisited, { immediate: true })
 const router = useRouter()
 watch(activeTab, tab => {
@@ -85,7 +95,28 @@ watch(
 </script>
 
 <template>
-  <div>
+  <div class="settings-page">
+    <header class="settings-heading">
+      <h1 class="text-h5 font-weight-bold">{{ settingTabs.find(item => item.tab === activeTab)?.title }}</h1>
+      <VAutocomplete
+        aria-label="查找设置分类"
+        placeholder="查找设置，如下载器、扫描"
+        :items="categoryOptions"
+        :filter-keys="['title', 'props.subtitle']"
+        :model-value="null"
+        auto-select-first
+        hide-details
+        density="compact"
+        variant="outlined"
+        prepend-inner-icon="mdi-magnify"
+        no-data-text="未找到相关分类，请尝试其他关键词"
+        @update:model-value="
+          (value: string | null) => {
+            if (value) activeTab = value
+          }
+        "
+      />
+    </header>
     <VWindow v-model="activeTab" class="settings-content-window disable-tab-transition" :touch="false">
       <VWindowItem v-for="item in settingTabComponents" :key="item.value" :value="item.value">
         <div>
@@ -95,3 +126,22 @@ watch(
     </VWindow>
   </div>
 </template>
+
+<style scoped>
+.settings-heading {
+  display: grid;
+  grid-template-columns: 1fr minmax(265px, 380px);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.settings-page .settings-content-window {
+  overflow: clip;
+}
+@media (max-width: 700px) {
+  .settings-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+</style>

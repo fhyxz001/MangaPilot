@@ -448,10 +448,9 @@ useNativePageHeader({
 <template>
   <div class="card-list-container">
     <!-- 页面标题和筛选/排序按钮 -->
-    <div class="d-flex justify-space-between align-center mb-3" data-native-page-heading>
+    <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3" data-native-page-heading>
       <VPageContentTitle :title="t('navItems.siteManager')" class="my-0" style="margin-block: 0" />
-      <!-- 右侧按钮组：保留筛选和排序，其他页面动作移到 FAB -->
-      <div class="d-flex align-center gap-1.5">
+      <div v-if="siteList.length" class="d-flex align-center flex-wrap gap-1">
         <button
           v-if="!nativeChromeActive && failedSiteCount > 0"
           type="button"
@@ -473,7 +472,12 @@ useNativePageHeader({
         >
           <!-- 原生模式只保留可访问的外部锚点；隐藏按钮的 aria-owns 会使 WebKit 连带隐藏菜单。 -->
           <template v-if="!nativeChromeActive" #activator="{ props }">
-            <IconBtn v-bind="props" :variant="filterOption === 'all' ? 'text' : 'tonal'" :color="currentFilter?.color">
+            <IconBtn
+              v-bind="props"
+              :aria-label="t('common.filter')"
+              :variant="filterOption === 'all' ? 'text' : 'tonal'"
+              :color="currentFilter?.color"
+            >
               <VIcon :icon="currentFilter?.icon || 'mdi-filter'" />
             </IconBtn>
           </template>
@@ -499,9 +503,32 @@ useNativePageHeader({
           </VCard>
         </VMenu>
         <!-- 排序按钮 -->
-        <IconBtn variant="text" :color="sortMode ? 'warning' : 'gray'" @click="toggleSortMode">
+        <IconBtn
+          v-if="canManage && filterOption === 'all'"
+          :aria-label="t('file.sort')"
+          variant="text"
+          :color="sortMode ? 'warning' : 'gray'"
+          @click="toggleSortMode"
+        >
           <VIcon icon="mdi-sort-variant" />
         </IconBtn>
+        <template v-if="shouldShowFloatingActions && !appMode">
+          <VMenu location="bottom end">
+            <template #activator="{ props }"
+              ><VBtn v-bind="props" variant="text" icon="mdi-dots-horizontal" aria-label="更多站点操作"
+            /></template>
+            <VList>
+              <VListItem
+                :title="t('site.statistics')"
+                prepend-icon="mdi-chart-line"
+                @click="openSiteStatisticsDialog"
+              />
+              <VListItem :title="t('site.actions.import')" prepend-icon="mdi-import" @click="openSiteImportDialog" />
+              <VListItem :title="t('site.actions.export')" prepend-icon="mdi-export" @click="exportSites" />
+            </VList>
+          </VMenu>
+          <VBtn color="primary" prepend-icon="mdi-plus" @click="openSiteAddDialog">{{ t('site.actions.add') }}</VBtn>
+        </template>
       </div>
     </div>
 
@@ -571,46 +598,18 @@ useNativePageHeader({
   </NoDataFound>
   <NoDataFound
     v-if="draggableSiteList.length === 0 && isRefreshed"
-    error-code="404"
+    icon="mdi-web"
     :error-title="filterOption === 'all' ? t('site.noSites') : t('common.noMatchingData')"
     :error-description="filterOption === 'all' ? t('site.sitesWillBeShownHere') : t('common.tryChangingFilters')"
-  />
-  <!-- 新增站点按钮 -->
-  <Teleport to="body" v-if="route.path === '/site'">
-    <div v-if="shouldShowFloatingActions && !appMode" class="compact-fab-stack">
-      <VFab
-        icon="mdi-chart-line"
-        color="info"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="openSiteStatisticsDialog"
-      />
-      <VFab
-        icon="mdi-export"
-        color="warning"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="exportSites"
-      />
-      <VFab
-        icon="mdi-import"
-        color="success"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="openSiteImportDialog"
-      />
-      <VFab
-        icon="mdi-web-plus"
-        color="primary"
-        appear
-        class="compact-fab compact-fab--primary"
-        @click="openSiteAddDialog"
-      />
-    </div>
-  </Teleport>
+  >
+    <template #button>
+      <VBtn v-if="filterOption !== 'all'" variant="tonal" @click="selectFilter('all')">清除筛选</VBtn>
+      <div v-else-if="shouldShowFloatingActions" class="d-flex justify-center flex-wrap gap-2">
+        <VBtn color="primary" @click="openSiteAddDialog">{{ t('site.actions.add') }}</VBtn>
+        <VBtn variant="tonal" @click="openSiteImportDialog">{{ t('site.actions.import') }}</VBtn>
+      </div>
+    </template>
+  </NoDataFound>
 </template>
 
 <style lang="scss" scoped>

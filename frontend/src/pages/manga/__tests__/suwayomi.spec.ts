@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
+import client from '@/api'
 import { mangaSuwayomiApi, type SuwayomiManga, type SuwayomiSettings } from '@/api/mangaSuwayomi'
 import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
 import SuwayomiDetail from '@/components/manga/SuwayomiDetail.vue'
@@ -12,6 +13,10 @@ vi.mock('vue-router', async importOriginal => ({
   useRoute: () => route,
 }))
 
+vi.mock('@/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/api')>()),
+  default: { get: vi.fn() },
+}))
 vi.mock('@/api/mangaSuwayomi', () => ({
   mangaSuwayomiApi: {
     getSettings: vi.fn(),
@@ -46,6 +51,7 @@ function mountPage() {
     global: {
       renderStubDefaultSlot: true,
       stubs: {
+        RouterLink: { props: ['to'], template: '<a><slot /></a>' },
         SuwayomiLibrary: false,
         SuwayomiSearch: false,
         SuwayomiSettingsPanel: false,
@@ -65,6 +71,7 @@ beforeEach(() => {
   route.query.q = ''
   route.query.tab = ''
   vi.clearAllMocks()
+  vi.mocked(client.get).mockResolvedValue([])
   vi.mocked(mangaSuwayomiApi.getSettings).mockResolvedValue(settings)
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValue([])
   vi.mocked(mangaSuwayomiApi.listLibrary).mockResolvedValue({ categories: [], items: [] })
@@ -98,6 +105,7 @@ async function switchTab(wrapper: ReturnType<typeof mountPage>, label: string) {
 }
 
 it('从空书架进入检索，加入追更与阅读进度同步到已打开的面板', async () => {
+  route.query.tab = 'library'
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValueOnce([
     { id: '1', name: '甲', lang: 'zh', supports_latest: true, is_nsfw: false },
   ])
@@ -136,6 +144,7 @@ it('从空书架进入检索，加入追更与阅读进度同步到已打开的�
 })
 
 it('保存新连接后不复用旧服务的队列和迟到的书架结果', async () => {
+  route.query.tab = 'library'
   type Library = Awaited<ReturnType<typeof mangaSuwayomiApi.listLibrary>>
   let resolveOld!: (value: Library) => void
   vi.mocked(mangaSuwayomiApi.listLibrary).mockReturnValueOnce(
@@ -182,12 +191,18 @@ it('保存新连接后不复用旧服务的队列和迟到的书架结果', asyn
   }
 })
 
-it('未启用时只展示配置，不访问漫画服务', async () => {
+it('未启用时默认展示本地追更，手动进入设置，不访问漫画服务', async () => {
+  vi.mocked(client.get).mockResolvedValueOnce([{ id: 1, title: '星海', missing_count: 2, rule: { kind: 'volume' } }])
   vi.mocked(mangaSuwayomiApi.getSettings).mockResolvedValueOnce({ ...settings, enabled: false })
   const wrapper = mountPage()
   try {
     await flushPromises()
-    expect(wrapper.get('[aria-current="page"]').text()).toBe('连接设置')
+    expect(wrapper.get('[aria-current="page"]').text()).toBe('本地追更')
+    expect(wrapper.text()).toContain('星海')
+    expect(wrapper.text()).toContain('缺 2 卷')
+    expect(wrapper.text()).not.toContain('保存配置')
+    await switchTab(wrapper, '连接设置')
+    expect(wrapper.text()).toContain('保存配置')
     expect(wrapper.findComponent(MangaFollow).exists()).toBe(true)
     expect(mangaSuwayomiApi.listLibrary).not.toHaveBeenCalled()
     expect(mangaSuwayomiApi.listSources).not.toHaveBeenCalled()
@@ -215,6 +230,7 @@ it('全局搜索进入在线检索时只填入关键词，不自动检索', asyn
 })
 
 it('切换分类后不允许早先的请求覆盖当前结果，分类 0 仍有效', async () => {
+  route.query.tab = 'library'
   type Library = Awaited<ReturnType<typeof mangaSuwayomiApi.listLibrary>>
   let complete!: (data: Library) => void
   vi.mocked(mangaSuwayomiApi.listLibrary)
@@ -312,6 +328,7 @@ it.each([
   [true, '书架更新正在运行'],
   [false, '当前没有运行中的更新任务'],
 ] as const)('检查更新只发一次请求并显示服务端状态 %s', async (running, message) => {
+  route.query.tab = 'library'
   vi.mocked(mangaSuwayomiApi.updateLibrary).mockResolvedValue({ is_running: running })
   const wrapper = mountPage()
   try {

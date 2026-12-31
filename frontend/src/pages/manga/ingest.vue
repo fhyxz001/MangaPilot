@@ -1,56 +1,95 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import { formatBytes, mangaApi, type IngestCandidate, type IngestRecord, type IngestStatus } from '@/api/manga'
 
-const loading = ref(false)
-const warning = ref<string | null>(null)
+const labels: Record<string, [string, string]> = {
+  pending: ['待入库', 'secondary'],
+  processing: ['整理中', 'info'],
+  completed: ['已入库', 'success'],
+  failed: ['失败', 'error'],
+  skipped: ['已跳过', 'warning'],
+  skipped_unsupported: ['格式不支持', 'warning'],
+}
+const tab = ref<'pending' | 'done' | 'history'>('pending')
 const candidates = ref<IngestCandidate[]>([])
 const records = ref<IngestRecord[]>([])
-const status = ref<IngestStatus | null>(null)
-
-const manualPath = ref('')
-const manualName = ref('')
-const manualRunning = ref(false)
-const manualMode = ref('normal')
 const recordPage = ref(1)
 const recordCount = ref(0)
+const status = ref<IngestStatus | null>(null)
+const warning = ref<string | null>(null)
+const loading = ref(false)
+const historyLoading = ref(false)
+const historyError = ref(false)
+const submitting = ref(false)
+const busy = computed(() => submitting.value || loading.value || !!status.value?.running)
+const pending = computed(() => candidates.value.filter(c => c.ingest_status !== 'completed'))
+const done = computed(() => candidates.value.filter(c => c.ingest_status === 'completed'))
+const tasks = computed(() => (tab.value === 'pending' ? pending.value : done.value))
+const manual = ref(false)
+const manualPath = ref('')
+const manualName = ref('')
+const manualMode = ref('normal')
+
+// 历史按需请求，快速翻页时只接收最后一次响应。
+let historyVersion = 0
+async function loadHistory() {
+  const version = ++historyVersion
+  historyLoading.value = true
+  historyError.value = false
+  try {
+    const result = await mangaApi.getIngestRecords(recordPage.value, 50)
+    if (version !== historyVersion) return
+    records.value = result.items
+    recordCount.value = result.total
+  } catch {
+    if (version === historyVersion) historyError.value = true
+  } finally {
+    if (version === historyVersion) historyLoading.value = false
+  }
+}
+watch([tab, recordPage], () => {
+  if (tab.value === 'history') void loadHistory()
+})
 const startPolling = useVisiblePolling(async () => {
   status.value = await mangaApi.getIngestStatus()
-  if (!status.value.running) await loadAll()
-  return Boolean(status.value?.running)
+  if (!status.value.running) await refresh()
+  return !!status.value?.running
 })
-
-async function loadAll() {
+async function refresh() {
+  if (tab.value === 'history') void loadHistory()
+  if (loading.value) return
   loading.value = true
   try {
-    const [candRes, recRes] = await Promise.all([
-      mangaApi.getIngestCandidates(),
-      mangaApi.getIngestRecords(recordPage.value, 50),
-    ])
-    candidates.value = candRes.items
-    warning.value = candRes.warning
-    status.value = candRes.status
-    records.value = recRes.items
-    recordCount.value = recRes.total
+    const result = await mangaApi.getIngestCandidates()
+    candidates.value = result.items
+    warning.value = result.warning
+    status.value = result.status
     if (status.value?.running) startPolling()
+  } catch {
+    warning.value = '未能刷新下载任务，请稍后重试。'
   } finally {
     loading.value = false
   }
 }
-
-async function runAllIngest() {
-  await mangaApi.runIngest({})
-  startPolling()
+onMounted(refresh)
+async function runTasks(task?: IngestCandidate) {
+  if (busy.value || (task && !task.path_exists)) return
+  submitting.value = true
+  try {
+    await mangaApi.runIngest(task ? { download_hash: task.hash, force: task.ingest_status === 'completed' } : {})
+    status.value = await mangaApi.getIngestStatus()
+    if (status.value.running) startPolling()
+    else await refresh()
+  } catch {
+    startPolling()
+  } finally {
+    submitting.value = false
+  }
 }
-
-async function ingestSingle(cand: IngestCandidate, force = false) {
-  await mangaApi.runIngest({ download_hash: cand.hash, force })
-  startPolling()
-}
-
 async function runManualIngest() {
-  if (!manualPath.value.trim()) return
-  manualRunning.value = true
+  if (!manualPath.value.trim() || busy.value) return
+  submitting.value = true
   try {
     await mangaApi.runIngest({
       source_path: manualPath.value.trim(),
@@ -58,182 +97,228 @@ async function runManualIngest() {
       force: manualMode.value === 'recheck',
       create_copy: manualMode.value === 'copy',
     })
+    manual.value = false
     manualMode.value = 'normal'
     manualPath.value = ''
     manualName.value = ''
+    await refresh()
+  } catch {
+    /* 接口已提示错误，保留输入便于修正。 */
   } finally {
-    manualRunning.value = false
-    await loadAll()
+    submitting.value = false
   }
 }
-
-const statusColor = (st: string) =>
-  ({ completed: 'success', processing: 'info', failed: 'error', skipped: 'warning', pending: 'grey' })[st] || 'grey'
-
-onMounted(loadAll)
-watch(recordPage, loadAll)
 </script>
 
 <template>
-  <div class="ingest pa-2 pa-md-4">
-    <div class="d-flex flex-wrap align-center justify-space-between mb-3 gap-2">
-      <div class="d-flex flex-wrap align-center gap-2">
-        <VBtn variant="text" prepend-icon="mdi-arrow-left" to="/manga">返回书架</VBtn>
-        <h2 class="text-h6 font-weight-bold">下载整理入库（qBittorrent）</h2>
+  <section class="ingest pa-2 pa-md-4">
+    <header class="bar mb-4">
+      <h1 class="text-h5 font-weight-bold">整理入库</h1>
+      <div class="bar">
+        <VBtn variant="text" size="small" to="/manga">我的书架</VBtn>
+        <VBtn variant="text" size="small" :loading="loading || historyLoading" @click="refresh">刷新</VBtn>
+        <VBtn variant="tonal" size="small" prepend-icon="mdi-plus" @click="manual = true">手动入库</VBtn>
       </div>
-      <div class="d-flex flex-wrap gap-2">
-        <VBtn variant="tonal" prepend-icon="mdi-refresh" :loading="loading" @click="loadAll">刷新</VBtn>
-        <VBtn color="primary" prepend-icon="mdi-auto-fix" :loading="Boolean(status?.running)" @click="runAllIngest">
-          一键整理待入库任务
-        </VBtn>
-      </div>
-    </div>
-
-    <VAlert v-if="warning" type="warning" variant="tonal" class="mb-3">{{ warning }}</VAlert>
-
+    </header>
     <VAlert v-if="status?.running" type="info" variant="tonal" class="mb-3">
-      正在入库：{{ status.current_name || '扫描已完成任务...' }} （已处理 {{ status.processed }}，成功
-      {{ status.completed }}，跳过 {{ status.skipped }}，失败 {{ status.failed }}）
-      <VProgressLinear indeterminate color="primary" class="mt-2" height="6" aria-label="入库进度" />
+      正在整理：{{ status.current_name || '扫描已完成任务…' }}
+      <div class="text-caption">
+        已处理 {{ status.processed }} · 成功 {{ status.completed }} · 跳过 {{ status.skipped }} · 失败
+        {{ status.failed }}
+      </div>
+      <VProgressLinear indeterminate class="mt-2" aria-label="入库进度" />
     </VAlert>
-
-    <!-- 手动路径入库 -->
-    <VCard class="mb-4 pa-3">
-      <div class="text-body-2 mb-3">
-        <strong>手动路径整理入库</strong>（自动改名、解压嵌套包、转 CBZ、写 ComicInfo.xml、按系列/卷归位）
-      </div>
-      <div class="d-flex flex-wrap gap-2 align-center">
-        <VTextField
-          v-model="manualPath"
-          label="本地/NAS 源路径（文件或目录）"
-          placeholder="/data/downloads/OnePiece"
-          variant="outlined"
+    <VCard elevation="0" border>
+      <nav aria-label="入库分类">
+        <button :aria-pressed="tab === 'pending'" @click="tab = 'pending'">待处理 {{ pending.length }}</button>
+        <button :aria-pressed="tab === 'done'" @click="tab = 'done'">已入库 {{ done.length }}</button>
+        <button :aria-pressed="tab === 'history'" @click="tab = 'history'">入库历史</button>
+      </nav>
+      <template v-if="tab !== 'history'">
+        <VProgressLinear v-if="loading" indeterminate />
+        <VAlert v-if="warning" class="ma-3" type="warning" variant="tonal">{{ warning }}</VAlert>
+        <div class="bar pa-4 text-body-2 text-medium-emphasis">
+          <span>qBittorrent 已完成下载</span>
+          <VBtn
+            v-if="tab === 'pending' && tasks.length"
+            size="small"
+            color="primary"
+            :disabled="busy || !tasks.some(t => t.path_exists)"
+            @click="runTasks()"
+            >一键整理</VBtn
+          >
+        </div>
+        <article v-for="task in tasks" :key="task.hash">
+          <div class="info">
+            <h2>{{ task.name }}</h2>
+            <div class="text-body-2 text-medium-emphasis">
+              {{ formatBytes(task.size) }} <span v-if="task.downloader"> · {{ task.downloader }}</span>
+            </div>
+            <div v-if="!task.path_exists" class="text-error text-body-2">路径不可达，请检查目录映射</div>
+            <div v-if="task.ingest_message" class="text-body-2">{{ task.ingest_message }}</div>
+            <details class="text-caption text-medium-emphasis">
+              <summary>任务详情</summary>
+              <div>映射路径：{{ task.mapped_path || '未设置' }}</div>
+              <div v-if="task.tags?.length">标签：{{ task.tags.join('、') }}</div>
+              <div v-for="path in task.target_paths" :key="path">输出：{{ path }}</div>
+            </details>
+          </div>
+          <div class="bar">
+            <VChip size="small" :color="labels[task.ingest_status]?.[1]">{{
+              labels[task.ingest_status]?.[0] || '未知状态'
+            }}</VChip>
+            <VBtn size="small" variant="tonal" :disabled="busy || !task.path_exists" @click="runTasks(task)">{{
+              task.ingest_status === 'completed' ? '重新处理' : task.ingest_status === 'failed' ? '重试' : '入库'
+            }}</VBtn>
+          </div>
+        </article>
+        <p v-if="!loading && !tasks.length && !warning" class="empty">
+          {{ tab === 'pending' ? '暂无待处理任务，可手动导入本地文件或目录。' : '暂无已入库的下载任务' }}
+        </p>
+      </template>
+      <template v-else>
+        <VProgressLinear v-if="historyLoading" indeterminate />
+        <p v-else-if="historyError" class="empty">
+          历史记录加载失败 <VBtn variant="text" @click="loadHistory">重试</VBtn>
+        </p>
+        <template v-else>
+          <p v-if="!records.length" class="empty">暂无入库记录</p>
+          <article v-for="record in records" :key="record.id">
+            <div class="info">
+              <h2>{{ record.torrent_name || record.source_path }}</h2>
+              <p class="text-body-2 text-medium-emphasis">{{ record.message || record.stage }}</p>
+              <details class="text-caption text-medium-emphasis">
+                <summary>查看路径</summary>
+                <div>来源：{{ record.source_path }}</div>
+                <div v-for="path in record.target_paths" :key="path">输出：{{ path }}</div>
+              </details>
+            </div>
+            <VChip size="small" :color="labels[record.status]?.[1]">{{
+              labels[record.status]?.[0] || '未知状态'
+            }}</VChip>
+          </article>
+        </template>
+        <VPagination
+          v-if="recordCount > 50"
+          v-model="recordPage"
+          :length="Math.ceil(recordCount / 50)"
+          :total-visible="4"
           density="compact"
-          hide-details
-          class="flex-grow-1"
-          style="min-width: 240px"
         />
-        <VTextField
-          v-model="manualName"
-          label="标题提示（可选）"
-          variant="outlined"
-          density="compact"
-          hide-details
-          style="min-width: 180px; max-width: 260px"
-        />
-        <VSelect
-          v-model="manualMode"
-          label="处理方式"
-          density="compact"
-          hide-details
-          style="min-width: 175px"
-          :items="[
-            { title: '正常入库（去重）', value: 'normal' },
-            { title: '重新处理，不建副本', value: 'recheck' },
-            { title: '强制创建新副本', value: 'copy' },
-          ]"
-        />
-        <VBtn color="primary" :loading="manualRunning" @click="runManualIngest">立即入库</VBtn>
-      </div>
+      </template>
     </VCard>
-
-    <!-- qBittorrent 已完成种子 -->
-    <VCard class="mb-4">
-      <VCardTitle class="text-subtitle-1">qBittorrent 已完成种子（{{ candidates.length }}）</VCardTitle>
-      <VTable density="comfortable">
-        <thead>
-          <tr>
-            <th>种子名称</th>
-            <th>大小</th>
-            <th>标签</th>
-            <th>映射路径</th>
-            <th>状态</th>
-            <th class="text-right">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="c in candidates" :key="c.hash">
-            <td>
-              <div class="font-weight-medium">{{ c.name }}</div>
-              <div v-if="c.ingest_message" class="text-caption text-medium-emphasis">{{ c.ingest_message }}</div>
-            </td>
-            <td>{{ formatBytes(c.size) }}</td>
-            <td>
-              <VChip v-for="t in c.tags" :key="t" size="x-small" class="mr-1">{{ t }}</VChip>
-            </td>
-            <td class="text-caption">
-              {{ c.mapped_path }}
-              <VChip v-if="!c.path_exists" size="x-small" color="error" class="ml-1">路径不可达</VChip>
-            </td>
-            <td>
-              <VChip size="x-small" :color="statusColor(c.ingest_status)">{{ c.ingest_status }}</VChip>
-            </td>
-            <td class="text-right">
-              <VBtn
-                size="x-small"
-                color="primary"
-                variant="tonal"
-                :disabled="!c.path_exists"
-                @click="ingestSingle(c, c.ingest_status === 'completed')"
-              >
-                {{ c.ingest_status === 'completed' ? '重新处理' : '入库' }}
-              </VBtn>
-            </td>
-          </tr>
-          <tr v-if="!candidates.length">
-            <td colspan="6" class="text-center py-6"><span class="mp-empty-bubble">暂无已完成任务</span></td>
-          </tr>
-        </tbody>
-      </VTable>
-    </VCard>
-
-    <!-- 入库历史 -->
-    <VCard>
-      <VCardTitle class="text-subtitle-1">入库历史记录（{{ recordCount }}）</VCardTitle>
-      <VTable density="compact">
-        <thead>
-          <tr>
-            <th>任务名</th>
-            <th>状态</th>
-            <th>输出路径</th>
-            <th>说明</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in records" :key="r.id">
-            <td>{{ r.torrent_name }}</td>
-            <td>
-              <VChip size="x-small" :color="statusColor(r.status)">{{ r.status }}</VChip>
-            </td>
-            <td class="text-caption">{{ (r.target_paths || []).join('；') || '-' }}</td>
-            <td class="text-caption text-medium-emphasis">{{ r.message || r.stage || '-' }}</td>
-          </tr>
-          <tr v-if="!records.length">
-            <td colspan="4" class="text-center py-6"><span class="mp-empty-bubble">暂无入库记录</span></td>
-          </tr>
-        </tbody>
-      </VTable>
-      <VPagination v-if="recordCount > 50" v-model="recordPage" :length="Math.ceil(recordCount / 50)" />
-    </VCard>
-  </div>
+    <VDialog v-model="manual" max-width="520" :persistent="submitting">
+      <VCard v-if="manual" title="手动入库">
+        <form @submit.prevent="runManualIngest">
+          <VCardText class="d-flex flex-column gap-4">
+            <p class="text-body-2 text-medium-emphasis">填写服务器可访问的本地或 NAS 文件、目录路径。</p>
+            <VTextField v-model="manualPath" label="源路径" placeholder="/data/downloads/OnePiece" hide-details />
+            <VTextField v-model="manualName" label="标题提示（可选）" hide-details />
+            <VSelect
+              v-model="manualMode"
+              label="处理方式"
+              hide-details
+              :items="[
+                { title: '正常入库（去重）', value: 'normal' },
+                { title: '重新处理，不建副本', value: 'recheck' },
+                { title: '强制创建新副本', value: 'copy' },
+              ]"
+            />
+          </VCardText>
+          <VCardActions
+            ><VSpacer /><VBtn :disabled="submitting" @click="manual = false">取消</VBtn
+            ><VBtn
+              type="submit"
+              variant="flat"
+              color="primary"
+              :loading="submitting"
+              :disabled="busy || !manualPath.trim()"
+              >立即入库</VBtn
+            ></VCardActions
+          >
+        </form>
+      </VCard>
+    </VDialog>
+  </section>
 </template>
-
 <style scoped>
-.ingest .v-card-title {
-  white-space: normal;
-  border-bottom: var(--mp-frame-border);
-}
-.ingest th {
-  white-space: nowrap;
-}
-.ingest td:not([colspan]) {
+.ingest {
+  max-width: 1080px;
+  margin: auto;
   overflow-wrap: anywhere;
 }
-.ingest td:first-child:not([colspan]) {
-  min-width: 9rem;
-  font-weight: 600;
+.bar,
+article,
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
-.ingest td.text-caption {
-  min-width: 8rem;
+nav {
+  justify-content: flex-start;
+  padding: 0 16px;
+  gap: 24px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.15);
+}
+nav button {
+  padding: 14px 0;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+}
+nav button[aria-pressed='true'] {
+  color: rgb(var(--v-theme-primary));
+  border-color: currentColor;
+}
+article {
+  padding: 16px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.15);
+}
+.info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.empty {
+  text-align: center;
+  padding: 40px 16px;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+}
+@media (max-width: 650px) {
+  nav {
+    gap: 6px;
+    padding: 0 8px;
+    justify-content: space-around;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  .bar {
+    gap: 6px;
+  }
+  article {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  article .v-chip {
+    align-self: flex-start;
+  }
+  article .bar .v-chip {
+    align-self: center;
+  }
 }
 </style>

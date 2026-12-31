@@ -19,7 +19,12 @@ it('激活书库设置时才请求，切换标签保留编辑，保存时拆分�
   expect(api.get).not.toHaveBeenCalled()
   await wrapper.setProps({ active: true })
   await flushPromises()
+  expect(wrapper.find('[role="status"]').exists()).toBe(false)
   wrapper.getComponent({ name: 'VTextarea' }).vm.$emit('update:modelValue', ' /books \n\n /comics ')
+  const ingest = wrapper.findAll('nav button').find(button => button.text() === '下载与入库')!
+  await ingest.trigger('click')
+  expect(ingest.attributes('aria-pressed')).toBe('true')
+  expect(wrapper.get('[role="status"]').text()).toContain('未保存')
   const tags = wrapper
     .findAllComponents({ name: 'VTextField' })
     .find(field => field.attributes('placeholder') === 'manga, 漫画')
@@ -41,5 +46,7 @@ it('激活书库设置时才请求，切换标签保留编辑，保存时拆分�
     },
     { feedback: 'all' },
   )
+  await flushPromises()
+  expect(wrapper.find('[role="status"]').exists()).toBe(false)
   wrapper.unmount()
 })

@@ -28,14 +28,21 @@ const dataList = ref<DownloadingInfo[]>([])
 
 // 是否刷新过
 const isRefreshed = ref(false)
+const failed = ref(false)
+let refreshing = false
 
 // 获取当前下载器的任务快照
 async function fetchData() {
+  if (refreshing) return
+  refreshing = true
   try {
     dataList.value = await api.get('download/', { params: { name: props.name } })
     isRefreshed.value = true
-  } catch (error) {
-    console.error(error)
+    failed.value = false
+  } catch {
+    failed.value = true
+  } finally {
+    refreshing = false
   }
 }
 
@@ -65,7 +72,11 @@ useKeepAliveRefresh(fetchData, {
 </script>
 
 <template>
-  <LoadingBanner v-if="!isRefreshed" class="mt-12" />
+  <VAlert v-if="failed" type="warning" variant="tonal" class="mb-3">
+    {{ isRefreshed ? '任务刷新失败，当前显示上次结果。' : '无法读取下载任务。' }}
+    <VBtn variant="text" @click="fetchData">{{ t('common.retry') }}</VBtn>
+  </VAlert>
+  <LoadingBanner v-else-if="!isRefreshed" class="mt-12" />
   <ProgressiveCardGrid
     v-if="filteredDataList.length > 0"
     :items="filteredDataList"
@@ -78,8 +89,8 @@ useKeepAliveRefresh(fetchData, {
     </template>
   </ProgressiveCardGrid>
   <NoDataFound
-    v-if="filteredDataList.length === 0 && isRefreshed"
-    error-code="404"
+    v-if="filteredDataList.length === 0 && isRefreshed && !failed"
+    icon="mdi-download-outline"
     :error-title="t('downloading.noTask')"
     :error-description="t('downloading.noTaskDescription')"
   />

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import BatchRename from '@/components/manga/BatchRename.vue'
 
 const route = useRoute()
+const router = useRouter()
 // 每个管理面板按需加载，只有支持范围的操作才携带选中系列。
 const sections = [
   {
     id: 'health',
     icon: 'mdi-heart-pulse',
-    name: '书库健康',
+    name: '待处理事项',
     view: defineAsyncComponent(() => import('@/components/manga/LibraryHealth.vue')),
   },
   {
@@ -43,6 +44,25 @@ const sections = [
     view: defineAsyncComponent(() => import('@/components/manga/IdentifyHub.vue')),
   },
 ]
+const groups = [
+  { name: '书库概览', tools: sections.filter(s => ['health', 'stats'].includes(s.id)) },
+  { name: '管理工具', tools: sections.filter(s => !['health', 'stats'].includes(s.id)) },
+]
+const queues = [
+  { tab: 'review', name: '待整理中心' },
+  { tab: 'corrupt', name: '损坏文件' },
+  { tab: 'duplicates', name: '重复文件' },
+  { tab: 'tasks', name: '任务中心' },
+]
+function panelLink(tab: string) {
+  return {
+    path: '/manga/manage',
+    query: { tab, ids: route.query.ids, q: tab === 'identify' ? route.query.q : undefined },
+  }
+}
+function switchPanel(event: Event) {
+  void router.push(panelLink((event.target as HTMLSelectElement).value))
+}
 const section = computed(() => sections.find(s => s.id === route.query.tab) ?? sections[0])
 const scoped = computed(() => ['collection', 'identify', 'quality'].includes(section.value.id))
 const ids = computed(() => {
@@ -62,18 +82,8 @@ const panelProps = computed(() =>
       <h1 class="text-h5 font-weight-bold">书库管理</h1>
       <VSpacer />
       <BatchRename v-if="ids === undefined || ids.length" :series-ids="ids" />
-      <VBtn color="primary" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
+      <VBtn variant="text" prepend-icon="mdi-bookshelf" to="/manga">我的书架</VBtn>
     </header>
-    <nav aria-label="管理分类">
-      <RouterLink
-        v-for="s in sections"
-        :key="s.id"
-        :to="{ path: '/manga/manage', query: { tab: s.id, ids: route.query.ids } }"
-        :aria-current="section.id === s.id ? 'page' : undefined"
-      >
-        <VIcon :icon="s.icon" size="20" />{{ s.name }}
-      </RouterLink>
-    </nav>
     <VAlert v-if="ids && !ids.length" type="warning" variant="tonal"
       >选择范围无效，请返回书架重新选择最多 500 部漫画。</VAlert
     >
@@ -83,15 +93,50 @@ const panelProps = computed(() =>
         <span class="text-body-2">{{
           scoped ? '当前面板使用所选系列' : '当前面板展示全库，保留所选系列用于批量操作'
         }}</span>
-        <VBtn size="small" variant="text" :to="{ path: '/manga/manage', query: { tab: section.id } }">清除选择</VBtn>
+        <VBtn size="small" variant="text" :to="{ path: '/manga/manage', query: { ...route.query, ids: undefined } }"
+          >清除选择</VBtn
+        >
         <VBtn v-if="ids.length === 1" size="small" variant="text" :to="{ path: '/manga/detail', query: { id: ids[0] } }"
           >返回系列详情</VBtn
         >
       </div>
-      <Suspense :key="section.id + String(route.query.ids)">
-        <component :is="section.view" v-bind="panelProps" />
-        <template #fallback><VProgressLinear indeterminate aria-label="加载管理面板" /></template>
-      </Suspense>
+      <div class="workspace">
+        <nav aria-label="管理分类">
+          <div v-for="group in groups" :key="group.name">
+            <h2 class="text-caption text-medium-emphasis">{{ group.name }}</h2>
+            <RouterLink
+              v-for="s in group.tools"
+              :key="s.id"
+              :to="panelLink(s.id)"
+              :aria-current="section.id === s.id ? 'page' : undefined"
+            >
+              <VIcon :icon="s.icon" size="18" />{{ s.name }}
+            </RouterLink>
+          </div>
+        </nav>
+        <select class="panel-picker" aria-label="切换管理工具" :value="section.id" @change="switchPanel">
+          <optgroup v-for="group in groups" :key="group.name" :label="group.name">
+            <option v-for="s in group.tools" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </optgroup>
+        </select>
+        <div class="panel">
+          <Suspense :key="JSON.stringify([section.id, route.query.ids, route.query.q])">
+            <component :is="section.view" v-bind="panelProps" />
+            <template #fallback><VProgressLinear indeterminate aria-label="加载管理面板" /></template>
+          </Suspense>
+          <div v-if="section.id === 'health'" class="d-flex flex-wrap align-center gap-2 mt-3">
+            <span class="text-caption text-medium-emphasis">全库任务</span>
+            <VBtn
+              v-for="queue in queues"
+              :key="queue.tab"
+              size="small"
+              variant="tonal"
+              :to="{ path: '/manga', query: { tab: queue.tab } }"
+              >{{ queue.name }}</VBtn
+            >
+          </div>
+        </div>
+      </div>
     </template>
   </section>
 </template>
@@ -107,19 +152,30 @@ const panelProps = computed(() =>
   border-inline-start: 4px solid var(--mp-ink);
   padding: 8px 12px;
 }
+.workspace {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.panel-picker {
+  display: none;
+}
 nav {
-  display: flex;
-  flex-wrap: wrap;
-  padding: 4px;
-  gap: 4px;
+  padding: 8px;
   background: var(--mp-paper);
   border: var(--mp-frame-border);
 }
+nav h2 {
+  padding: 8px 10px;
+}
+nav div + div {
+  margin-top: 8px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.16);
+}
 nav a {
   display: flex;
-  flex: 1 0 auto;
   align-items: center;
-  justify-content: center;
   gap: 7px;
   color: inherit;
   font-size: 0.9rem;
@@ -135,10 +191,22 @@ nav a[aria-current] {
   background: var(--mp-ink);
   font-weight: 800;
 }
-@media (max-width: 600px) {
-  nav a {
-    flex: 1 0 40%;
-    padding: 9px;
+@media (max-width: 959px) {
+  nav {
+    display: none;
+  }
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .panel-picker {
+    display: block;
+    appearance: auto;
+    color: inherit;
+    background: rgb(var(--v-theme-surface));
+    border: var(--mp-frame-border);
+    padding: 8px 12px;
+    min-height: 44px;
   }
 }
 </style>

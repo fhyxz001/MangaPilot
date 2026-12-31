@@ -83,6 +83,19 @@ it('独立历史入口默认查看历史，切换到推荐时作废上一页的�
   wrapper.unmount()
 })
 
+it('旧书单深链在阅读状态筛选中回显，外部阅读器仍可通过深链访问', async () => {
+  route.query.view = 'paused'
+  vi.mocked(api.get).mockResolvedValue({ items: [], total: 0 })
+  const wrapper = shallowMount(ReadingHub, { global })
+  await flushPromises()
+  expect(wrapper.get('[aria-current="page"]').text()).toBe('我的书单')
+  expect(wrapper.get('select').element.value).toBe('paused')
+  route.query.view = 'opds'
+  await flushPromises()
+  expect(wrapper.text()).toContain('在其他阅读器打开本地漫画')
+  wrapper.unmount()
+})
+
 it('更新默认阅读方式不覆盖独立系列偏好', async () => {
   const key = `${prefKey}:series:1`
   localStorage.setItem(key, JSON.stringify({ mode: 'single' }))

@@ -3,22 +3,26 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref }
 import { social, type ShelfEntry, type HistoryEntry } from '@/api/mangaSocial'
 import { useRoute, useRouter } from 'vue-router'
 
-const views = [
+const sections = [
   ['history', '阅读历史'],
+  ['all', '我的书单'],
   ['recommend', '为你推荐'],
+]
+const statuses = [
+  ['all', '全部标记'],
   ['want', '想读'],
   ['reading', '在读'],
   ['read', '已读'],
   ['paused', '暂停'],
   ['reread', '重读'],
   ['dropped', '弃读'],
-  ['all', '全部标记'],
-  ['opds', 'OPDS'],
 ]
+const views = [...sections, ...statuses, ['opds', 'OPDS']]
 const route = useRoute()
 const router = useRouter()
 const requestedView = () => views.find(([key]) => key === route.query.view)?.[0] ?? 'history'
 const view = ref(requestedView())
+const onShelf = computed(() => statuses.some(([key]) => key === view.value))
 const page = ref(1)
 const size = 24
 const total = ref(0)
@@ -40,6 +44,7 @@ async function load(next = page.value) {
   try {
     const data = await social.list(view.value === 'opds' ? 'all' : view.value, next, size)
     if (seq !== sequence) return
+    if (!Array.isArray(data?.items)) throw new Error('无效的阅读列表')
     enabled.value = data.opds_enabled
     total.value = data.total
     if (next > 1 && next > pages.value) {
@@ -118,9 +123,17 @@ async function copyAddress() {
       <VBtn to="/manga" variant="tonal" prepend-icon="mdi-bookshelf">浏览书库</VBtn>
     </div>
     <VCard>
-      <VTabs :model-value="view" color="primary" show-arrows @update:model-value="switchView">
-        <VTab v-for="[key, title] in views" :key="key" :value="key">{{ title }}</VTab>
-      </VTabs>
+      <nav class="reading-sections" aria-label="阅读分类">
+        <button
+          v-for="[key, title] in sections"
+          :key="key"
+          type="button"
+          :aria-current="(onShelf ? key === 'all' : view === key) ? 'page' : undefined"
+          @click="switchView(key)"
+        >
+          {{ title }}
+        </button>
+      </nav>
       <VDivider />
       <VProgressLinear v-if="loading" indeterminate aria-label="加载阅读面板" />
       <VCardText>
@@ -156,11 +169,18 @@ async function copyAddress() {
         </div>
         <template v-else>
           <div class="d-flex gap-2 flex-wrap align-center mb-4 text-medium-emphasis">
-            <span v-if="view === 'recommend'"
-              >根据阅读足迹、作者、标签和个人评分推荐未读漫画。偏好不足时按书库评分与更新时间排序。</span
-            >
-            <span v-else-if="view === 'history'">本地书架 · 每卷保留最近一次阅读位置。</span>
-            <span v-else>阅读标记记录会在这里同步。</span>
+            <span v-if="view === 'recommend'">根据阅读足迹推荐的未读漫画</span>
+            <span v-else-if="view === 'history'">最近阅读</span>
+            <label v-else
+              >阅读状态
+              <select
+                class="status-filter"
+                :value="view"
+                @change="switchView(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="[key, title] in statuses" :key="key" :value="key">{{ title }}</option>
+              </select>
+            </label>
             <VSpacer />
             <span>{{ total }} {{ view === 'history' ? '条' : '部' }}</span>
             <VBtn
@@ -245,6 +265,9 @@ async function copyAddress() {
         </template>
       </VCardText>
     </VCard>
+    <button v-if="view !== 'opds'" type="button" class="external-reader" @click="switchView('opds')">
+      外部阅读器 · OPDS <VIcon icon="mdi-chevron-right" size="16" />
+    </button>
   </section>
 </template>
 <style scoped>
@@ -258,6 +281,34 @@ async function copyAddress() {
   display: grid;
   justify-items: center;
   background: var(--mp-tone-soft);
+}
+.reading-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.reading-sections button {
+  min-height: 48px;
+  font-size: 14px;
+  color: var(--mp-muted-fg);
+  border-bottom: 3px solid transparent;
+}
+.reading-sections button[aria-current] {
+  color: rgb(var(--v-theme-primary));
+  border-color: currentColor;
+  font-weight: 700;
+}
+.external-reader {
+  justify-self: end;
+  color: var(--mp-muted-fg);
+  font-size: 14px;
+  min-height: 40px;
+}
+.status-filter {
+  appearance: auto;
+  padding: 6px 10px;
+  border: var(--mp-thin-border);
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
 }
 .shelf-grid {
   display: grid;

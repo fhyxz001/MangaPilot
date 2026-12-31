@@ -1,10 +1,12 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import api from '@/api'
 import Shelf from '../index.vue'
 
 vi.mock('@/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const currentRoute = ref({ path: '/manga', query: {} as { tab?: string } })
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), currentRoute }) }))
 
 afterEach(() => {
   vi.useRealTimers()
@@ -13,6 +15,7 @@ afterEach(() => {
   sessionStorage.removeItem('mangapilot.shelf-filters.v1')
   localStorage.removeItem('mangapilot.shelf-cover-size.v1')
   window.history.replaceState(null, '')
+  currentRoute.value = { path: '/manga', query: {} }
 })
 
 function mountShelf() {
@@ -116,14 +119,38 @@ it('书架翻页后搜索回到首页，扫描结束前仅轮询状态，结束�
     expect(api.get).toHaveBeenLastCalledWith('manga/series', {
       params: expect.objectContaining({ page: 1, q: '测试' }),
     })
-    const scan = wrapper.findAllComponents({ name: 'VBtn' }).find(button => button.text() === '增量扫描')
+    const scan = wrapper.findAllComponents({ name: 'VListItem' }).find(item => item.attributes('title') === '增量扫描')
     expect(scan).toBeDefined()
     calls.length = 0
-    await scan!.trigger('click')
+    scan!.vm.$emit('click')
     await vi.advanceTimersByTimeAsync(2000)
     expect(calls).toEqual(['manga/scan/status'])
     await vi.advanceTimersByTimeAsync(4000)
     expect(calls).toEqual(['manga/scan/status', 'manga/scan/status', 'manga/stats', 'manga/series'])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('从管理中心直达任务，返回书架后按需展开筛选与显示', async () => {
+  currentRoute.value = { path: '/manga', query: { tab: 'tasks' } }
+  vi.mocked(api.get).mockImplementation(async path => (path === 'manga/series' ? { items: series, total: 3 } : {}))
+  const wrapper = mountShelf()
+  try {
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('任务中心')
+    expect(wrapper.find('.shelf-grid').exists()).toBe(false)
+    currentRoute.value = { path: '/manga', query: {} }
+    await flushPromises()
+    expect(wrapper.find('.shelf-grid').exists()).toBe(true)
+    const toggle = wrapper.get('[aria-controls="shelf-options"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('#shelf-options').attributes('style')).not.toContain('display: none')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#shelf-options').attributes('style')).toContain('display: none')
   } finally {
     wrapper.unmount()
   }

@@ -45,53 +45,53 @@ const filters = reactive<ExploreFilters>({ ...defaultFilters })
 
 const categoryOptions = [
   { label: '幽默', value: '幽默' },
-  { label: '愛情', value: '愛情' },
-  { label: '競技', value: '競技' },
-  { label: '熱血', value: '熱血' },
-  { label: '格鬥', value: '格鬥' },
-  { label: '冒險', value: '冒險' },
+  { label: '爱情', value: '愛情' },
+  { label: '竞技', value: '競技' },
+  { label: '热血', value: '熱血' },
+  { label: '格斗', value: '格鬥' },
+  { label: '冒险', value: '冒險' },
   { label: '恐怖', value: '恐怖' },
   { label: '生存', value: '生存' },
-  { label: '懸疑', value: '懸疑' },
-  { label: '偵探', value: '偵探' },
-  { label: '歷史', value: '歷史' },
-  { label: '戰爭', value: '戰爭' },
+  { label: '悬疑', value: '懸疑' },
+  { label: '侦探', value: '偵探' },
+  { label: '历史', value: '歷史' },
+  { label: '战争', value: '戰爭' },
   { label: '生活', value: '生活' },
-  { label: '勵志', value: '勵志' },
+  { label: '励志', value: '勵志' },
   { label: '校園', value: '校園' },
-  { label: '職場', value: '職場' },
+  { label: '职场', value: '職場' },
   { label: '美食', value: '美食' },
-  { label: '音樂舞蹈', value: '音樂' },
-  { label: '機戰', value: '機戰' },
+  { label: '音乐舞蹈', value: '音樂' },
+  { label: '机战', value: '機戰' },
   { label: '科幻', value: '科幻' },
   { label: '魔幻', value: '魔幻' },
   { label: '魔法', value: '魔法' },
   { label: '奇幻', value: '奇幻' },
   { label: '神鬼', value: '神鬼' },
-  { label: '武俠', value: '武俠' },
-  { label: '仙俠', value: '仙俠' },
-  { label: '治癒', value: '治癒' },
+  { label: '武侠', value: '武俠' },
+  { label: '仙侠', value: '仙俠' },
+  { label: '治愈', value: '治癒' },
   { label: '萌系', value: '萌系' },
   { label: '宅系', value: '宅系' },
   { label: '青年', value: '青年' },
   { label: '少年', value: '少年' },
   { label: '少女', value: '少女' },
-  { label: '後宮', value: '後宮' },
+  { label: '后宮', value: '後宮' },
   { label: '百合', value: '百合' },
-  { label: '偽娘', value: '偽娘' },
-  { label: '性轉換', value: '性轉' },
+  { label: '伪娘', value: '偽娘' },
+  { label: '性转换', value: '性轉' },
   { label: 'ＴＬ', value: '青戀' },
   { label: '耽美', value: '耽美' },
-  { label: '轉生', value: '轉生' },
+  { label: '转生', value: '轉生' },
   { label: '穿越', value: '穿越' },
-  { label: '童話', value: '童話' },
-  { label: '東方', value: '東方' },
+  { label: '童话', value: '童話' },
+  { label: '东方', value: '東方' },
   { label: '四格', value: '四格' },
-  { label: '繪本', value: '繪本' },
-  { label: '藝術', value: '藝術' },
-  { label: '雜誌', value: '雜誌' },
-  { label: '輕小說改編', value: '輕改' },
-  { label: '連環畫', value: '連環畫' },
+  { label: '绘本', value: '繪本' },
+  { label: '艺术', value: '藝術' },
+  { label: '杂志', value: '雜誌' },
+  { label: '轻小说改编', value: '輕改' },
+  { label: '连环画', value: '連環畫' },
 ]
 
 type OptionFilterKey = 'lang' | 'region' | 'size' | 'status' | 'sort'
@@ -105,9 +105,9 @@ interface FilterGroup {
 const langOptions = [
   { label: '全部', value: 'all' },
   { label: '中文', value: 'chn' },
-  { label: '繁體', value: 'cht' },
+  { label: '繁体', value: 'cht' },
   { label: '简体', value: 'chs' },
-  { label: '日語', value: 'jpn' },
+  { label: '日语', value: 'jpn' },
   { label: '英文', value: 'eng' },
   { label: '其他', value: 'oth' },
 ]
@@ -115,50 +115,61 @@ const langOptions = [
 const regionOptions = [
   { label: '全部', value: 'all' },
   { label: '日本', value: '日本' },
-  { label: '歐美', value: '歐美' },
-  { label: '港臺', value: '港臺' },
-  { label: '大陸', value: '大陸' },
-  { label: '韓國', value: '韓國' },
+  { label: '欧美', value: '歐美' },
+  { label: '港台', value: '港臺' },
+  { label: '大陆', value: '大陸' },
+  { label: '韩国', value: '韓國' },
 ]
 
 const sizeOptions = [
   { label: '全部', value: 'all' },
   { label: '短篇', value: 's' },
   { label: '中篇', value: 'm' },
-  { label: '長篇', value: 'l' },
+  { label: '长篇', value: 'l' },
 ]
 
 const statusOptions = [
   { label: '全部', value: 'all' },
-  { label: '完結', value: '完結' },
-  { label: '連載', value: '連載' },
+  { label: '完结', value: '完結' },
+  { label: '连载', value: '連載' },
 ]
 
 const sortOptions = [
-  { label: '綜合排序', value: 'sortpoint' },
-  { label: '評價排名', value: 'score' },
-  { label: '熱度排序', value: 'count_push' },
-  { label: '最近熱門', value: 'count_rise' },
-  { label: '隨機列表', value: 'random' },
-  { label: '最近收錄', value: 'newadd' },
+  { label: '综合排序', value: 'sortpoint' },
+  { label: '评价排名', value: 'score' },
+  { label: '热度排序', value: 'count_push' },
+  { label: '最近热門', value: 'count_rise' },
+  { label: '随机列表', value: 'random' },
+  { label: '最近收录', value: 'newadd' },
   { label: '最近更新', value: 'lastupdate' },
 ]
 
 const rowLanguageRegion: FilterGroup[] = [
-  { key: 'lang', label: '語言', options: langOptions },
-  { key: 'region', label: '地區', options: regionOptions },
+  { key: 'lang', label: '语言', options: langOptions },
+  { key: 'region', label: '地区', options: regionOptions },
 ]
 
 const rowSizeStatus: FilterGroup[] = [
   { key: 'size', label: '篇幅', options: sizeOptions },
-  { key: 'status', label: '狀態', options: statusOptions },
+  { key: 'status', label: '状态', options: statusOptions },
 ]
 
-const sortGroup: FilterGroup = { key: 'sort', label: '排序', options: sortOptions }
-
-const hasActiveFilters = computed(() =>
-  (Object.keys(defaultFilters) as (keyof ExploreFilters)[]).some(key => filters[key] !== defaultFilters[key]),
+const moreFilters = ref(false)
+const advancedGroups = [...rowLanguageRegion, ...rowSizeStatus]
+const activeFilters = computed(() =>
+  [
+    ...advancedGroups.map(
+      group => group.options.find(option => option.value !== 'all' && option.value === filters[group.key])?.label,
+    ),
+    filters.color && '彩色',
+    filters.hd && '高清',
+  ].filter(Boolean),
 )
+const hasActiveFilters = computed(() =>
+  Boolean(activeFilters.value.length || filters.category || filters.sort !== defaultFilters.sort),
+)
+const settingsFailed = ref(false)
+const connecting = ref(true)
 
 let loadSeq = 0
 
@@ -167,12 +178,18 @@ function coverSrc(url?: string | null): string {
   return url.startsWith('/api/') ? url : exploreApi.imageUrl(url)
 }
 
-async function loadSettings() {
+async function connect() {
+  connecting.value = true
+  settingsFailed.value = false
   try {
     await refreshCookie()
   } catch {
-    cookieConfigured.value = false
+    settingsFailed.value = true
+    return
+  } finally {
+    connecting.value = false
   }
+  await loadList()
 }
 
 async function loadList() {
@@ -193,7 +210,7 @@ async function loadList() {
     loaded.value = true
   } catch (cause) {
     if (seq !== loadSeq) return
-    error.value = getApiErrorMessage(cause) || '加载探索内容失败，请检查 Cookie 设置后重试'
+    error.value = getApiErrorMessage(cause) || '加载探索内容失败，请检查网络或站点登录状态。'
     items.value = []
     loaded.value = true
   } finally {
@@ -206,23 +223,6 @@ function applyFilterChange() {
   items.value = []
   loadList()
   window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-function selectCategory(value: string) {
-  if (filters.category === value) return
-  filters.category = value
-  applyFilterChange()
-}
-
-function selectOption(key: OptionFilterKey, value: string) {
-  if (filters[key] === value) return
-  filters[key] = value
-  applyFilterChange()
-}
-
-function toggleTag(key: 'color' | 'hd') {
-  filters[key] = !filters[key]
-  applyFilterChange()
 }
 
 function resetFilters() {
@@ -240,6 +240,7 @@ function goPage(target: number) {
 
 function openCookieDialog() {
   cookieError.value = ''
+  showCookie.value = false
   cookieDialog.value = true
 }
 
@@ -267,140 +268,96 @@ function formatScore(score?: number | null): string {
   return Number(score).toFixed(1)
 }
 
-onMounted(async () => {
-  await loadSettings()
-  await loadList()
-})
+onMounted(connect)
 </script>
 
 <template>
   <div class="explore-page">
-    <VAlert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">
-      {{ error }}
+    <header class="explore-header">
+      <h1 class="text-h5 font-weight-bold">探索</h1>
+      <VBtn v-if="cookieConfigured" variant="text" prepend-icon="mdi-cog-outline" @click="openCookieDialog"
+        >连接设置</VBtn
+      >
+    </header>
+    <VProgressLinear v-if="connecting" indeterminate aria-label="读取站点设置" />
+    <VAlert v-else-if="settingsFailed" type="warning" variant="tonal">
+      无法读取站点设置。<VBtn variant="text" @click="connect">重试</VBtn>
     </VAlert>
-
-    <VCard v-if="!cookieConfigured && loaded" variant="outlined" class="explore-empty">
-      <div class="explore-empty__icon">
-        <VIcon icon="mdi-cookie-outline" size="48" />
-      </div>
-      <h2 class="text-h6 mb-2">需要配置 kzz.moe Cookie</h2>
-      <p class="text-body-2 text-medium-emphasis mb-5">
-        登录 kzz.moe 后，从浏览器开发者工具中复制 Cookie 请求头并保存，即可浏览站点漫画与详情。
-      </p>
-      <VBtn color="primary" variant="flat" prepend-icon="mdi-cookie-cog" @click="openCookieDialog"> 配置 Cookie </VBtn>
+    <VCard v-else-if="!cookieConfigured" variant="outlined" class="explore-empty">
+      <div class="explore-empty__icon"><VIcon icon="mdi-book-open-page-variant" size="42" /></div>
+      <h2 class="text-h6 mb-2">发现新漫画</h2>
+      <p class="text-body-2 text-medium-emphasis mb-5">连接 kzz.moe 后，即可按题材浏览漫画、查看热门榜和最近更新。</p>
+      <VBtn color="primary" variant="flat" @click="openCookieDialog">连接站点</VBtn>
     </VCard>
-
     <template v-else>
       <VCard variant="outlined" class="explore-filters">
-        <div class="filter-row">
-          <span class="filter-label">分類：</span>
-          <div class="filter-options">
-            <button
-              type="button"
-              class="filter-chip"
-              :class="{ 'filter-chip--active': !filters.category }"
-              @click="selectCategory('')"
-            >
-              全部
-            </button>
-            <button
-              v-for="opt in categoryOptions"
-              :key="opt.value"
-              type="button"
-              class="filter-chip"
-              :class="{ 'filter-chip--active': filters.category === opt.value }"
-              @click="selectCategory(opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
+        <div class="filter-bar">
+          <VSelect
+            v-model="filters.category"
+            label="题材"
+            :items="[{ label: '全部题材', value: '' }, ...categoryOptions]"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="filters.sort"
+            label="排序"
+            :items="sortOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VBtn variant="tonal" :aria-expanded="moreFilters" @click="moreFilters = !moreFilters">{{
+            moreFilters ? '收起筛选' : '更多筛选'
+          }}</VBtn>
+          <VBtn v-if="hasActiveFilters" variant="text" @click="resetFilters">重置筛选</VBtn>
         </div>
-
-        <div class="filter-row filter-row--groups">
-          <div v-for="group in rowLanguageRegion" :key="group.key" class="filter-group">
-            <span class="filter-label">{{ group.label }}：</span>
-            <div class="filter-options">
-              <button
-                v-for="opt in group.options"
-                :key="opt.value"
-                type="button"
-                class="filter-chip"
-                :class="{ 'filter-chip--active': filters[group.key] === opt.value }"
-                @click="selectOption(group.key, opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
+        <div v-if="moreFilters" class="filter-bar mt-4">
+          <VSelect
+            v-for="group in advancedGroups"
+            :key="group.key"
+            v-model="filters[group.key]"
+            :label="group.label"
+            :items="group.options"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VCheckbox
+            v-model="filters.color"
+            label="彩色"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VCheckbox
+            v-model="filters.hd"
+            label="高清"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
         </div>
-
-        <div class="filter-row filter-row--groups">
-          <div v-for="group in rowSizeStatus" :key="group.key" class="filter-group">
-            <span class="filter-label">{{ group.label }}：</span>
-            <div class="filter-options">
-              <button
-                v-for="opt in group.options"
-                :key="opt.value"
-                type="button"
-                class="filter-chip"
-                :class="{ 'filter-chip--active': filters[group.key] === opt.value }"
-                @click="selectOption(group.key, opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
-          <div class="filter-group">
-            <span class="filter-label">標籤：</span>
-            <div class="filter-options">
-              <button
-                type="button"
-                class="filter-chip"
-                :class="{ 'filter-chip--active': filters.color }"
-                @click="toggleTag('color')"
-              >
-                彩色
-              </button>
-              <button
-                type="button"
-                class="filter-chip"
-                :class="{ 'filter-chip--active': filters.hd }"
-                @click="toggleTag('hd')"
-              >
-                高清
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="filter-row filter-row--groups filter-row--sort">
-          <div class="filter-group">
-            <span class="filter-label">{{ sortGroup.label }}：</span>
-            <div class="filter-options">
-              <button
-                v-for="opt in sortGroup.options"
-                :key="opt.value"
-                type="button"
-                class="filter-chip"
-                :class="{ 'filter-chip--active': filters[sortGroup.key] === opt.value }"
-                @click="selectOption(sortGroup.key, opt.value)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
-          <button v-if="hasActiveFilters" type="button" class="filter-reset" @click="resetFilters">重置筛选</button>
-        </div>
+        <p v-else-if="activeFilters.length" class="mt-2 text-caption text-medium-emphasis">
+          已选：{{ activeFilters.join(' · ') }}
+        </p>
       </VCard>
-
-      <div v-if="loading && !items.length" class="explore-grid">
+      <VAlert v-if="error" type="warning" variant="tonal">
+        {{ error }} <VBtn variant="text" @click="loadList">重试</VBtn>
+        <VBtn variant="text" @click="openCookieDialog">更新登录信息</VBtn>
+      </VAlert>
+      <div v-else-if="loading && !items.length" class="explore-grid">
         <div v-for="n in 12" :key="n" class="explore-skeleton">
           <VSkeletonLoader type="image, article" class="rounded-lg" />
         </div>
       </div>
 
       <div v-else-if="!items.length && loaded" class="explore-empty" role="status">
-        <span class="mp-empty-bubble">暂无漫画数据，请检查 Cookie 是否有效或稍后重试。</span>
+        <span class="mp-empty-bubble">{{ hasActiveFilters ? '没有符合筛选条件的漫画' : '站点暂时没有返回漫画' }}</span>
         <VBtn v-if="hasActiveFilters" class="mt-5" variant="outlined" @click="resetFilters">重置筛选</VBtn>
       </div>
 
@@ -519,91 +476,25 @@ onMounted(async () => {
   border-block: var(--mp-frame-border);
 }
 
-.filter-row {
+.filter-bar {
   display: flex;
-  align-items: flex-start;
-  gap: 0.3rem 0.9rem;
   flex-wrap: wrap;
-  padding-block: 0.35rem;
-}
-
-.filter-row + .filter-row {
-  border-block-start: 1px dashed rgba(var(--v-border-color), calc(var(--v-border-opacity) * 0.8));
-}
-
-.filter-row--groups {
-  gap: 0.3rem 1.5rem;
-}
-
-.filter-row--sort {
   align-items: center;
+  gap: 12px;
 }
-
-.filter-group {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-  min-inline-size: 0;
+.filter-bar :deep(.v-select) {
+  flex: 1 1 148px;
+  min-width: 0;
 }
-
-.filter-label {
+.filter-bar :deep(.v-checkbox) {
   flex: 0 0 auto;
-  padding-block: 0.2rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  white-space: nowrap;
-  color: rgba(var(--v-theme-on-surface), 0.78);
 }
-
-.filter-options {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.05rem;
-  min-inline-size: 0;
-}
-
-.filter-chip {
-  padding: 0.18rem 0.45rem;
-  border: 0;
-  min-block-size: 2rem;
-  background: transparent;
-  cursor: pointer;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
-}
-
-.filter-chip:hover {
-  color: rgb(var(--v-theme-primary));
-  background: var(--mp-tone);
-}
-
-.filter-chip--active,
-.filter-chip--active:hover {
-  color: var(--mp-paper);
-  background: var(--mp-ink);
-  font-weight: 700;
-}
-
-.filter-reset {
-  margin-inline-start: auto;
-  padding: 0.2rem 0.5rem;
-  border: 0;
-  min-block-size: 2rem;
-  background: transparent;
-  cursor: pointer;
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.6);
-}
-
-.filter-reset:hover {
-  color: rgb(var(--v-theme-error));
-  background: rgba(var(--v-theme-error), 0.08);
+@media (max-width: 600px) {
+  .filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 
 .explore-empty {

@@ -21,7 +21,8 @@ import {
 
 const router = useRouter()
 
-const activeTab = ref<'shelf' | 'corrupt' | 'duplicates' | 'review' | 'tasks'>('shelf')
+const tools = { corrupt: '坏包', duplicates: '重复漫画', review: '待整理中心', tasks: '任务中心' } as const
+const activeTab = ref<'shelf' | keyof typeof tools>('shelf')
 const loading = ref(false)
 const stats = ref<MangaStats | null>(null)
 const seriesList = ref<MangaSeries[]>([])
@@ -71,7 +72,7 @@ const tagFilter = ref(persisted.tag || '')
 const ratingRange = ref(persisted.rating || 'all')
 const sortBy = ref(persisted.sort || 'updated_at')
 const advanced = ref<Filters>(persisted.advanced && typeof persisted.advanced === 'object' ? persisted.advanced : {})
-const mobileFiltersOpen = ref(false)
+const optionsOpen = ref(false)
 
 const ratingBounds = computed<{ min_rating?: number; max_rating?: number }>(() => {
   if (ratingRange.value === '8+') return { min_rating: 8 }
@@ -92,7 +93,7 @@ const filters = computed(() => ({
 
 const hasActiveFilters = computed(() =>
   Boolean(
-    searchQuery.value.trim() ||
+    searchQuery.value?.trim() ||
     statusFilter.value !== 'all' ||
     storageFilter.value !== 'all' ||
     tagFilter.value.trim() ||
@@ -100,13 +101,6 @@ const hasActiveFilters = computed(() =>
     Object.keys(advanced.value).length,
   ),
 )
-
-const knownTags = computed(() => {
-  const set = new Set<string>()
-  if (tagFilter.value.trim()) set.add(tagFilter.value.trim())
-  for (const s of seriesList.value) for (const t of s.tags || []) if (t) set.add(t)
-  return [...set].slice(0, 24)
-})
 
 function persistFilters() {
   try {
@@ -305,7 +299,9 @@ async function scrapeAllUnmatched(useAi = false, force = false) {
   if (scrapingAll.value || isScraping.value) return
   if (
     useAi &&
-    !window.confirm('未命中或存在相近候选时，将把漫画标题发送给已配置的 AI 模型清洗检索词并消歧（不上传文件内容），确认继续？')
+    !window.confirm(
+      '未命中或存在相近候选时，将把漫画标题发送给已配置的 AI 模型清洗检索词并消歧（不上传文件内容），确认继续？',
+    )
   )
     return
   scrapingAll.value = true
@@ -372,19 +368,25 @@ let activated = false
 // 从管理看板进入时直达对应的处理列表。
 function loadShelf() {
   const tab = router.currentRoute?.value.query.tab
-  const target = tab === 'corrupt' || tab === 'duplicates' || tab === 'review' ? tab : 'shelf'
+  const target = tab === 'corrupt' || tab === 'duplicates' || tab === 'review' || tab === 'tasks' ? tab : 'shelf'
   void loadStats()
   if (activeTab.value === target) void loadActiveTab()
   else activeTab.value = target
 }
 onMounted(loadShelf)
+// 工具菜单只改变查询参数，不会重新挂载或激活书架。
+watch(
+  () => router.currentRoute?.value,
+  (to, from) => {
+    if (to?.path === '/manga' && from?.path === '/manga' && to.query.tab !== from.query.tab) loadShelf()
+  },
+)
 onActivated(() => {
   // 从详情或入库页返回时同步人工调整，首次挂载不重复请求。
   if (activated) {
     readReturnPosition()
     tasksRevision.value++
-    if (router.currentRoute?.value.query.tab) loadShelf()
-    else void Promise.all([loadStats(), loadActiveTab()])
+    loadShelf()
   }
   activated = true
 })
@@ -395,56 +397,64 @@ onDeactivated(() => {
 
 <template>
   <div ref="shelfRoot" class="manga-shelf-page pa-2 pa-md-4">
-    <VCard class="pa-3 pa-md-4 mb-3">
-      <ShelfHeader>
-        <VBtn color="primary" prepend-icon="mdi-refresh" :loading="isScanning" @click="triggerScan(false)"
-          >增量扫描</VBtn
+    <ShelfHeader class="shelf-nav">
+      <MoreActions label="书架工具" compact wide>
+        <VListItem
+          title="书库管理"
+          prepend-icon="mdi-view-dashboard-outline"
+          to="/manga/manage"
+          :subtitle="`${stats?.series_count ?? 0} 部 · ${stats?.item_count ?? 0} 卷 / 话 · ${formatBytes(stats?.total_size ?? 0)} · ComicInfo ${stats?.comicinfo_count ?? 0}`"
+        />
+        <VListItem title="下载入库" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest" />
+        <VListItem
+          v-for="(title, key) in tools"
+          :key="key"
+          :to="{ path: '/manga', query: { tab: key } }"
+          :active="activeTab === key"
+          :title="title"
         >
-        <MoreActions label="书架工具">
-          <VListItem title="漫画管理" prepend-icon="mdi-view-dashboard-outline" to="/manga/manage" />
-          <VListItem title="下载入库" prepend-icon="mdi-inbox-arrow-down" to="/manga/ingest" />
-          <VDivider class="my-1" />
-          <VListItem title="全量扫描" prepend-icon="mdi-radar" :disabled="isScanning" @click="triggerScan(true)" />
-          <VListItem
-            title="刮削未匹配漫画"
-            prepend-icon="mdi-auto-fix"
-            :disabled="scrapingAll || isScraping"
-            @click="scrapeAllUnmatched(false, false)"
-          />
-          <VListItem
-            title="AI 刮削未匹配漫画"
-            prepend-icon="mdi-creation"
-            :disabled="scrapingAll || isScraping"
-            @click="scrapeAllUnmatched(true, false)"
-          />
-          <VListItem
-            title="强制刷新 Bangumi 封面与元数据"
-            prepend-icon="mdi-image-refresh-outline"
-            :disabled="scrapingAll || isScraping"
-            @click="scrapeAllUnmatched(false, true)"
-          />
-          <VListItem
-            v-if="!picking"
-            title="全库批量整理"
-            prepend-icon="mdi-file-edit-outline"
-            @click="organize?.show()"
-          />
-          <VListItem
-            v-if="stats?.missing_count"
-            :title="`缺失记录移至回收站（${stats.missing_count}）`"
-            prepend-icon="mdi-broom"
-            @click="purgeMissing"
-          />
-          <VDivider class="my-1" />
-          <VListItem title="书架与入库设置" prepend-icon="mdi-cog-outline" to="/setting?tab=library" />
-        </MoreActions>
-      </ShelfHeader>
-      <div class="d-flex flex-wrap align-center gap-x-4 gap-y-1 text-caption text-medium-emphasis num">
-        <span>{{ stats?.series_count ?? 0 }} 部系列</span><span>{{ stats?.item_count ?? 0 }} 卷 / 话</span>
-        <span>{{ formatBytes(stats?.total_size ?? 0) }}</span
-        ><span>ComicInfo {{ stats?.comicinfo_count ?? 0 }}</span>
-      </div>
-    </VCard>
+          <template #append>
+            <span v-if="key === 'corrupt'">{{ stats?.corrupt_count ?? 0 }}</span>
+            <span v-if="key === 'duplicates'">{{ stats?.duplicate_count ?? 0 }}</span>
+          </template>
+        </VListItem>
+        <VDivider class="my-1" />
+        <VListItem title="增量扫描" prepend-icon="mdi-refresh" :disabled="isScanning" @click="triggerScan(false)" />
+        <VListItem title="全量扫描" prepend-icon="mdi-radar" :disabled="isScanning" @click="triggerScan(true)" />
+        <VListItem
+          title="刮削未匹配漫画"
+          prepend-icon="mdi-auto-fix"
+          :disabled="scrapingAll || isScraping"
+          @click="scrapeAllUnmatched(false, false)"
+        />
+        <VListItem
+          title="AI 刮削未匹配漫画"
+          prepend-icon="mdi-creation"
+          :disabled="scrapingAll || isScraping"
+          @click="scrapeAllUnmatched(true, false)"
+        />
+        <VListItem
+          title="强制刷新 Bangumi 封面与元数据"
+          prepend-icon="mdi-image-refresh-outline"
+          :disabled="scrapingAll || isScraping"
+          @click="scrapeAllUnmatched(false, true)"
+        />
+        <VListItem
+          v-if="!picking"
+          title="全库批量整理"
+          prepend-icon="mdi-file-edit-outline"
+          @click="organize?.show()"
+        />
+        <VListItem
+          v-if="stats?.missing_count"
+          :title="`缺失记录移至回收站（${stats.missing_count}）`"
+          prepend-icon="mdi-broom"
+          @click="purgeMissing"
+        />
+        <VDivider class="my-1" />
+        <VListItem title="书架与入库设置" prepend-icon="mdi-cog-outline" to="/setting?tab=library" />
+      </MoreActions>
+    </ShelfHeader>
     <BatchRename
       v-if="!picking || selectedIds.length"
       :key="picking ? 'selected' : 'all'"
@@ -496,15 +506,12 @@ onDeactivated(() => {
     </VAlert>
 
     <!-- 操作栏 -->
-    <VCard class="shelf-controls mb-4 pa-3">
-      <VTabs v-model="activeTab" density="compact" show-arrows color="primary">
-        <VTab value="shelf">书架（{{ totalSeries }}）</VTab>
-        <VTab value="corrupt">坏包（{{ stats?.corrupt_count ?? 0 }}）</VTab>
-        <VTab value="duplicates">重复（{{ stats?.duplicate_count ?? 0 }}）</VTab>
-        <VTab value="review">待整理中心</VTab>
-        <VTab value="tasks">任务中心</VTab>
-      </VTabs>
-      <div v-if="activeTab === 'shelf'" class="d-flex flex-wrap align-center gap-2 mt-3">
+    <div v-if="activeTab !== 'shelf'" class="d-flex align-center justify-space-between mb-3">
+      <h1 class="text-h6">{{ tools[activeTab] }}</h1>
+      <VBtn variant="text" prepend-icon="mdi-arrow-left" to="/manga">返回书架</VBtn>
+    </div>
+    <div v-else class="shelf-controls mb-3">
+      <div class="shelf-search">
         <VTextField
           v-model="searchQuery"
           placeholder="搜索漫画、作者或标签"
@@ -513,7 +520,7 @@ onDeactivated(() => {
           density="compact"
           hide-details
           clearable
-          style="min-width: 180px; flex: 1 1 220px"
+          class="shelf-query"
           @click:prepend-inner="search"
           @keyup.enter="search"
           @click:clear="clearSearch"
@@ -532,23 +539,19 @@ onDeactivated(() => {
           density="compact"
           hide-details
           aria-label="书架排序"
-          style="width: 145px; flex: 0 0 auto"
         />
-        <SmartShelves compact :filters="filters" @apply="setFilters" />
-        <VBtn v-if="hasActiveFilters" variant="text" prepend-icon="mdi-close" @click="resetAllFilters">
-          清空
-        </VBtn>
+        <VBtn
+          variant="tonal"
+          :color="optionsOpen || hasActiveFilters ? 'primary' : undefined"
+          :aria-expanded="optionsOpen"
+          aria-controls="shelf-options"
+          @click="optionsOpen = !optionsOpen"
+          :append-icon="optionsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+          >筛选与显示</VBtn
+        >
       </div>
-    </VCard>
-
-    <!-- 书架网格 -->
-    <div v-if="activeTab === 'shelf'">
-      <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
-      <div class="d-flex flex-wrap align-center gap-2 mb-3">
-        <span class="mp-canvas-pill num text-body-2">{{
-          picking ? `已选 ${selectedIds.length} 部` : `共 ${totalSeries} 部`
-        }}</span>
-        <VSpacer />
+      <div v-show="optionsOpen" id="shelf-options" class="shelf-options mt-2">
+        <SmartShelves compact :filters="filters" @apply="setFilters" />
         <label v-if="!picking && seriesList.length" class="cover-size">
           封面
           <input
@@ -562,6 +565,25 @@ onDeactivated(() => {
           />
           <span>{{ coverLabels[coverSize] }}</span>
         </label>
+      </div>
+    </div>
+
+    <!-- 书架网格 -->
+    <div v-if="activeTab === 'shelf'">
+      <LocalDeleteDialog ref="deleteDialog" @changed="afterDelete" />
+      <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        <span class="num text-body-2 text-medium-emphasis">{{
+          picking ? `已选 ${selectedIds.length} 部` : `共 ${totalSeries} 部`
+        }}</span>
+        <VBtn
+          v-if="hasActiveFilters && !picking"
+          size="small"
+          variant="text"
+          prepend-icon="mdi-close"
+          @click="resetAllFilters"
+          >清空筛选</VBtn
+        >
+        <VSpacer />
         <template v-if="picking">
           <VBtn size="small" variant="text" :disabled="loading" @click="togglePage">{{
             allOnPage ? '取消本页' : '全选本页'
@@ -591,12 +613,12 @@ onDeactivated(() => {
           />
         </template>
         <VBtn
-          v-else
+          v-else-if="seriesList.length"
           size="small"
           variant="tonal"
           prepend-icon="mdi-checkbox-multiple-marked-outline"
           @click="picking = true"
-          >多选系列</VBtn
+          >多选</VBtn
         >
       </div>
       <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-3" />
@@ -792,50 +814,34 @@ onDeactivated(() => {
 <style lang="scss" scoped>
 @use '@/components/manga/shelf-display';
 
-.shelf-controls.v-card {
-  border-block-start: 3px solid var(--mp-ink) !important;
+.shelf-nav {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-.shelf-toolbar {
-  display: grid;
-  gap: 10px;
+.shelf-nav :deep(.shelf-switch) {
+  width: fit-content;
+  max-width: 100%;
 }
 .shelf-search {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 11rem;
-  gap: 0.625rem;
+  grid-template-columns: minmax(0, 1fr) 10rem auto;
+  gap: 8px;
   align-items: center;
-  padding-block-end: 0.75rem;
-  border-block-end: 1px solid var(--mp-ink);
 }
 .shelf-search > * {
   min-width: 0;
 }
-.shelf-filter-row {
+.shelf-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  padding-top: 6px;
-  border-bottom: 4px solid transparent;
-  background-image: var(--mp-tone-line);
-  background-repeat: repeat-x;
-  background-position: bottom;
-  background-size: 8px 4px;
-  padding-bottom: 10px;
+  gap: 10px;
+  padding-block: 10px;
+  border-block-end: var(--mp-thin-border);
 }
-.filter-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.filter-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--mp-muted-fg);
-}
-.filter-chip:not(.is-selected):hover {
-  background: var(--mp-tone-soft) !important;
+.shelf-options :deep(.smart-shelves--compact > .flex-nowrap) {
+  max-width: 100%;
+  flex-wrap: wrap !important;
 }
 .manga-card.v-card {
   border: 0 !important;
@@ -860,23 +866,20 @@ onDeactivated(() => {
   background: var(--mp-tone-soft);
   font-size: 0.92rem;
 }
-@media (width < 960px) {
-  .shelf-search {
-    grid-template-columns: minmax(0, 1fr) 9.5rem auto;
-  }
-  .shelf-filter-row {
-    display: none;
-  }
-  .shelf-filter-row--open {
-    display: flex;
-  }
-}
 @media (max-width: 36rem) {
+  .shelf-nav :deep(.shelf-switch) {
+    width: 100%;
+  }
   .shelf-search {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .shelf-query {
     grid-column: 1 / -1;
+  }
+}
+@media (max-width: 360px) {
+  .shelf-nav :deep(.shelf-switch .v-icon) {
+    display: none;
   }
 }
 .manga-cover-wrap {
