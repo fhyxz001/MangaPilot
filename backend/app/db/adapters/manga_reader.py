@@ -11,9 +11,9 @@ from app.application.manga.settings import get_manga_config_dir
 
 
 @contextmanager
-def _store() -> Iterator[sqlite3.Connection]:
+def _store(*, doujin: bool = False) -> Iterator[sqlite3.Connection]:
     """连接仅覆盖一次读写，避免跨工作线程共享 SQLite 连接。"""
-    path = get_manga_config_dir() / "manga-reader.sqlite3"
+    path = get_manga_config_dir() / ("doujin-reader.sqlite3" if doujin else "manga-reader.sqlite3")
     with closing(sqlite3.connect(path, timeout=5)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("""CREATE TABLE IF NOT EXISTS progress (
@@ -25,9 +25,9 @@ def _store() -> Iterator[sqlite3.Connection]:
         yield db
 
 
-def state(key: tuple[int, int, float]) -> dict[str, Any]:
+def state(key: tuple[int, int, float], *, doujin: bool = False) -> dict[str, Any]:
     """返回指定条目的进度与书签，没有记录时从第一页开始。"""
-    with _store() as db:
+    with _store(doujin=doujin) as db:
         row = db.execute(
             "SELECT page, finished, revision FROM progress WHERE owner=? AND item=? AND created=?", key
         ).fetchone()
@@ -40,9 +40,10 @@ def state(key: tuple[int, int, float]) -> dict[str, Any]:
         }
 
 
-def save(key: tuple[int, int, float], page: int, total: int, finished: bool, revision: int) -> bool:
+def save(key: tuple[int, int, float], page: int, total: int, finished: bool, revision: int,
+         *, doujin: bool = False) -> bool:
     """仅允许基于最近版本提交，旧设备滞后请求不会覆盖新进度。"""
-    with _store() as db:
+    with _store(doujin=doujin) as db:
         if revision == 0:
             result = db.execute(
                 "INSERT OR IGNORE INTO progress VALUES (?,?,?,?,?,?,1,?)", (*key, page, total, finished, time.time())
@@ -56,9 +57,9 @@ def save(key: tuple[int, int, float], page: int, total: int, finished: bool, rev
         return result.rowcount == 1
 
 
-def bookmark(key: tuple[int, int, float], page: int, enabled: bool) -> None:
+def bookmark(key: tuple[int, int, float], page: int, enabled: bool, *, doujin: bool = False) -> None:
     """书签独立增删，不覆盖其他端的阅读位置。"""
-    with _store() as db:
+    with _store(doujin=doujin) as db:
         if enabled:
             db.execute("INSERT OR IGNORE INTO bookmark VALUES (?,?,?,?)", (*key, page))
         else:

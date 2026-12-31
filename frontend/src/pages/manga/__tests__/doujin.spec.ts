@@ -36,10 +36,10 @@ it('只按直属作者目录收录，排除相似根目录、散本与更深的�
 })
 it('合并分页索引，切换作者后从作品条目而非系列进入阅读器', async () => {
   vi.mocked(api.get)
-    .mockResolvedValueOnce({ items: [item(1, '/data/library/A/春.zip')], total: 2 })
+    .mockResolvedValueOnce({ items: [item(1, '/doujin/A/春.zip')], total: 2 })
     .mockResolvedValueOnce({ running: false })
     .mockResolvedValueOnce({
-      items: [{ ...item(2, '/data/library/B/春.zip'), cover_url: '/api/v1/manga/covers/abc.jpg' }],
+      items: [{ ...item(2, '/doujin/B/春.zip'), cover_url: '/api/v1/doujin/covers/2.jpg?v=123' }],
       total: 2,
     })
     .mockResolvedValueOnce({ page: 3, total: 8 })
@@ -63,7 +63,7 @@ it('合并分页索引，切换作者后从作品条目而非系列进入阅读�
     await flushPromises()
     expect(wrapper.text()).toContain('继续阅读')
     await wrapper.get('[data-read]').trigger('click')
-    expect(book.coverUrl).toBe('/api/v1/doujin/covers/abc.jpg')
+    expect(book.coverUrl).toBe('/api/v1/doujin/covers/2.jpg?v=123')
     expect(vi.mocked(api.get).mock.calls.map(args => args[0])).toEqual([
       'doujin/items',
       'doujin/scan/status',

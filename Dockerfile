@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
     && yarn install --frozen-lockfile --ignore-scripts --network-timeout 180000
 
 COPY frontend/ ./
-RUN yarn build:icons && npx vite build
+RUN yarn build:icons && yarn typecheck && yarn test:run --serial && yarn vite build
 
 # ==================== Stage 2: Build Backend Venv ====================
 FROM python:${PYTHON_VERSION}-slim-trixie AS backend-venv
@@ -35,7 +35,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY backend/pyproject.toml backend/uv.lock backend/version.py ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     python3 -m venv --without-pip "${VENV_PATH}" \
-    && UV_PROJECT_ENVIRONMENT="${VENV_PATH}" uv sync \
+    && UV_PROJECT_ENVIRONMENT="${VENV_PATH}" uv sync --locked \
         --no-default-groups \
         --group runtime-standard \
         --no-install-project
@@ -82,11 +82,11 @@ COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
     && site_packages="$(${VENV_PATH}/bin/python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
     && echo "/app/" > "${site_packages}/app.pth" \
-    && mkdir -p /config /manga /downloads /run
+    && mkdir -p /config /data /run
 
 WORKDIR /app
 EXPOSE 3000
-VOLUME ["/config", "/manga", "/downloads"]
+VOLUME ["/config", "/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD curl -fsS --connect-timeout 2 --max-time 3 "http://127.0.0.1:${PORT:-3001}/health/ready" >/dev/null || exit 1

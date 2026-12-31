@@ -7,7 +7,7 @@ import { mapWorkToShelfBook, type ShelfBookData } from '@/components/manga3d/typ
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
 const router = useRouter()
-const root = '/data/library'
+const root = '/doujin'
 const key = 'mp-doujin-author-v2'
 const author = ref(recall(key))
 const scanning = ref(false)
@@ -97,7 +97,7 @@ async function load() {
     if (request === generation) loading.value = false
   }
 }
-/** 只轮询专用实例，离开页面时停止；重新打开时接续未完成的扫描。 */
+/** 只轮询内置同人志模块，离开页面时停止；重新打开时接续未完成的扫描。 */
 async function scan(start = false) {
   const wasRunning = scanning.value
   scanning.value = true
@@ -111,11 +111,11 @@ async function scan(start = false) {
       timer = setTimeout(() => void scan(), 1500)
       return
     }
-    scanError.value = status.error || status.failures?.[0]?.error || ''
+    scanError.value = status.error || ''
     if (start || wasRunning) await load()
   } catch {
     scanning.value = false
-    scanError.value = '同人志扫描服务不可用，请检查独立容器。'
+    scanError.value = '同人志扫描请求失败，请检查 MangaPilot 服务及镜像版本。'
   }
 }
 onMounted(() => {

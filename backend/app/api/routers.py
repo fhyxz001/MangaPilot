@@ -13,6 +13,7 @@ from fastapi import APIRouter
 
 from app.api.endpoints import (
     dashboard,
+    doujin,
     download,
     github,
     history,
@@ -53,6 +54,7 @@ API_V1_ROUTER_SPECS: tuple[RouterSpec, ...] = (
     RouterSpec(search.router, "/search", ("search",)),
     RouterSpec(history.router, "/history", ("history",)),
     RouterSpec(manga.router, "/manga", ("manga",)),
+    RouterSpec(doujin.router, "/doujin", ("doujin",)),
     RouterSpec(rule.router, "/rule", ("rule",)),
     RouterSpec(system.router, "/system", ("system",)),
     RouterSpec(github.router, "/github", ("github",)),

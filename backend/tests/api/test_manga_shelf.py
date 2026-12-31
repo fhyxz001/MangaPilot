@@ -666,6 +666,66 @@ def event_context(target, name, handler):
         event.remove(target, name, handler)
 
 
+def test_doujin_module(shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """
+    通过主进程路由验证单容器扫描、封面、阅读和同编号进度隔离。
+
+    :param shelf: 普通书库测试环境。
+    :param monkeypatch: 隔离挂载、状态及配置路径。
+    :param tmp_path: 专用临时目录。
+    """
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.endpoints import doujin
+    from app.api.routers import API_V1_ROUTER_SPECS
+    from app.application.manga import scanner
+
+    api, factory, ordinary, _ = shelf
+    root = tmp_path / 'Doujinshi'
+    monkeypatch.setattr(doujin, 'DOUJIN_ROOT', root)
+    monkeypatch.setattr(scanner, 'DOUJIN_ROOT', root)
+    monkeypatch.setattr(doujin.index, 'get_manga_config_dir', lambda: tmp_path)
+    monkeypatch.setattr(doujin.store, 'get_manga_config_dir', lambda: tmp_path)
+    monkeypatch.setattr(doujin, '_status', dict(doujin._status))
+    spec = next(s for s in API_V1_ROUTER_SPECS if s.prefix == '/doujin')
+    app = FastAPI()
+    app.include_router(spec.router, prefix=spec.prefix)
+    app.dependency_overrides[doujin.get_current_active_superuser] = lambda: SimpleNamespace(id=1)
+    _book(ordinary / '春.zip')
+    assert scanner.run_shelf_scan()['added'] == 1
+    with TestClient(app) as client:
+        client.post('/doujin/scan', json={})
+        assert '/doujin' in client.get('/doujin/scan/status').json()['data']['error']
+        author = root / '星野'
+        author.mkdir(parents=True)
+        _book(root / '散本.zip')
+        _book(author / '春.zip', pages=('1.png', '2.png'), color='blue')
+        assert scanner.run_shelf_scan(roots=[str(root)])['error']
+        assert client.post('/doujin/scan', json={}).json()['success']
+        assert not client.get('/doujin/scan/status').json()['data']['running']
+        data = client.get('/doujin/items?page=1&count=200').json()['data']
+        assert data['total'] == 1
+        row = data['items'][0]
+        assert row['file_path'] == '/doujin/星野/春.zip'
+        assert client.get(row['cover_url'].removeprefix('/api/v1')).content.startswith(b'\xff\xd8')
+        url = '/doujin/reader/1'
+        assert client.get(url).json()['data']['total'] == 2
+        assert client.get(url + '/pages/2').content.startswith(b'\x89PNG')
+        assert client.post(url + '/progress', json={'page': 2, 'revision': 0}).json()['data']['saved']
+        assert not client.post(url + '/progress', json={'page': 1, 'revision': 0}).json()['data']['saved']
+        assert client.post(url + '/bookmark', json={'page': 2, 'enabled': True}).json()['data']['bookmarks'] == [2]
+        client.post('/doujin/scan')
+        assert client.get(url).json()['data']['page'] == 2
+        assert not doujin.store.recent(1)
+        with factory() as db:
+            assert db.query(api.MangaItem).count() == 1
+        (author / '春.zip').unlink()
+        client.post('/doujin/scan')
+        assert client.get('/doujin/items').json()['data']['total'] == 0
+        assert client.get(url).status_code == 404
+
+
 def test_reader_series_progress(shelf, monkeypatch, tmp_path):
     """
     HTTP 验证批量读取、可读卷口径、用户和建档隔离，以及非法编号拒绝。

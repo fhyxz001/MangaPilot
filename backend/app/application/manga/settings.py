@@ -162,6 +162,10 @@ class MangaSettings(BaseModel):
     )
 
 
+# 单容器下的专用只读挂载，不属于普通书库目录。
+DOUJIN_ROOT = Path('/doujin')
+
+
 def get_manga_config_dir() -> Path:
     """返回配置根目录（兼容本地与容器环境）。"""
     try:

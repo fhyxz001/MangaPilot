@@ -31,12 +31,31 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/setup-node@v4
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Check frontend and run Vitest
+        working-directory: frontend
+        run: |
+          yarn install --frozen-lockfile --ignore-scripts
+          yarn build:icons
+          yarn typecheck
+          yarn test:run --serial
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Run isolated backend tests
+        working-directory: backend
+        run: |
+          export CONFIG_DIR="$(mktemp -d)"
+          uv sync --locked --no-install-project --python 3.14
+          uv run --locked --no-sync python -m pytest -q
 
       - name: Extract Docker metadata
         id: meta
@@ -51,16 +70,50 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
-      - name: Build and push Docker image
+      - name: Build candidate image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64
-          push: true
+          load: true
           provenance: false
           sbom: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=min
+
+      - name: Verify container readiness before publishing
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          image="$(head -n1 <<< "$IMAGE_TAGS")"
+          id="$(docker run -d "$image")"
+          trap 'docker rm -fv "$id"' EXIT
+          for attempt in {1..60}; do
+            if docker exec "$id" curl -fsS --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null &&
+               docker exec "$id" curl -fsS --max-time 3 http://127.0.0.1:3000/ >/dev/null; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo 'Readiness check failed'
+          exit 1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the verified image without rebuilding
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then docker push "$tag"; fi
+          done <<< "$IMAGE_TAGS"

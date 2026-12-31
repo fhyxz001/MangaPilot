@@ -25,7 +25,7 @@ from app.application.manga.archive import (
 from app.application.manga.comicinfo import read_comicinfo
 from app.application.manga.parser import MANGA_ARCHIVE_EXTENSIONS, parse_manga_path
 from app.application.manga.progress import TaskInterrupted, checkpoint
-from app.application.manga.settings import get_cover_cache_dir, load_manga_settings
+from app.application.manga.settings import DOUJIN_ROOT, get_cover_cache_dir, load_manga_settings
 from app.db.adapters.manga import duplicate_keys, recompute_duplicates
 from app.db.models.manga import MangaItem, MangaSeries
 from app.db.session import SessionFactory
@@ -498,6 +498,9 @@ def run_shelf_scan(*, roots: Optional[list[str]] = None, force: bool = False, co
         targets = sorted({Path(r).resolve() for r in requested if r}, key=lambda p: len(p.parts))
         if not targets:
             raise ValueError("尚未配置漫画书架目录")
+        reserved = DOUJIN_ROOT.resolve()
+        if any(root.is_relative_to(reserved) or reserved.is_relative_to(root) for root in targets):
+            raise ValueError('普通书架不能包含同人志目录，请在同人志页面单独扫描')
         paths = {}
         scanned_roots = []
         for root in targets:

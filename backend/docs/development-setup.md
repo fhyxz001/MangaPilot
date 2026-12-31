@@ -426,3 +426,7 @@ Python 3.14 还会在平台支持时输出 C 栈；关闭 GIL 时只转储当前
 `tests/agent/security/test_agent_guardrail_controller.py` 保留 Hermes 原始循环规则的纯行为回归，
 `tests/agent/security/test_agent_guardrails.py` 使用真实 LangGraph 验证并行顺序、逐运行隔离、正常轮询、
 未知结果、尾部行动继续提示和流式停止交付。派生代码许可在 `app/agent/guardrails/LICENSE.hermes`。
+
+## 漫画书库发布检查
+
+在仓库根目录的 `.github/workflows/docker-publish.yml` 中，发布前使用前端锁文件执行 `yarn build:icons`、`yarn typecheck`、`yarn test:run --serial`，后端使用隔离的临时 `CONFIG_DIR`、`uv sync --locked --no-install-project` 和 `uv run --locked --no-sync python -m pytest -q`。构建完成后先在本机加载候选镜像，使用空卷启动并轮询 `/health/ready` 与 Nginx 首页，验证通过才登录 GHCR 并推送同一镜像。书库配置和旧路径兼容说明见 `../../MANGA_UPGRADE.md`。
