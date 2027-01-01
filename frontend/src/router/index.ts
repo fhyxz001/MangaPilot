@@ -3,6 +3,7 @@ import { configureNProgress } from '@/api/nprogress'
 import { setNavigatingState as setRequestNavigatingState } from '@/utils/requestOptimizer'
 import { getInitializationState } from '@/utils/initialization'
 import { PERMISSION_FEATURE } from '@/utils/permission'
+import { useGlobalSettingsStore } from '@/stores'
 
 configureNProgress()
 
@@ -151,6 +152,10 @@ const router = createRouter({
 
 // 无认证守卫：仅保留后端不可达时转 service-status 的兜底。
 router.beforeEach(async (to, _from, next) => {
+  if (to.path.startsWith('/manga/doujin') && useGlobalSettingsStore().get('DOUJIN_GLOBAL_ENABLED') === false) {
+    next('/manga')
+    return
+  }
   // 兼容收藏夹和旧客户端指向「漫画管理 → 我的阅读」的链接。
   if (to.path === '/manga/manage' && to.query.tab === 'reading') {
     next({ path: '/manga/history', query: { view: to.query.view }, replace: true })

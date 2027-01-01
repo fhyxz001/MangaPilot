@@ -2,7 +2,7 @@
 import { getNavMenus } from '@/router/i18n-menu'
 import { NavMenu } from '@/@layouts/types'
 import { useI18n } from 'vue-i18n'
-import { useUserStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import {
   buildUserPermissionContext,
   filterItemsByPermission,
@@ -43,6 +43,7 @@ const route = useRoute()
 
 // 用户Store
 const userStore = useUserStore()
+const globalSettingsStore = useGlobalSettingsStore()
 
 // 获取用户权限信息
 const userPermissions = computed(() => {
@@ -62,7 +63,7 @@ const userPermissions = computed(() => {
 
 // 获取导航菜单
 const navMenus = computed(() => {
-  const allMenus = getNavMenus(t)
+  const allMenus = getNavMenus(t, globalSettingsStore.get('DOUJIN_GLOBAL_ENABLED') !== false)
   return filterMenusByPermission(allMenus, userPermissions.value)
 })
 

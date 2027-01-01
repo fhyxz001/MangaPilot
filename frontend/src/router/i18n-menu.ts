@@ -3,7 +3,20 @@ import type { Composer } from 'vue-i18n'
 import { PERMISSION_FEATURE } from '@/utils/permission'
 
 /** MangaPilot 主导航：dashboard / manga / explore / resource / downloading / filemanager / site / setting。 */
-export function getNavMenus(t: Composer['t']): NavMenu[] {
+export function getNavMenus(t: Composer['t'], doujinEnabled = true): NavMenu[] {
+  const doujinMenu: NavMenu[] = doujinEnabled
+    ? [
+        {
+          title: t('navItems.doujin'),
+          icon: 'mdi-book-account-outline',
+          iconColor: 'primary',
+          to: '/manga/doujin',
+          header: t('menu.reading'),
+          admin: false,
+          permission: 'manage',
+        },
+      ]
+    : []
   return [
     {
       title: t('navItems.dashboard'),
@@ -25,15 +38,7 @@ export function getNavMenus(t: Composer['t']): NavMenu[] {
       footer: true,
       permission: 'manage',
     },
-    {
-      title: t('navItems.doujin'),
-      icon: 'mdi-book-account-outline',
-      iconColor: 'primary',
-      to: '/manga/doujin',
-      header: t('menu.reading'),
-      admin: false,
-      permission: 'manage',
-    },
+    ...doujinMenu,
     {
       title: t('navItems.mangaSuwayomi'),
       icon: 'mdi-book-sync-outline',

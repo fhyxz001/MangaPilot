@@ -6,7 +6,7 @@ import { NativeStandaloneMenuAdapter } from '@/native/standaloneInteraction'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
-import { useAuthStore, useUserStore } from '@/stores'
+import { useAuthStore, useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
 import {
   buildUserPermissionContext,
@@ -50,7 +50,8 @@ const activePanel = ref<string>()
 const sheet = ref<NativeSheet>()
 const confirmation = ref<NativeConfirmation>()
 const permissions = computed(() => buildUserPermissionContext(user.superUser, user.permissions))
-const menus = computed(() => filterMenusByPermission(getNavMenus(t), permissions.value))
+const globalSettingsStore = useGlobalSettingsStore()
+const menus = computed(() => filterMenusByPermission(getNavMenus(t, globalSettingsStore.get('DOUJIN_GLOBAL_ENABLED') !== false), permissions.value))
 const authenticated = computed(() => Boolean(auth.token) && user.userID >= 0 && Boolean(route.meta.requiresAuth))
 const roots = computed<NativeSnapshot['roots']>(() =>
   authenticated.value

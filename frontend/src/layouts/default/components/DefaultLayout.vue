@@ -9,7 +9,7 @@ import ShortcutBar from './ShortcutBar.vue'
 import UserProfile from './UserProfile.vue'
 import HeaderTab from './HeaderTab.vue'
 import ThemeCustomizer from '@/components/theme/ThemeCustomizer.vue'
-import { useUserStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
 import { NavMenu } from '@/@layouts/types'
 import { useDisplay } from 'vuetify'
@@ -72,13 +72,19 @@ function closeGlobalShelf() {
 
 // 用户 Store
 const userStore = useUserStore()
+const globalSettingsStore = useGlobalSettingsStore()
 
 // 获取用户权限信息
 const userPermissions = computed(() => buildUserPermissionContext(userStore.superUser, userStore.permissions))
 const canAdmin = computed(() => hasPermission(userPermissions.value, 'admin'))
 
 // 侧栏、水平菜单和底部导航使用同一份授权结果。
-const authorizedMenus = computed(() => filterMenusByPermission(getNavMenus(t), userPermissions.value))
+const authorizedMenus = computed(() =>
+  filterMenusByPermission(
+    getNavMenus(t, globalSettingsStore.get('DOUJIN_GLOBAL_ENABLED') !== false),
+    userPermissions.value,
+  ),
+)
 const appRootPaths = computed(() => {
   const paths = buildFooterMenus(authorizedMenus.value)
     .map(menu => normalizeAppRoutePath(menu.to))

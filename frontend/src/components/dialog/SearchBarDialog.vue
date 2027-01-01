@@ -5,7 +5,7 @@ import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { mangaApi } from '@/api/manga'
 import { mangaU115Api } from '@/api/mangaU115'
 import { getNavMenus, getSettingTabs } from '@/router/i18n-menu'
-import { useUserStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import {
   buildUserPermissionContext,
   filterItemsByPermission,
@@ -153,7 +153,10 @@ watch(
 )
 
 const menus = computed(() => {
-  const visible = filterItemsByPermission(getNavMenus(t), permissions.value)
+  const visible = filterItemsByPermission(
+    getNavMenus(t, useGlobalSettingsStore().get('DOUJIN_GLOBAL_ENABLED') !== false),
+    permissions.value,
+  )
   const entries: Entry[] = []
   function add(title: string, to: string, icon?: string) {
     if (!title.toLowerCase().includes(keyword.value.toLowerCase())) return

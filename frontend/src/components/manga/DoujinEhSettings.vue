@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { loadEhSettings, parseEhDictionary, saveEhSettings, type EhOptions } from '@/api/doujinEh'
+import api from '@/api'
+import { useGlobalSettingsStore } from '@/stores'
 
 const language = ref<EhOptions['language']>('both')
 const configured = ref(false)
@@ -11,6 +13,8 @@ const file = ref<File | null>(null)
 const busy = ref(false)
 const message = ref('')
 const error = ref(false)
+const globalSettings = useGlobalSettingsStore()
+const doujinGlobalEnabled = ref(globalSettings.get('DOUJIN_GLOBAL_ENABLED') !== false)
 const languages = [
   { title: '中文', value: 'zh' },
   { title: '英文', value: 'en' },
@@ -45,10 +49,36 @@ async function update(save: boolean) {
   }
 }
 onMounted(() => update(false))
+
+/** 全局入口可见性随登录用户设置持久化，失败时恢复原值。 */
+async function saveDoujinVisibility(value: boolean | null) {
+  const enabled = value === true
+  const previous = globalSettings.get('DOUJIN_GLOBAL_ENABLED') !== false
+  doujinGlobalEnabled.value = enabled
+  globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: enabled })
+  try {
+    await api.post('system/env', { DOUJIN_GLOBAL_ENABLED: enabled }, { feedback: 'all' })
+    globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: enabled })
+  } catch {
+    doujinGlobalEnabled.value = previous
+    globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: previous })
+  }
+}
 </script>
 
 <template>
   <VCard title="同人志 · 画廊与标签" class="pa-2">
+    <VCardText class="pb-0">
+      <VSwitch
+        :model-value="doujinGlobalEnabled"
+        label="全局显示同人志入口"
+        hint="关闭后隐藏导航入口，并阻止通过链接打开同人志页面。"
+        persistent-hint
+        color="primary"
+        density="compact"
+        @update:model-value="saveDoujinVisibility"
+      />
+    </VCardText>
     <VCardText class="d-flex flex-column ga-4">
       <p>手动刮削会向 E-Hentai 发送画廊编号、封面 SHA-1 摘要或标题与标签，不上传图片。请求间隔至少 4 秒。</p>
       <VTextField
