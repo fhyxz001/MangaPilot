@@ -6,14 +6,14 @@ title MangaPilot Launcher
 set "ROOT=%~dp0"
 if not defined PORT set "PORT=3001"
 if not defined CONFIG_DIR set "CONFIG_DIR=%ROOT%config"
-if not defined MANGAPILOT_DEV_PROXY_TARGET set "MANGAPILOT_DEV_PROXY_TARGET=http://localhost:%PORT%"
+if not defined MANGAPILOT_DEV_PROXY_TARGET set "MANGAPILOT_DEV_PROXY_TARGET=http://127.0.0.1:%PORT%"
 
 echo ========================================
 echo   MangaPilot Windows Launcher
 echo ========================================
 echo Root:       %ROOT%
-echo Backend:    http://localhost:%PORT%
-echo Frontend:   http://localhost:5173
+echo Backend:    http://127.0.0.1:%PORT%
+echo Frontend:   http://127.0.0.1:5173
 echo Config dir: %CONFIG_DIR%
 echo.
 
@@ -40,14 +40,21 @@ if errorlevel 1 (
     exit /b 1
 )
 
+where yarn >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Yarn 1 not found. Install it with: npm install -g yarn@1.22.22
+    pause
+    exit /b 1
+)
+
 if not exist "%CONFIG_DIR%" (
     mkdir "%CONFIG_DIR%"
 )
 
-if not exist "%ROOT%backend\.venv" (
+if not exist "%ROOT%backend\.venv\Scripts\python.exe" (
     echo [INFO] Installing backend dependencies...
     pushd "%ROOT%backend"
-    uv sync
+    uv sync --locked --no-dev --no-install-project --python 3.14
     if errorlevel 1 (
         popd
         echo [ERROR] Backend dependency installation failed.
@@ -57,10 +64,10 @@ if not exist "%ROOT%backend\.venv" (
     popd
 )
 
-if not exist "%ROOT%frontend\node_modules" (
+if not exist "%ROOT%frontend\node_modules\.bin\vite.cmd" (
     echo [INFO] Installing frontend dependencies...
     pushd "%ROOT%frontend"
-    call npm install
+    call yarn install --frozen-lockfile --non-interactive
     if errorlevel 1 (
         popd
         echo [ERROR] Frontend dependency installation failed.
@@ -70,25 +77,28 @@ if not exist "%ROOT%frontend\node_modules" (
     popd
 )
 
+set "HOST=127.0.0.1"
+set "PYTHONUTF8=1"
+
 echo [INFO] Starting backend window...
-start "MangaPilot Backend" /D "%ROOT%backend" cmd /k "set PORT=%PORT%&& set CONFIG_DIR=%CONFIG_DIR%&& set PYTHONUTF8=1&& uv run python -m app.main"
+start "MangaPilot Backend" /D "%ROOT%backend" cmd /d /k "uv run --locked --no-dev --python 3.14 python -m app.main"
 
 echo [INFO] Starting frontend window...
-start "MangaPilot Frontend" /D "%ROOT%frontend" cmd /k "set MANGAPILOT_DEV_PROXY_TARGET=%MANGAPILOT_DEV_PROXY_TARGET%&& npm run dev"
+start "MangaPilot Frontend" /D "%ROOT%frontend" cmd /d /k "yarn vite --host 127.0.0.1 --port 5173 --strictPort"
 
-echo [INFO] Waiting for frontend server (up to 30s)...
-powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(30); while((Get-Date) -lt $deadline){ try { $r=Invoke-WebRequest -Uri 'http://localhost:5173' -UseBasicParsing -TimeoutSec 2; if($r.StatusCode -ge 200){ exit 0 } } catch {}; Start-Sleep -Milliseconds 800 }; exit 1" >nul 2>&1
+echo [INFO] Waiting for both services (up to 45s)...
+powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(45); while((Get-Date) -lt $deadline){ try { $api=Invoke-WebRequest -Uri ('http://127.0.0.1:'+$env:PORT+'/health/ready') -UseBasicParsing -TimeoutSec 2; $web=Invoke-WebRequest -Uri 'http://127.0.0.1:5173' -UseBasicParsing -TimeoutSec 2; if($api.StatusCode -eq 200 -and $web.StatusCode -eq 200){ exit 0 } } catch {}; Start-Sleep -Milliseconds 800 }; exit 1" >nul 2>&1
 if errorlevel 1 (
-    echo [WARN] Frontend did not respond within 30s. Check the Frontend window logs.
+    echo [WARN] Services were not ready within 45s. Check both service windows.
 ) else (
     echo [INFO] Opening browser...
-    start "" "http://localhost:5173"
+    start "" "http://127.0.0.1:5173"
 )
 
 echo.
 echo [DONE] Services launched in separate windows:
-echo   - MangaPilot Backend  (http://localhost:%PORT%)
-echo   - MangaPilot Frontend (http://localhost:5173)
+echo   - MangaPilot Backend  (http://127.0.0.1:%PORT%)
+echo   - MangaPilot Frontend (http://127.0.0.1:5173)
 echo Close those two windows to stop the app.
 echo.
 pause

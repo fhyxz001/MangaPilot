@@ -107,8 +107,11 @@ body,
   font:
     italic 900 1.45rem/1 Arial,
     sans-serif !important;
+  // 用油墨颜色直接绘制斜体，避免旧的渐变文字蒙版裁掉末字母伸出的笔画。
+  background: none;
   letter-spacing: -0.045em !important;
   color: var(--mp-ink) !important;
+  -webkit-text-fill-color: currentColor;
   text-transform: none !important;
 }
 .layout-vertical-nav {

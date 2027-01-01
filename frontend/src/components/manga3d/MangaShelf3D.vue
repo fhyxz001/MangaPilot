@@ -64,6 +64,7 @@ const profiles = {
 const JACKET_T = 0.0055
 const SPINE_WRAP_T = 0.012
 const SPINE_LIP = 0.002
+const SPINE_LIFT = 0.34
 // 未读新书底部环绕腰封（帯 / おび）纸带浮起间隙与高度占比
 const OBI_OFFSET = 0.0085
 const OBI_RATIO = 0.19
@@ -77,7 +78,30 @@ const WAVE_MULTIPLIERS: Record<WavePreset, number> = {
 const containerRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const webglSupported = ref(true)
-const fallbackHovered = ref<number | null>(null)
+const hoverIndex = ref<number | null>(null)
+const hoverNearCard = ref(false)
+const spineBook = computed(() =>
+  props.layoutMode === 'spine' && !props.paused && hoverIndex.value !== null ? props.books[hoverIndex.value] : null,
+)
+
+/** 书目缺少简介时不重复标题，也不把云盘文件路径当作正文。 */
+const spineSummary = computed(() => {
+  const book = spineBook.value
+  const summary = book?.summary?.trim()
+  return book && book.source !== '115' && summary !== book.title ? summary : ''
+})
+
+function updateHover(index: number | null, fromRight = false) {
+  hoverIndex.value = index
+  hoverNearCard.value = fromRight
+  emit('hover-change', index === null ? null : props.books[index], index)
+}
+
+function onFallbackEnter(index: number, event: MouseEvent) {
+  const rect = containerRef.value?.getBoundingClientRect()
+  updateHover(index, !!rect && rect.right - event.clientX < rect.width * 0.36)
+}
+
 function hashString(str: string): number {
   let h = 2166136261
   for (let i = 0; i < str.length; i += 1) {
@@ -898,9 +922,10 @@ function setHoveredSlot(slot: number | null) {
   if (slot !== null && instances[slot]) {
     const inst = instances[slot]
     activeSlotForKb = slot
-    emit('hover-change', inst.template.book, inst.template.bookIndex)
+    // NDC 的水平范围为 [-1, 1]，右侧 36% 预留给介绍卡。
+    updateHover(inst.template.bookIndex, pointerInStage && pointerNdc.x > 0.28)
   } else {
-    emit('hover-change', null, null)
+    updateHover(null)
   }
   updateCursorStyle()
 }
@@ -976,9 +1001,12 @@ function renderLoop(now: number) {
     inst.group.visible = inst.aoMesh.visible = Math.abs(wrapped) < radius
     inst.hitMesh.layers.mask = inst.group.visible ? 1 : 0
     const offset = SPINE_LIP / 2
+    // 抬升后保留原书位的命中范围，同时允许点击伸出的一截书脊。
+    const raised = mode === 'spine' && hoveredSlot === i ? Math.max(0, inst.spring.y) : 0
+    inst.hitMesh.scale.y = 1 + raised / inst.template.h
     inst.hitMesh.position.set(
       place.x - Math.cos(place.rotY) * offset,
-      place.y + inst.template.h / 2,
+      place.y + (inst.template.h + raised) / 2,
       place.z + Math.sin(place.rotY) * offset,
     )
     inst.hitMesh.rotation.set(0, place.rotY, place.rotZ)
@@ -1000,7 +1028,7 @@ function renderLoop(now: number) {
       inst.lastWrapped = Infinity
       continue
     }
-    if (mode !== 'spine' || activeIdx === i) {
+    if (mode !== 'spine') {
       useCover(tpl)
       visibleCovers++
     } else {
@@ -1021,12 +1049,15 @@ function renderLoop(now: number) {
     const stiffness = 178
     const damping = 21
 
-    if (activeIdx !== null) {
+    if (mode === 'spine') {
+      // 紧排书脊只沿竖直方向抬升，不抽出、翻面或挤动邻册。
+      if (activeIdx === i) ty += SPINE_LIFT
+    } else if (activeIdx !== null) {
       const delta = loops ? shortestRingDelta(i, activeIdx, count) : i - activeIdx
       const distance = Math.abs(delta)
       if (!distance) {
         // 沿视线抽书，边缘册向内收拢。只移动实体，不额外缩放或打光。
-        const pull = mode === 'spine' ? 1.16 + waveAmp * 0.14 : 0.88 * waveAmp
+        const pull = 0.88 * waveAmp
         const depth = camera.position.z - place.z
         const halfView = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
         const limit = Math.max(0, halfView * (1 - pull / depth) - tpl.w / 2 - 0.16)
@@ -1036,7 +1067,7 @@ function renderLoop(now: number) {
         trx = -0.052
         tryAngle = -Math.atan2(tx, depth - pull) + 0.055
         trz = 0
-      } else if (distance <= 3 && mode !== 'spine') {
+      } else if (distance <= 3) {
         // 邻册只略微侧让，底边仍落在木板上。
         const shift = Math.sign(delta) * (4 - distance) * 0.028 * waveAmp
         const adjacent = getSlotPlacement(wrapped + shift, tpl, mode)
@@ -1069,10 +1100,8 @@ function renderLoop(now: number) {
       ;[s.rz, s.vrz] = stepSpring(s.rz, s.vrz, trz, stiffness, damping, dt)
     }
 
-    // 紧排时先沿书脊方向抽出，再转向读者；归位按相反顺序，避免横穿邻册。
-    const turn = mode === 'spine' ? THREE.MathUtils.smoothstep(s.z - place.z, 0.81, 1.24) : 1
-    const x = THREE.MathUtils.lerp(place.x, s.x, turn)
-    const ry = THREE.MathUtils.lerp(place.rotY, s.ry, turn)
+    const x = mode === 'spine' ? place.x : s.x
+    const ry = s.ry
     inst.group.position.set(x, s.y, s.z)
     inst.group.rotation.set(s.rx, ry, s.rz)
 
@@ -1293,13 +1322,13 @@ function focusStep(dir: -1 | 1) {
     const count = props.books.length
     if (!count) return
     const current =
-      fallbackHovered.value ??
+      hoverIndex.value ??
       Math.max(
         0,
         props.books.findIndex(book => book.id === lastCenterId),
       )
     const next = (current + dir + count) % count
-    setFallbackHover(next)
+    updateHover(next)
     centerOn(props.books[next].id)
     return
   }
@@ -1316,7 +1345,7 @@ function focusStep(dir: -1 | 1) {
 
 function clearFocus() {
   setHoveredSlot(null)
-  if (!webglSupported.value) setFallbackHover(null)
+  if (!webglSupported.value) updateHover(null)
 }
 
 function handleKeydown(e: KeyboardEvent) {
@@ -1333,8 +1362,8 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'ArrowRight') {
     e.preventDefault()
     focusStep(1)
-  } else if (e.key === 'Enter' && !webglSupported.value && fallbackHovered.value !== null) {
-    emit('select', props.books[fallbackHovered.value], fallbackHovered.value)
+  } else if (e.key === 'Enter' && !webglSupported.value && hoverIndex.value !== null) {
+    emit('select', props.books[hoverIndex.value], hoverIndex.value)
   } else if (e.key === 'Enter' && hoveredSlot !== null && instances[hoveredSlot]) {
     const inst = instances[hoveredSlot]
     emit('select', inst.template.book, inst.template.bookIndex)
@@ -1378,10 +1407,6 @@ const vPrint = {
     }
   },
 }
-function setFallbackHover(index: number | null) {
-  fallbackHovered.value = index
-  emit('hover-change', index === null ? null : props.books[index], index)
-}
 
 watch([() => props.books, () => props.quality], () => {
   const target = props.focusId ?? centerInstance()?.template.book.id ?? lastCenterId
@@ -1405,6 +1430,8 @@ watch(
   paused => {
     if (!paused) invalidate()
     else {
+      pointerInStage = false
+      clearFocus()
       isDragging = false
       activePointerId = null
       scrollVelocity = 0
@@ -1496,7 +1523,7 @@ onBeforeUnmount(() => {
 
     <!-- WebGL 不可用时的 CSS 3D 降级书架 -->
     <div v-else class="manga-shelf-3d__fallback" :class="`fallback--${layoutMode}`">
-      <div ref="fallbackRow" class="fallback-row" @scroll="onFallbackScroll" @mouseleave="setFallbackHover(null)">
+      <div ref="fallbackRow" class="fallback-row" @scroll="onFallbackScroll" @mouseleave="updateHover(null)">
         <button
           v-for="(book, idx) in books"
           :key="`${book.id}-${layoutMode}`"
@@ -1504,13 +1531,14 @@ onBeforeUnmount(() => {
           class="fallback-book"
           :aria-label="book.title"
           :class="{
-            'is-peak': fallbackHovered === idx,
+            'is-peak': hoverIndex === idx,
             reading: book.progress && book.progress < 1,
             'is-unread': isUnreadBook(book),
           }"
-          @mouseenter="setFallbackHover(idx)"
-          @focus="setFallbackHover(idx)"
-          @blur="setFallbackHover(null)"
+          @mouseenter="onFallbackEnter(idx, $event)"
+          @mouseleave="updateHover(null)"
+          @focus="updateHover(idx)"
+          @blur="updateHover(null)"
           @click="emit('select', book, idx)"
         >
           <img
@@ -1535,12 +1563,36 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+    <Transition name="spine-info">
+      <aside
+        v-if="spineBook"
+        class="spine-card"
+        :class="{ 'near-book': hoverNearCard }"
+        aria-live="polite"
+        aria-atomic="true"
+        aria-label="书籍介绍"
+      >
+        <div class="spine-meta">
+          <span>{{ spineBook.volumeLabel }}</span>
+          <span v-if="spineBook.rating != null">★ {{ spineBook.rating.toFixed(1) }}</span>
+        </div>
+        <h3>{{ spineBook.title }}</h3>
+        <div v-if="spineBook.author" class="spine-author">{{ spineBook.author }}</div>
+        <p v-if="spineSummary">{{ spineSummary }}</p>
+        <div v-else-if="spineBook.publisher" class="spine-publisher">{{ spineBook.publisher }}</div>
+        <div v-if="spineBook.progress != null" class="spine-progress">
+          <progress :value="spineBook.progress" max="1" aria-label="阅读进度" />
+          <span>已读 {{ Math.round(spineBook.progress * 100) }}%</span>
+        </div>
+      </aside>
+    </Transition>
   </div>
 </template>
 
 <style scoped lang="scss">
 .manga-shelf-3d {
   position: relative;
+  container-type: size;
   overflow: hidden;
   block-size: 100%;
   cursor: grab;
@@ -1553,6 +1605,139 @@ onBeforeUnmount(() => {
   display: block;
   block-size: 100%;
   inline-size: 100%;
+}
+
+// 信息卡不接管鼠标，书脊始终可以直接点击和拖动。
+.spine-card {
+  --card-accent: var(--brass, var(--stage-brass));
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: clamp(1rem, 2.2cqw, 2rem);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  inline-size: min(20rem, 31cqw);
+  padding: clamp(1rem, 2cqw, 1.5rem);
+  border: 1px solid var(--line, var(--stage-line));
+  border-radius: 1rem;
+  background: var(--glass-strong, var(--stage-glass));
+  box-shadow: 0 12px 32px rgb(21 15 9 / 18%);
+  backdrop-filter: blur(20px);
+  color: var(--ink, var(--stage-ink));
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.65;
+
+  h3,
+  p,
+  .spine-author,
+  .spine-publisher {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    margin: 0;
+  }
+
+  h3 {
+    margin-block: 0.45rem 0.25rem;
+    font-size: clamp(1.05rem, 1.6cqw, 1.35rem);
+    line-height: 1.35;
+    -webkit-line-clamp: 2;
+  }
+
+  p,
+  .spine-publisher {
+    padding-block-start: 0.75rem;
+    margin-block-start: 0.75rem;
+    border-block-start: 1px solid var(--line, var(--stage-line));
+    -webkit-line-clamp: 5;
+  }
+}
+
+.spine-author,
+.spine-publisher {
+  color: var(--ink-muted, var(--stage-muted));
+  font-size: 0.8125rem;
+}
+
+.spine-meta,
+.spine-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  color: var(--card-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.spine-progress {
+  margin-block-start: 1rem;
+
+  progress {
+    min-inline-size: 0;
+    flex: 1;
+    block-size: 0.25rem;
+    accent-color: var(--card-accent);
+  }
+}
+
+// 鼠标靠近右侧时，把卡片移到层板下方，避开正在浏览的书脊。
+@mixin compact-card {
+  padding: 0.65rem 0.9rem;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+
+  h3 {
+    font-size: 1rem;
+    margin-block: 0.15rem;
+    -webkit-line-clamp: 1;
+  }
+
+  p {
+    -webkit-line-clamp: 2;
+    padding-block-start: 0;
+    margin-block-start: 0.25rem;
+    border: 0;
+  }
+
+  .spine-progress,
+  .spine-publisher {
+    display: none;
+  }
+}
+
+.spine-card.near-book {
+  @include compact-card;
+  inset-block: auto max(4.75rem, calc(env(safe-area-inset-bottom) + 4rem));
+  transform: none;
+  inline-size: min(28rem, 46cqw);
+}
+
+@container (width < 760px) or (height < 540px) {
+  .spine-card,
+  .spine-card.near-book {
+    @include compact-card;
+    inset-block: calc(max(0.75rem, env(safe-area-inset-top)) + 3.25rem) auto;
+    inset-inline-end: 0.75rem;
+    inline-size: min(23rem, 100cqw - 1.5rem);
+    transform: none;
+  }
+}
+
+.spine-info-enter-active,
+.spine-info-leave-active {
+  transition:
+    opacity 0.16s ease,
+    translate 0.16s ease;
+}
+
+.spine-info-enter-from,
+.spine-info-leave-to {
+  opacity: 0;
+  translate: 0.75rem 0;
 }
 
 .is-fallback {
@@ -1712,6 +1897,20 @@ onBeforeUnmount(() => {
   transform: translateY(-2.4cqh) scale(1.05);
 }
 
+.fallback--spine .fallback-book.is-peak {
+  transform: translateY(-6cqh);
+
+  &::before {
+    display: block;
+    inset: 100% 0 auto;
+    inline-size: 100%;
+    block-size: 6cqh;
+    background: none;
+    box-shadow: none;
+    pointer-events: auto;
+  }
+}
+
 .fallback-book :is(canvas, img) {
   display: block;
   block-size: 100%;
@@ -1745,6 +1944,8 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .spine-info-enter-active,
+  .spine-info-leave-active,
   .fallback-book {
     transition: none;
   }

@@ -4,6 +4,9 @@ import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './t
 
 export type ShelfMode = ShelfLayoutMode | 'modern-bookstore'
 export type Quality = 'low' | 'standard' | 'high'
+/** 书店专用灯光和木饰面，不改变其他书架的日夜偏好。 */
+export type StoreLight = 'day' | 'afternoon' | 'night'
+export type StoreFinish = 'oak' | 'walnut' | 'ash'
 /** 浏览位置保留在内存中，不将搜索词、作者和阅读轨迹写入持久存储。 */
 export interface Position {
   page: number
@@ -50,6 +53,8 @@ export function preferences() {
     quality: Quality = 'standard',
     instant = false
   let pins: ShelfBookData[] = []
+  let lighting: StoreLight | undefined
+  let finish: StoreFinish = 'oak'
   try {
     const savedMode = localStorage.getItem('mp-3d-layout-mode')
     mode =
@@ -59,6 +64,8 @@ export function preferences() {
     source = sources.find(s => s === localStorage.getItem('mp-3d-source')) ?? source
     const saved = JSON.parse(localStorage.getItem('mp-room-v1') || '{}')
     if (saved.mood === 'obsidian' || saved.mood === 'alabaster') mood = saved.mood
+    if (['day', 'afternoon', 'night'].includes(saved.lighting)) lighting = saved.lighting
+    if (['oak', 'walnut', 'ash'].includes(saved.finish)) finish = saved.finish
     if (['low', 'standard', 'high'].includes(saved.quality)) quality = saved.quality
     instant = saved.instant === true
     if (Array.isArray(saved.pins))
@@ -73,7 +80,8 @@ export function preferences() {
   } catch {
     /* 隐私模式或旧缓存不阻止浏览 */
   }
-  return { mode, source, mood, quality, instant, pins }
+  const storeLight: StoreLight = lighting ?? (mood === 'obsidian' ? 'night' : 'day')
+  return { mode, source, mood, quality, instant, pins, storeLight, finish }
 }
 export function persist(prefs: ReturnType<typeof preferences>, fixedSource = false) {
   try {
@@ -88,7 +96,7 @@ export function persist(prefs: ReturnType<typeof preferences>, fixedSource = fal
     }))
     localStorage.setItem(
       'mp-room-v1',
-      JSON.stringify({ mood: prefs.mood, quality: prefs.quality, instant: prefs.instant, pins }),
+      JSON.stringify({ mood: prefs.mood, quality: prefs.quality, instant: prefs.instant, pins, lighting: prefs.storeLight, finish: prefs.finish }),
     )
     return true
   } catch {

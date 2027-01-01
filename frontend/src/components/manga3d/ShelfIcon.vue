@@ -25,6 +25,7 @@ export type ShelfIconName =
   | 'cloud'
   | 'doujin'
   | 'swipe'
+  | 'walk'
 
 defineProps<{
   name: ShelfIconName
@@ -53,6 +54,10 @@ defineProps<{
     </template>
     <template v-else-if="name === 'chevronRight'">
       <path d="M9.5 6.5L15 12l-5.5 5.5" />
+    </template>
+    <template v-else-if="name === 'walk'">
+      <circle cx="13.8" cy="4" r="1.8" />
+      <path d="m5.5 12 2-3 5-1.6 3.3 4.7 3.7 1M12.5 7.4 10.8 14l4.5 3 1 4.5M10.8 14l-2.1 4.3-4 2.4" />
     </template>
     <template v-else-if="name === 'search'">
       <circle cx="11" cy="11" r="6.5" />

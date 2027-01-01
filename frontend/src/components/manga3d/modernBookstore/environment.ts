@@ -1,30 +1,38 @@
 import * as THREE from 'three'
 import type { Quality } from '../shelfState'
 import type { StageMood } from '../types'
-import { store } from './layout'
+import { store, type BookSlot } from './layout'
 import { createMaterials, type StoreMaterials } from './materials'
 import { addShelves, boxBatch } from './shelves'
+import { wallSize } from './wallStickers'
 
 function addRoom(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, shadows: boolean) {
   const { width: w, depth: d, height: h } = store
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m.floor)
+  // 竖屏全景的下缘会看到入口前方，地板向入口外延伸，后墙位置不变。
+  const front = d / 2 + 3
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, front - store.backZ), m.floor)
+  floor.position.z = (front + store.backZ) / 2
+  floor.userData.region = 'overview'
   floor.rotation.x = -Math.PI / 2
   floor.receiveShadow = shadows
   root.add(floor)
 
   // 入口敞开；外壳与吊顶不参与投影，避免来自室外的主方向光被整片截断。
   const { box, build } = boxBatch(root, cube, false)
-  box(m.wall, w, h, 0.12, 0, h / 2, -d / 2 - 0.06)
+  const z = store.backZ
+  const back = new THREE.Mesh(cube, m.wall)
+  back.scale.set(w, h, 0.12)
+  back.position.set(0, h / 2, z - 0.06)
+  back.userData.region = 'wall'
+  root.add(back)
   box(m.wall, w, 0.12, d, 0, h + 0.06, 0)
-  box(m.oak, w, 0.092, 0.018, 0, 0.046, -d / 2 + 0.009)
+  box(m.oak, w, 0.092, 0.018, 0, 0.046, z + 0.009)
   for (const side of [-1, 1]) {
     box(m.wall, 0.12, h, d, side * (w / 2 + 0.06), h / 2, 0)
     box(m.oak, 0.018, 0.092, d, side * (w / 2 - 0.009), 0.046, 0)
   }
   build()
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.56, 0.48), m.sign)
-  sign.position.set(0, 2.3, -d / 2 + 0.012)
-  root.add(sign)
+  return z
 }
 
 function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, quality: Quality) {
@@ -44,9 +52,10 @@ function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeomet
   }
   for (const table of [store.island, store.featured]) {
     const z = table.z + 0.85
-    box(m.metal, table.width, 0.032, 0.045, 0, h - 0.016, z)
+    box(m.metal, table.width, 0.032, 0.045, table.x, h - 0.016, z)
     const axis = new THREE.Vector3(0, -1, -0.28).normalize()
-    for (const x of [-1, 0, 1]) {
+    for (const offset of [-1, 0, 1]) {
+      const x = table.x + offset
       box(m.metal, 0.033, 0.115, 0.033, x, h - 0.087, z)
       fixture(new THREE.Vector3(x, h - 0.18, z), axis, 0.071, 0.18)
     }
@@ -64,14 +73,27 @@ function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeomet
   }
 }
 
-/** 创建独立展厅子树，不触碰书籍、相机或渲染器；切换场景时调用返回的释放函数。 */
-export function createEnvironment(scene: THREE.Scene, quality: Quality, mood: StageMood): () => void {
+/** 创建展厅，统一管理室内几何体、材质和灯光。 */
+export function createEnvironment(
+  scene: THREE.Scene,
+  quality: Quality,
+  mood: StageMood,
+  wall: HTMLCanvasElement,
+  slots: BookSlot[],
+) {
   const root = new THREE.Group()
   root.name = 'modern-bookstore'
-  const palette = createMaterials(quality, mood)
+  const palette = createMaterials(quality, mood, slots)
   const cube = new THREE.BoxGeometry()
   const shadows = quality !== 'low'
-  addRoom(root, palette.materials, cube, shadows)
+  const wallZ = addRoom(root, palette.materials, cube, shadows)
+  const map = new THREE.CanvasTexture(wall)
+  map.colorSpace = THREE.SRGBColorSpace
+  const paper = new THREE.MeshBasicMaterial({ map, color: mood === 'obsidian' ? 0xdac6ae : 0xffffff })
+  const stickers = new THREE.Mesh(new THREE.PlaneGeometry(wallSize.width, wallSize.height), paper)
+  stickers.position.set(0, store.height - wallSize.height / 2, wallZ + 0.005)
+  stickers.userData.region = 'wall'
+  root.add(stickers)
   addFixtures(root, palette.materials, cube, quality)
   addShelves(root, palette.materials, quality, cube)
 
@@ -95,8 +117,10 @@ export function createEnvironment(scene: THREE.Scene, quality: Quality, mood: St
   root.add(fill, key, key.target)
   scene.add(root)
 
-  return () => {
+  function dispose() {
     root.removeFromParent()
+    map.dispose()
+    paper.dispose()
     const geometries = new Set<THREE.BufferGeometry>()
     root.traverse(node => {
       if (node instanceof THREE.Mesh) geometries.add(node.geometry)
@@ -106,5 +130,11 @@ export function createEnvironment(scene: THREE.Scene, quality: Quality, mood: St
     key.dispose()
     palette.dispose()
     root.clear()
+  }
+  return {
+    dispose,
+    refreshWall: () => {
+      map.needsUpdate = true
+    },
   }
 }

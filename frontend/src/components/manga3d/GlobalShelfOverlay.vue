@@ -30,12 +30,6 @@ const modes = {
   arc: '弧形',
   'modern-bookstore': '现代书店',
 } as const
-const modeIcons: Record<ShelfMode, ShelfIconName> = {
-  gallery: 'gallery',
-  spine: 'spine',
-  arc: 'arc',
-  'modern-bookstore': 'modern-bookstore',
-}
 const prefs = reactive(preferences())
 if (props.initialSource) prefs.source = props.initialSource
 if (props.initialMode) prefs.mode = props.initialMode
@@ -46,6 +40,9 @@ const query = ref(state.query)
 const notice = ref('')
 const panel = ref<'search' | 'settings' | null>(null)
 const modern = computed(() => prefs.mode === 'modern-bookstore')
+const walking = ref(false)
+const storeReady = ref(false)
+const storeRef = ref<{ openEditor: () => void }>()
 const touring = ref(false)
 const hovered = shallowRef<ShelfBookData | null>(null)
 const selected = shallowRef<ShelfBookData | null>(null)
@@ -60,19 +57,8 @@ const pages = computed(() => Math.max(1, Math.ceil(total.value / SHELF_PAGE_SIZE
 const loading = ref(false)
 const failed = ref(false)
 const focused = computed(() => books.value.find(book => book.id === focusId.value))
-const caption = computed(() => hovered.value ?? focused.value)
-const themeLabel = computed(() =>
-  modern.value ? (prefs.mood === 'obsidian' ? '暖光' : '日光') : prefs.mood === 'obsidian' ? '胡桃木' : '原木',
-)
-const themeAction = computed(() =>
-  modern.value
-    ? prefs.mood === 'alabaster'
-      ? '切换暖光'
-      : '切换日光'
-    : prefs.mood === 'alabaster'
-      ? '切换夜间胡桃木'
-      : '切换日间原木',
-)
+const caption = computed(() => (prefs.mode === 'spine' && hovered.value ? null : (hovered.value ?? focused.value)))
+const themeAction = computed(() => prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木')
 const visibleMode = computed(() => {
   const mode = prefs.mode
   return mode === 'gallery' || mode === 'spine' || mode === 'arc' ? mode : null
@@ -151,12 +137,29 @@ function switchSource(source: ShelfSource) {
   panel.value = null
   notice.value = ''
 }
+// 通过原有切换流程保存各来源的浏览位置，不能直接覆盖偏好。
+const sourceChoice = computed({ get: () => prefs.source, set: switchSource })
 function setMode(mode: ShelfMode) {
   if (mode === prefs.mode) return
+  walking.value = false
   selected.value = null
   hovered.value = null
   focusId.value = state.focusId
   prefs.mode = mode
+}
+function prepareSceneSwitch() {
+  stopTour()
+  panel.value = null
+}
+function toggleWalking() {
+  prepareSceneSwitch()
+  state.modernView = undefined
+  walking.value = !walking.value
+}
+function openSpine(book?: ShelfBookData) {
+  prepareSceneSwitch()
+  setMode('spine')
+  if (book) focus(book)
 }
 function toggleMood() {
   prefs.mood = prefs.mood === 'alabaster' ? 'obsidian' : 'alabaster'
@@ -219,6 +222,7 @@ function stopTour() {
   touring.value = false
 }
 function tour() {
+  walking.value = false
   panel.value = null
   touring.value = true
   function advance() {
@@ -251,13 +255,14 @@ async function navigate(to: RouteLocationRaw) {
   }
 }
 function onKey(e: KeyboardEvent) {
-  if (e.isComposing) return
+  if (e.isComposing || root.value?.querySelector('dialog[open]')) return
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopImmediatePropagation()
     if (touring.value) stopTour()
     else if (selected.value) selected.value = null
     else if (panel.value) togglePanel(panel.value)
+    else if (modern.value && walking.value) toggleWalking()
     else emit('close')
     return
   }
@@ -326,7 +331,7 @@ onBeforeUnmount(() => {
     <div
       ref="root"
       class="global-shelf-overlay"
-      :class="{ light: prefs.mood === 'alabaster', touring, 'modern-scene': modern }"
+      :class="{ light: modern ? prefs.storeLight !== 'night' : prefs.mood === 'alabaster', touring, 'modern-scene': modern }"
       role="dialog"
       aria-modal="true"
       aria-label="全屏 3D 书架"
@@ -367,6 +372,11 @@ onBeforeUnmount(() => {
           </div>
           <ModernBookstoreScene
             v-else-if="modern"
+            ref="storeRef"
+            v-model:walking="walking"
+            :lighting="prefs.storeLight"
+            :finish="prefs.finish"
+            @available="storeReady = $event"
             :books="books"
             :pin-ids="pinIds"
             :mood="prefs.mood"
@@ -375,6 +385,8 @@ onBeforeUnmount(() => {
             :initial-view="state.modernView?.id === focusId ? state.modernView.view : undefined"
             :touring="touring"
             @remember-view="state.modernView = $event"
+            @open-spine="openSpine"
+            @open-wall="prepareSceneSwitch"
             @hover-change="hovered = $event"
             @select="select"
           />
@@ -403,30 +415,34 @@ onBeforeUnmount(() => {
               <button class="icon-btn" aria-label="退出书架" @click="emit('close')">
                 <ShelfIcon name="back" :size="18" />
               </button>
-              <span class="brand">{{ modern ? '现代书店' : '我的书架' }}</span>
               <span class="divider" aria-hidden="true" />
-              <div class="source-switch" role="group" aria-label="书架来源">
-                <button
-                  v-for="(label, key) in sources"
-                  :key="key"
-                  :aria-pressed="prefs.source === key"
-                  @click="switchSource(key)"
-                >
-                  <ShelfIcon :name="sourceIcons[key]" :size="14" />
-                  <span>{{ label }}</span>
-                </button>
-              </div>
+              <label class="choice">
+                <ShelfIcon :name="sourceIcons[prefs.source]" :size="15" />
+                <select v-model="sourceChoice" aria-label="书架来源">
+                  <option v-for="(label, key) in sources" :key="key" :value="key">{{ label }}</option>
+                </select>
+              </label>
+              <span class="meta-count num">{{ total }} {{ prefs.source === 'doujin' ? '本' : '部' }}</span>
             </div>
 
             <div class="pill-group">
-              <span class="theme-chip">{{ themeLabel }}</span>
-              <button class="icon-btn" :title="themeAction" :aria-label="themeAction" @click="toggleMood">
-                <ShelfIcon :name="prefs.mood === 'alabaster' ? 'moon' : 'sun'" :size="16" />
+              <button
+                v-if="modern && storeReady"
+                class="ghost-btn"
+                :aria-pressed="walking"
+                :aria-label="walking ? '退出逛店，返回全景' : '第一人称逛店'"
+                :title="walking ? '点击地面移动，拖动环顾，再次点击退出' : '第一人称逛店'"
+                @click="toggleWalking"
+              >
+                <ShelfIcon :name="walking ? 'back' : 'walk'" :size="16" />
+                <span class="btn-label">{{ walking ? '退出逛店' : '逛店' }}</span>
               </button>
               <button
                 class="ghost-btn"
                 title="搜索书架 (/)"
-                :aria-pressed="panel === 'search' || !!state.query"
+                aria-label="搜索与筛选"
+                :aria-expanded="panel === 'search'"
+                :aria-pressed="panel === 'search' || !!state.query || !!state.author"
                 @click="togglePanel('search')"
               >
                 <ShelfIcon name="search" :size="15" />
@@ -435,6 +451,7 @@ onBeforeUnmount(() => {
               <button
                 class="ghost-btn"
                 aria-label="书架设置"
+                :aria-expanded="panel === 'settings'"
                 :aria-pressed="panel === 'settings'"
                 @click="togglePanel('settings')"
               >
@@ -443,35 +460,6 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </header>
-
-          <!-- 紧凑元信息悬浮微胶囊：常驻显示数量、作者与排序筛选 -->
-          <section class="meta-bar">
-            <div class="meta-pill">
-              <span class="meta-count num"
-                >{{ sources[prefs.source] }} · {{ total }} {{ prefs.source === 'doujin' ? '本' : '部' }}</span
-              >
-              <button v-if="state.query" class="term" @click="resetQuery">
-                <span>{{ state.query }}</span>
-                <ShelfIcon name="close" :size="12" />
-              </button>
-              <span class="divider-sm" aria-hidden="true" />
-              <select
-                v-if="prefs.source === 'doujin'"
-                v-model="state.author"
-                aria-label="筛选同人志作者"
-                @change="state.page = 1"
-              >
-                <option value="">全部作者 · {{ authors.reduce((sum, g) => sum + g.count, 0) }} 本</option>
-                <option v-for="group in authors" :key="group.author" :value="group.author">
-                  {{ group.author }} · {{ group.count }}
-                </option>
-              </select>
-              <select v-model="state.sort" aria-label="排序" @change="state.page = 1">
-                <option value="updated">{{ prefs.source === 'doujin' ? '最近入库' : '最近更新' }}</option>
-                <option value="title">按书名</option>
-              </select>
-            </div>
-          </section>
 
           <!-- 按需展开的搜索 / 设置悬浮面板 -->
           <Transition name="panel-fade">
@@ -488,6 +476,21 @@ onBeforeUnmount(() => {
                 />
                 <button class="primary-btn compact">查找</button>
               </form>
+              <select
+                v-if="prefs.source === 'doujin'"
+                v-model="state.author"
+                aria-label="筛选同人志作者"
+                @change="state.page = 1"
+              >
+                <option value="">全部作者</option>
+                <option v-for="group in authors" :key="group.author" :value="group.author">
+                  {{ group.author }} · {{ group.count }}
+                </option>
+              </select>
+              <select v-model="state.sort" aria-label="排序" @change="state.page = 1">
+                <option value="updated">{{ prefs.source === 'doujin' ? '最近入库' : '最近更新' }}</option>
+                <option value="title">按书名</option>
+              </select>
               <button v-if="state.query || state.author" class="ghost-btn compact" @click="clearFilters">清空</button>
               <button
                 class="ghost-btn compact"
@@ -498,13 +501,29 @@ onBeforeUnmount(() => {
               </button>
             </section>
             <section v-else-if="panel === 'settings'" class="tools-panel">
-              <label class="field-item">
-                <span>书房</span>
-                <select v-model="prefs.mood">
-                  <option value="alabaster">{{ modern ? '日光' : '日间原木' }}</option>
-                  <option value="obsidian">{{ modern ? '暖光' : '夜间胡桃木' }}</option>
-                </select>
-              </label>
+              <template v-if="modern">
+                <label class="field-item">
+                  <span>照明</span>
+                  <select v-model="prefs.storeLight">
+                    <option value="day">日间</option>
+                    <option value="afternoon">午后</option>
+                    <option value="night">深夜</option>
+                  </select>
+                </label>
+                <label class="field-item">
+                  <span>家具</span>
+                  <select v-model="prefs.finish">
+                    <option value="oak">浅橡木</option>
+                    <option value="walnut">胡桃木</option>
+                    <option value="ash">白蜡木</option>
+                  </select>
+                </label>
+                <button v-if="storeReady" class="ghost-btn compact" @click="storeRef?.openEditor()">布置书店</button>
+              </template>
+              <button v-else class="ghost-btn compact" @click="toggleMood">
+                <ShelfIcon :name="prefs.mood === 'alabaster' ? 'moon' : 'sun'" :size="16" />
+                {{ themeAction }}
+              </button>
               <label class="field-item">
                 <span>画质</span>
                 <select v-model="prefs.quality">
@@ -521,7 +540,20 @@ onBeforeUnmount(() => {
                 <ShelfIcon name="play" :size="12" />
                 <span>自动展示</span>
               </button>
-              <button class="primary-btn compact" @click="panel = null">完成</button>
+              <details v-if="modern" class="sticker-credits">
+                <summary>墙贴署名</summary>
+                <a href="https://piapro.net/intl/en_character.html" target="_blank" rel="noopener">原画：KEI</a>
+                · 贴纸改编，限非商业使用 ·
+                <a href="https://creativecommons.org/licenses/by-nc/3.0/" target="_blank" rel="noopener"
+                  >CC BY-NC 3.0</a
+                >
+                <div>Hatsune Miku, © Crypton Future Media, Inc. 2007</div>
+                <div>Kagamine Rin, © Crypton Future Media, Inc. 2007</div>
+                <div>Megurine Luka, © Crypton Future Media, Inc. 2009</div>
+              </details>
+              <button class="icon-btn sm" aria-label="关闭设置" @click="panel = null">
+                <ShelfIcon name="close" :size="15" />
+              </button>
             </section>
           </Transition>
         </div>
@@ -534,10 +566,11 @@ onBeforeUnmount(() => {
 
         <!-- 底部悬浮铭牌与模式/分页坞 -->
         <div class="chrome-bottom">
-          <div class="caption-pill" aria-live="polite">
+          <div v-if="caption || notice || (walking && modern)" class="caption-pill" aria-live="polite">
             <template v-if="notice">
               <span>{{ notice }}</span>
             </template>
+            <span v-else-if="walking && modern && !hovered">点地面移动 · 拖动环顾 · 点书架靠近</span>
             <template v-else-if="caption">
               <span class="cap-title">{{ caption.title }}</span>
               <span class="cap-vol num">{{ caption.volumeLabel }}</span>
@@ -553,19 +586,25 @@ onBeforeUnmount(() => {
                 <i :style="{ width: `${Math.round(caption.progress * 100)}%` }" />
               </span>
             </template>
-            <template v-else>
-              <ShelfIcon name="swipe" :size="13" />
-              <span>{{
-                modern ? '拖动切换视角 · 点选漫画' : prefs.instant ? '点选直接阅读' : '点选取书 · 拖动浏览'
-              }}</span>
-            </template>
           </div>
 
           <footer v-show="!touring" class="dock-pill">
-            <div class="modes" role="group" aria-label="书架模式">
-              <button v-for="(label, key) in modes" :key="key" :aria-pressed="key === prefs.mode" @click="setMode(key)">
-                <ShelfIcon :name="modeIcons[key]" :size="14" />
-                <span>{{ label }}</span>
+            <button v-if="state.query" class="term" :aria-label="`清除搜索：${state.query}`" @click="resetQuery">
+              <span>{{ state.query }}</span>
+              <ShelfIcon name="close" :size="12" />
+            </button>
+            <div class="mode-switch" role="group" aria-label="书架模式">
+              <button
+                v-for="(label, key) in modes"
+                :key="key"
+                type="button"
+                class="icon-btn"
+                :title="label"
+                :aria-label="label"
+                :aria-pressed="prefs.mode === key"
+                @click="setMode(key)"
+              >
+                <ShelfIcon :name="key" :size="20" />
               </button>
             </div>
             <template v-if="pages > 1">
@@ -706,7 +745,6 @@ onBeforeUnmount(() => {
 }
 
 .pill-group,
-.meta-pill,
 .tools-panel,
 .caption-pill,
 .dock-pill,
@@ -727,22 +765,6 @@ onBeforeUnmount(() => {
   border-radius: 999px;
 }
 
-.brand {
-  font-family: Georgia, 'Songti SC', 'Noto Serif SC', serif;
-  font-size: var(--mp-text-title, 1rem);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  padding-inline: 0.375rem 0.625rem;
-  white-space: nowrap;
-}
-
-.theme-chip {
-  font-size: var(--mp-text-caption, 0.75rem);
-  color: var(--ink-muted);
-  padding-inline: 0.625rem 0.25rem;
-  white-space: nowrap;
-}
-
 .divider {
   inline-size: 1px;
   block-size: 1.125rem;
@@ -751,18 +773,20 @@ onBeforeUnmount(() => {
   flex: none;
 }
 
-.divider-sm {
-  inline-size: 1px;
-  block-size: 0.875rem;
-  background: var(--line);
-  flex: none;
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 
-.source-switch,
-.modes {
-  display: flex;
-  align-items: center;
-  gap: 0.125rem;
+.choice select {
+  appearance: auto;
+  min-block-size: 2.125rem;
+  cursor: pointer;
 }
 
 button,
@@ -777,8 +801,6 @@ input[type='search'] {
   white-space: nowrap;
 }
 
-.source-switch button,
-.modes button,
 .ghost-btn,
 .primary-btn {
   display: inline-flex;
@@ -810,8 +832,6 @@ input[type='search'] {
   block-size: 1.875rem;
 }
 
-.source-switch button:hover,
-.modes button:hover,
 .ghost-btn:hover,
 .icon-btn:hover,
 select:hover {
@@ -847,28 +867,14 @@ button:disabled {
   cursor: default;
 }
 
-.meta-bar {
-  display: flex;
-  align-items: center;
-}
-
-.meta-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  padding: 0.25rem 0.625rem 0.25rem 0.875rem;
-  border-radius: 999px;
-  font-size: var(--mp-text-caption, 0.75rem);
-  max-inline-size: 100%;
-}
-
 .meta-count {
   color: var(--ink-muted);
+  padding-inline-end: 0.75rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 
-.meta-pill select {
+.tools-panel > select {
   appearance: auto;
   min-block-size: 1.625rem;
   padding-inline: 0.25rem 0.375rem;
@@ -1030,12 +1036,27 @@ input[type='search']::placeholder {
   max-inline-size: 100%;
 }
 
-.modes {
-  max-inline-size: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
+.mode-switch {
+  display: flex;
+  gap: 0.125rem;
 }
 
+.mode-switch .icon-btn {
+  inline-size: clamp(2rem, 9vw, 2.5rem);
+  block-size: clamp(2rem, 9vw, 2.5rem);
+}
+
+.sticker-credits {
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+.sticker-credits summary {
+  cursor: pointer;
+}
+.sticker-credits a {
+  color: inherit;
+  text-decoration: underline;
+}
 .modern-scene .stage-vignette {
   opacity: 0.32;
 }
@@ -1162,8 +1183,6 @@ input[type='search']::placeholder {
 }
 
 @media (max-width: 720px) {
-  .brand,
-  .theme-chip,
   .btn-label,
   .cap-author {
     display: none;
@@ -1175,8 +1194,6 @@ input[type='search']::placeholder {
     gap: 0.375rem;
   }
 
-  .source-switch button,
-  .modes button,
   .ghost-btn,
   .primary-btn {
     min-block-size: 2rem;
@@ -1184,37 +1201,17 @@ input[type='search']::placeholder {
     font-size: var(--mp-text-caption, 0.75rem);
   }
 
-  .modes button {
-    gap: 0.25rem;
-    padding-inline: clamp(0.18rem, 1vw, 0.5rem);
-  }
-
-  .meta-pill select {
+  .tools-panel > select {
     max-inline-size: 7.5rem;
   }
 
   .dock-pill {
-    inline-size: 100%;
     border-radius: 18px;
     padding: 0.25rem 0.375rem;
   }
 
-  .dock-pill .divider {
-    display: none;
-  }
-
-  .modes {
-    inline-size: 100%;
-    justify-content: space-between;
-  }
-
-  .pager {
-    inline-size: 100%;
-    justify-content: center;
-  }
-
   .pager input[type='range'] {
-    flex: 1;
+    inline-size: clamp(2rem, 12vw, 5rem);
   }
 
   .tools-panel {
@@ -1224,19 +1221,21 @@ input[type='search']::placeholder {
   }
 }
 
-@media (max-width: 540px) {
-  .modes button span,
-  .source-switch button span {
-    font-size: var(--mp-text-micro, 0.6875rem);
+@media (max-width: 420px) {
+  .dock-pill .divider,
+  .pager input[type='range'] {
+    display: none;
   }
-  .modes button :deep(.shelf-icon) {
+}
+
+@media (max-width: 380px) {
+  .meta-count {
     display: none;
   }
 }
 
 @media (max-height: 520px) {
-  .caption-pill,
-  .meta-bar {
+  .caption-pill {
     display: none;
   }
 }

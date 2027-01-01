@@ -4,17 +4,28 @@ import type { ShelfBookData } from '../types'
 
 /** 只在当前来源的内存浏览记录中保留，不写入偏好。 */
 export interface StoreView {
-  region: DisplayRegion
+  region: DisplayRegion | 'overview'
   yaw: number
   pitch: number
   zoom: number
 }
 
 const { island, featured } = store
-// 岛台视角同时带入后方精选台，切换时沿中轴线向前推近。
-const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number }> = {
-  island: { eye: [0, 3.48, island.z + 3.15], look: [0, island.height, island.z - 0.58], fov: 57 },
-  featured: { eye: [0, 1.85, featured.z + 2.65], look: [0, featured.height + 0.29, featured.z], fov: 44 },
+// 全景以过道为中心；近景正对展台，平铺书从上方看，立式书从正面看。
+const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number; halfWidth: number }> = {
+  overview: { eye: [0, 2.85, 4.15], look: [0, 1.35, 0.1], fov: 54, halfWidth: 0.92 },
+  island: {
+    eye: [island.x, 3.65, island.z + 1.9],
+    look: [island.x, island.height, island.z + 0.12],
+    fov: 44,
+    halfWidth: 0.56,
+  },
+  featured: {
+    eye: [featured.x, 2.1, featured.z + 2.85],
+    look: [featured.x, featured.height + 0.08, featured.z],
+    fov: 54,
+    halfWidth: 0.62,
+  },
 }
 
 function pose(region: StoreView['region'], point?: Point): StoreView {
@@ -36,10 +47,23 @@ interface Controls {
   invalidate: () => void
   hover: (book: ShelfBookData | null) => void
   select: (book: ShelfBookData, view: StoreView) => void
-  change: (region: StoreView['region']) => void
+  openSpine?: (book?: ShelfBookData) => void
+  openWall?: () => void
 }
 
-export function createInteraction({ canvas, camera, scene, targets, invalidate, hover, select, change }: Controls) {
+type HitRegion = StoreView['region'] | 'spine' | 'wall'
+
+export function createInteraction({
+  canvas,
+  camera,
+  scene,
+  targets,
+  invalidate,
+  hover,
+  select,
+  openSpine,
+  openWall,
+}: Controls) {
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
   const pointers = new Map<number, THREE.Vector2>()
@@ -48,17 +72,18 @@ export function createInteraction({ canvas, camera, scene, targets, invalidate, 
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   let dragged = false
   let hovered: THREE.Mesh | undefined
-  let view = pose('island')
+  let view = pose('overview')
   let yaw = view.yaw,
     pitch = view.pitch,
     fov = 0
   const slot = (mesh: THREE.Mesh) => mesh.userData.slot as BookSlot
 
-  function highlight(mesh?: THREE.Mesh) {
+  function highlight(hit?: THREE.Mesh | HitRegion) {
+    canvas.style.cursor = hit ? 'pointer' : 'grab'
+    const mesh = typeof hit === 'string' ? undefined : hit
     if (hovered === mesh) return
     hovered = mesh
     hover(mesh ? slot(mesh).book : null)
-    canvas.style.cursor = mesh ? 'pointer' : 'grab'
     invalidate()
   }
 
@@ -71,7 +96,6 @@ export function createInteraction({ canvas, camera, scene, targets, invalidate, 
       pitch = view.pitch
       fov = 0
     }
-    change(view.region)
     invalidate()
   }
 
@@ -98,35 +122,39 @@ export function createInteraction({ canvas, camera, scene, targets, invalidate, 
     yaw = ease(yaw, view.yaw)
     pitch = ease(pitch, view.pitch)
     camera.rotation.set(pitch, yaw, 0, 'YXZ')
-    const base = Math.min(100, Math.max(anchor.fov, (anchor.fov * 1.18) / camera.aspect))
-    const targetFov = THREE.MathUtils.clamp(base / view.zoom, 13, 105)
+    // 按水平视野反推垂直视角，避免竖屏裁掉两侧的书。
+    const fit = THREE.MathUtils.radToDeg(2 * Math.atan(anchor.halfWidth / camera.aspect))
+    const targetFov = THREE.MathUtils.clamp(Math.max(anchor.fov, fit) / view.zoom, 13, 135)
     fov = fov ? ease(fov, targetFov) : targetFov
     camera.fov = fov
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
+    let booksMoved = false
     for (const mesh of targets) {
       const { position, rotationY, style } = slot(mesh)
       const lift = mesh === hovered ? 0.048 : 0
       const out = style === 'flat' ? 0 : lift
-      mesh.position.set(
-        ease(mesh.position.x, position[0] + out * Math.sin(rotationY)),
-        ease(mesh.position.y, position[1] + (style === 'flat' ? lift : 0)),
-        ease(mesh.position.z, position[2] + out * Math.cos(rotationY)),
-      )
+      const x = ease(mesh.position.x, position[0] + out * Math.sin(rotationY))
+      const y = ease(mesh.position.y, position[1] + (style === 'flat' ? lift : 0))
+      const z = ease(mesh.position.z, position[2] + out * Math.cos(rotationY))
+      if (x !== mesh.position.x || y !== mesh.position.y || z !== mesh.position.z) {
+        mesh.position.set(x, y, z)
+        booksMoved = true
+      }
     }
     if (moving) invalidate()
+    return booksMoved
   }
 
   function pick(e: PointerEvent) {
     const rect = canvas.getBoundingClientRect()
     cursor.set((2 * (e.clientX - rect.left)) / rect.width - 1, 1 - (2 * (e.clientY - rect.top)) / rect.height)
     ray.setFromCamera(cursor, camera)
-    const hit = ray.intersectObjects(targets, false)[0]
-    if (!hit) return
-    // 书架立柱、层板和岛台均会遮挡书本。
-    const first = ray.intersectObjects(scene.children, true)[0]
-    if (first && first.distance < hit.distance - 0.001) return
-    return hit.object as THREE.Mesh
+    // 只处理最前面的实体，柜门和台面共享父组上的区域标记。
+    const first = ray.intersectObjects(scene.children, true)[0]?.object
+    if (!first) return
+    if (first instanceof THREE.Mesh && first.userData.slot) return first
+    return (first.userData.region ?? first.parent?.userData.region) as HitRegion | undefined
   }
 
   function zoom(factor: number) {
@@ -173,8 +201,12 @@ export function createInteraction({ canvas, camera, scene, targets, invalidate, 
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
     highlight()
     if (e.type !== 'pointerup' || dragged || Math.hypot(origin.x - e.clientX, origin.y - e.clientY) >= 5) return
-    const mesh = pick(e)
-    if (mesh) select(slot(mesh).book, { ...view })
+    const hit = pick(e)
+    if (hit === 'spine') openSpine?.()
+    else if (hit === 'wall') openWall?.()
+    else if (typeof hit === 'string') navigate(pose(hit))
+    else if (hit?.userData.wallBook) openSpine?.(slot(hit).book)
+    else if (hit) select(slot(hit).book, { ...view })
   }
 
   const listeners = new AbortController()

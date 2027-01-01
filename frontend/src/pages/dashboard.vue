@@ -13,6 +13,7 @@ import {
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 
 import MangaDashboardView from '@/views/dashboard/MangaDashboardView.vue'
+import ShelfIcon from '@/components/manga3d/ShelfIcon.vue'
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
 
@@ -60,11 +61,7 @@ const sourceOptions: Array<{ value: ShelfSource; label: string; icon: string }> 
   { value: '115', label: '115 云', icon: 'mdi-cloud-outline' },
 ]
 
-const layoutOptions: Array<{ value: ShelfLayoutMode; label: string; icon: string }> = [
-  { value: 'gallery', label: '展廊', icon: 'mdi-view-carousel-outline' },
-  { value: 'spine', label: '书脊', icon: 'mdi-bookshelf' },
-  { value: 'arc', label: '弧形', icon: 'mdi-panorama-horizontal-outline' },
-]
+const layoutOptions = { gallery: '展廊', spine: '书脊', arc: '弧形' } as const
 
 watch(layoutMode, val => {
   try {
@@ -263,7 +260,7 @@ onBeforeUnmount(() => {
 
           <!-- 极简底部悬浮控制条 -->
           <div class="shelf-floating-bar">
-            <div class="shelf-floating-bar__info">
+            <div class="shelf-floating-bar__info" :class="{ 'is-hidden': layoutMode === 'spine' && hoveredBook }">
               <Transition name="spotlight-swap" mode="out-in">
                 <button
                   v-if="hoveredBook"
@@ -306,15 +303,16 @@ onBeforeUnmount(() => {
 
               <div class="dock-segment" role="group" aria-label="书架布局">
                 <button
-                  v-for="opt in layoutOptions"
-                  :key="opt.value"
+                  v-for="(label, mode) in layoutOptions"
+                  :key="mode"
                   type="button"
                   class="dock-btn"
-                  :aria-pressed="layoutMode === opt.value"
-                  @click="layoutMode = opt.value"
+                  :aria-label="label"
+                  :title="label"
+                  :aria-pressed="layoutMode === mode"
+                  @click="layoutMode = mode"
                 >
-                  <VIcon :icon="opt.icon" size="14" />
-                  <span>{{ opt.label }}</span>
+                  <ShelfIcon :name="mode" :size="19" />
                 </button>
               </div>
 
@@ -447,6 +445,10 @@ onBeforeUnmount(() => {
 
 .shelf-floating-bar__info {
   min-inline-size: 0;
+}
+
+.shelf-floating-bar__info.is-hidden {
+  visibility: hidden;
 }
 
 .shelf-floating-bar__controls,
