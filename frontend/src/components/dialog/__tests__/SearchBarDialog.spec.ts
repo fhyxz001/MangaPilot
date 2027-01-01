@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
-vi.mock('@/stores', () => ({ useUserStore: () => mocks.user }))
+vi.mock('@/stores', () => ({
+  useUserStore: () => mocks.user,
+  useGlobalSettingsStore: () => ({ get: () => true }),
+}))
 vi.mock('@/api/manga', () => ({ mangaApi: { listSeries: mocks.local } }))
 vi.mock('@/api/mangaU115', () => ({ mangaU115Api: { listIndexSeries: mocks.cloud } }))
 
