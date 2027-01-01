@@ -56,15 +56,24 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
       stubs: {
         teleport: true,
         VIcon: true,
-        CabinetRoom: { name: 'CabinetRoom', props: ['books'], template: '<div />' },
+        MangaShelf3D: { name: 'MangaShelf3D', props: ['books'], template: '<div />' },
         BookPreview: { name: 'BookPreview', props: ['book'], template: '<div />' },
       },
     },
   })
   try {
     await flushPromises()
-    expect(wrapper.text()).toContain('全部作者 · 25 本')
-    const shelf = () => wrapper.getComponent({ name: 'CabinetRoom' })
+    expect(wrapper.text()).toContain('25 本')
+    expect(wrapper.find('[aria-label="筛选同人志作者"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="搜索与筛选"]').trigger('click')
+    const authorFilter = () => wrapper.get('[aria-label="筛选同人志作者"]')
+    expect((authorFilter().element as HTMLSelectElement).value).toBe('')
+    expect(
+      authorFilter()
+        .findAll('option')
+        .map(option => option.text()),
+    ).toEqual(['全部作者', 'A · 24', 'B · 1'])
+    const shelf = () => wrapper.getComponent({ name: 'MangaShelf3D' })
     expect(shelf().props('books')).toHaveLength(24)
     await wrapper.get('[aria-label="下一页"]').trigger('click')
     await flushPromises()
@@ -74,10 +83,10 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     expect(wrapper.text()).toContain('2/2')
     expect(shelf().props('books')[0].author).toBe('B')
     expect(shelf().props('books')[0].title).toBe('秋')
-    await wrapper.get('[aria-label="筛选同人志作者"]').setValue('A')
+    await authorFilter().setValue('A')
     await flushPromises()
     expect(shelf().props('books')).toHaveLength(24)
-    await wrapper.get('[aria-label="筛选同人志作者"]').setValue('B')
+    await authorFilter().setValue('B')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
       params: { page: 1, count: 24, q: 'pages:>0 author:"B"$', sort: 'title' },
