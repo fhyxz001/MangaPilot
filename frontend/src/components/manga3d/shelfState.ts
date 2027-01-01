@@ -1,7 +1,8 @@
 import type { Router } from 'vue-router'
+import type { StoreView } from './modernBookstore/interaction'
 import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './types'
 
-export type ShelfMode = ShelfLayoutMode | 'room' | 'featured' | 'bookstore'
+export type ShelfMode = ShelfLayoutMode | 'modern-bookstore'
 export type Quality = 'low' | 'standard' | 'high'
 /** 浏览位置保留在内存中，不将搜索词、作者和阅读轨迹写入持久存储。 */
 export interface Position {
@@ -10,6 +11,7 @@ export interface Position {
   author: string
   sort: 'updated' | 'title'
   focusId: string
+  modernView?: { id: string; view: StoreView }
 }
 export const positions = new Map<ShelfSource, Position>()
 export function startAt(source: ShelfSource): Position {
@@ -39,17 +41,21 @@ export function takeReturn() {
   return value
 }
 
-const modes = ['gallery', 'spine', 'arc', 'room', 'featured', 'bookstore'] as const
+const modes = ['gallery', 'spine', 'arc', 'modern-bookstore'] as const
 const sources = ['local', '115', 'doujin'] as const
 export function preferences() {
-  let mode: ShelfMode = 'room',
+  let mode: ShelfMode = 'gallery',
     source: ShelfSource = 'local',
     mood: StageMood = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'obsidian' : 'alabaster',
     quality: Quality = 'standard',
     instant = false
   let pins: ShelfBookData[] = []
   try {
-    mode = modes.find(m => m === localStorage.getItem('mp-3d-layout-mode')) ?? mode
+    const savedMode = localStorage.getItem('mp-3d-layout-mode')
+    mode =
+      savedMode === 'bookstore' || savedMode === 'featured'
+        ? 'modern-bookstore'
+        : (modes.find(m => m === savedMode) ?? mode)
     source = sources.find(s => s === localStorage.getItem('mp-3d-source')) ?? source
     const saved = JSON.parse(localStorage.getItem('mp-room-v1') || '{}')
     if (saved.mood === 'obsidian' || saved.mood === 'alabaster') mood = saved.mood

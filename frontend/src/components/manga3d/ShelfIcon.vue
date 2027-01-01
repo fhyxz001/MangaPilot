@@ -17,13 +17,10 @@ export type ShelfIconName =
   | 'play'
   | 'stop'
   | 'check'
-  | 'arrange'
-  | 'room'
   | 'gallery'
   | 'spine'
   | 'arc'
-  | 'featured'
-  | 'bookstore'
+  | 'modern-bookstore'
   | 'local'
   | 'cloud'
   | 'doujin'
@@ -112,13 +109,6 @@ defineProps<{
     <template v-else-if="name === 'check'">
       <path d="M5 12.5l4.6 4.6L19 7.6" />
     </template>
-    <template v-else-if="name === 'arrange'">
-      <path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3" />
-    </template>
-    <template v-else-if="name === 'room'">
-      <rect x="4" y="4" width="16" height="16" rx="2" />
-      <path d="M4 12h16M9 4v8M15 12v8" />
-    </template>
     <template v-else-if="name === 'gallery'">
       <rect x="3.5" y="6" width="5" height="12" rx="1" />
       <rect x="10" y="4.5" width="6.5" height="15" rx="1" />
@@ -135,14 +125,8 @@ defineProps<{
       <rect x="9.2" y="5.5" width="5.6" height="8" rx="1" />
       <path d="M4.2 8.2l1.8 5.2M19.8 8.2l-1.8 5.2" />
     </template>
-    <template v-else-if="name === 'featured'">
-      <path d="M4 19h16" />
-      <rect x="6.5" y="5" width="11" height="11" rx="1.2" />
-      <path d="M9.5 19l1-3h3l1 3M12 2.5v1" />
-    </template>
-    <template v-else-if="name === 'bookstore'">
-      <path d="M3 20.5h18M4.5 20V9.5h15V20M3 9.5h18L12 3z" />
-      <path d="M8 12v5M12 12v5M16 12v5" />
+    <template v-else-if="name === 'modern-bookstore'">
+      <path d="M3 20h18M4 20V4h16v16M4 8h16M9 8v12M15 8v12M4 14h5m6 0h5" />
     </template>
     <template v-else-if="name === 'local'">
       <path d="M5 4.5h10.5A2.5 2.5 0 0 1 18 7v12.5H7.5A2.5 2.5 0 0 0 5 22z" />

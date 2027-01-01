@@ -8,23 +8,27 @@ beforeEach(() => {
   takeReturn()
 })
 
-it('默认打开藏书室，仅使用本机保存的主题和画质', () => {
-  localStorage.setItem('mp-3d-layout-mode', 'featured')
+it('默认打开展廊，保留本机保存的主题和画质', () => {
   localStorage.setItem('mp-room-v1', JSON.stringify({ mood: 'obsidian', quality: 'high', instant: true }))
   expect(preferences()).toMatchObject({
-    mode: 'featured',
+    mode: 'gallery',
     source: 'local',
     mood: 'obsidian',
     quality: 'high',
     instant: true,
   })
   localStorage.setItem('mp-room-v1', '{bad')
-  expect(preferences()).toMatchObject({ mode: 'featured', mood: 'alabaster', quality: 'standard' })
+  expect(preferences()).toMatchObject({ mode: 'gallery', mood: 'alabaster', quality: 'standard' })
 })
 
-it('允许恢复持久化的书店模式', () => {
-  localStorage.setItem('mp-3d-layout-mode', 'bookstore')
-  expect(preferences().mode).toBe('bookstore')
+it.each([
+  ['room', 'gallery'],
+  ['bookstore', 'modern-bookstore'],
+  ['featured', 'modern-bookstore'],
+  ['modern-bookstore', 'modern-bookstore'],
+])('恢复模式 %s 到 %s', (saved, current) => {
+  localStorage.setItem('mp-3d-layout-mode', saved)
+  expect(preferences().mode).toBe(current)
 })
 
 it('精选只缓存可展示书目，不写入摘要、进度和带参数的图片地址', () => {
@@ -65,10 +69,10 @@ it('仅从本次阅读返回原始路由时恢复书架', () => {
       return () => {}
     },
   } as unknown as Router
-  rememberReader(router, 'local', 'room')
+  rememberReader(router, 'local', 'modern-bookstore')
   callbacks[0]({ path: '/manga/reader', fullPath: '/manga/reader?id=1' }, { path: '/manga', fullPath: '/manga' })
   expect(takeReturn()).toBeUndefined()
   callbacks[0]({ path: '/manga', fullPath: '/manga' }, { path: '/manga/reader', fullPath: '/manga/reader?id=1' })
-  expect(takeReturn()).toMatchObject({ path: '/manga', source: 'local', mode: 'room' })
+  expect(takeReturn()).toMatchObject({ path: '/manga', source: 'local', mode: 'modern-bookstore' })
   expect(takeReturn()).toBeUndefined()
 })
