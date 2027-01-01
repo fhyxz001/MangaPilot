@@ -4,6 +4,8 @@ import { generateFrontCoverCanvas } from './coverArt'
 import { planModernBookstoreLayout, regions, type DisplayRegion } from './modernBookstore/layout'
 import type { createInteraction, StoreView } from './modernBookstore/interaction'
 import { createStoreScene } from './modernBookstore/scene'
+import { createShelfRuntime } from './shelfRuntime'
+import { useShelfRuntime } from './useShelfRuntime'
 import WallEditor from './modernBookstore/WallEditor.vue'
 import type { Quality } from './shelfState'
 import type { ShelfBookData, StageMood } from './types'
@@ -18,18 +20,21 @@ const props = withDefaults(
     focusId?: string
     initialView?: StoreView
     touring?: boolean
+    paused?: boolean
   }>(),
   { mood: 'alabaster', quality: 'standard', focusId: '' },
 )
 const emit = defineEmits<{
   'hover-change': [book: ShelfBookData | null]
   'open-spine': [book?: ShelfBookData]
+  'open-layout': [mode: 'gallery' | 'arc', book?: ShelfBookData]
   'open-wall': []
   'remember-view': [record: { id: string; view: StoreView }]
   select: [book: ShelfBookData]
 }>()
 
-const canvas = ref<HTMLCanvasElement>()
+const runtime = useShelfRuntime(createShelfRuntime)
+const host = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof WallEditor>>()
 const gallery = ref<HTMLElement>()
 const fallback = ref(false)
@@ -45,6 +50,19 @@ const sections = computed(() =>
 let scene: ReturnType<typeof createStoreScene> | undefined
 let controls: ReturnType<typeof createInteraction> | undefined
 let clicked = ''
+
+/** 切换布局前由上层同步读取镜头；无 WebGL 时不覆盖已有的有效记录。 */
+defineExpose({
+  snapshot: () => controls?.snapshot(),
+  openEditor: () => editor.value?.open(),
+})
+
+function openDisplay(region: DisplayRegion) {
+  const books = sections.value.find(section => section.region === region)?.books
+  // 精选会改变展台分布，不能直接用目录下标推断当前书的位置。
+  const anchor = books?.find(book => book.id === props.focusId) ?? books?.[0]
+  emit('open-layout', region === 'island' ? 'gallery' : 'arc', anchor)
+}
 
 function cleanup() {
   controls = undefined
@@ -70,14 +88,16 @@ function focus(id: string) {
     ?.scrollIntoView?.({ block: 'center' })
 }
 function build() {
-  if (!canvas.value || !editor.value?.board || fallback.value) return
+  if (!host.value || !editor.value?.board || fallback.value) return
   try {
     scene ??= createStoreScene(
-      canvas.value,
+      runtime,
+      host.value,
       editor.value.board,
       {
         hover: book => emit('hover-change', book),
         openSpine: book => emit('open-spine', book),
+        openDisplay,
         openWall: () => {
           emit('open-wall')
           editor.value?.open()
@@ -85,9 +105,11 @@ function build() {
         select,
       },
       showFallback,
+      props.quality,
+      props.paused,
     )
     const saved = controls?.snapshot() ?? props.initialView
-    controls = scene.rebuild(slots.value, props.quality, props.mood)
+    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds)
     if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))
       controls.restore(saved)
     else focus(props.focusId)
@@ -97,6 +119,10 @@ function build() {
 }
 onMounted(build)
 watch([slots, () => props.quality, () => props.mood], build)
+watch(
+  () => props.paused,
+  value => scene?.pause(value),
+)
 watch(
   () => props.focusId,
   id => {
@@ -168,15 +194,20 @@ onBeforeUnmount(() => observer?.disconnect())
 <template>
   <div class="modern-store">
     <WallEditor v-if="!fallback" ref="editor" @refresh="scene?.refreshWall()" />
-    <canvas
+    <div
       v-if="!fallback"
-      ref="canvas"
+      ref="host"
       class="showroom"
-      aria-label="现代书店，点击后墙编辑贴纸，点击两侧书架进入书脊模式，点击展台靠近，点击地板返回全景，拖动旋转，滚轮或双指缩放"
+      role="group"
+      aria-label="现代书店，点击书籍预览，点击后墙编辑贴纸，两侧书架进入书脊，中央岛台进入展廊，精选台进入弧形，点击地板返回全景，拖动旋转，滚轮或双指缩放"
     />
     <div v-else ref="gallery" class="gallery">
       <section v-for="section in sections" :key="section.region" :data-region="section.region">
-        <h3>{{ regions[section.region] }}</h3>
+        <h3>
+          <button type="button" @click="openDisplay(section.region)">
+            {{ regions[section.region] }} · {{ section.region === 'island' ? '进入展廊' : '进入弧形' }} ›
+          </button>
+        </h3>
         <div class="shelf">
           <button
             v-for="book in section.books"

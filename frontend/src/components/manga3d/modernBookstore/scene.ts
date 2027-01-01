@@ -1,46 +1,51 @@
 import * as THREE from 'three'
+import { sampleShelfFrame } from '../shelfMetrics'
 import type { Quality } from '../shelfState'
+import type { ShelfRuntime } from '../shelfRuntime'
 import type { StageMood } from '../types'
 import { createBooks } from './books'
 import { createEnvironment } from './environment'
 import { createInteraction } from './interaction'
 import type { BookSlot } from './layout'
 
-type Events = Pick<Parameters<typeof createInteraction>[0], 'hover' | 'select' | 'openSpine' | 'openWall'>
+type Events = Pick<
+  Parameters<typeof createInteraction>[0],
+  'hover' | 'select' | 'openSpine' | 'openDisplay' | 'openWall'
+>
 
-/** 一个挂载周期只创建一个上下文；换画质或目录时重建其内部资源。 */
+/** 只拥有本层的建筑、展品、镜头和事件，不持有渲染器的销毁权。 */
 export function createStoreScene(
-  canvas: HTMLCanvasElement,
+  runtime: ShelfRuntime,
+  host: HTMLElement,
   wall: HTMLCanvasElement,
   events: Events,
   fallback: () => void,
+  initialQuality: Quality,
+  paused: boolean,
 ) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false })
+  const layer = runtime.attach(host, { draw, resize, fallback }, initialQuality, paused)
+  if (!layer) throw new Error('WebGL2 unavailable')
+  const { renderer, invalidate } = layer
+  const canvas = renderer.domElement
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(56, 1, 0.04, 35)
   let books: ReturnType<typeof createBooks> | undefined
   let controls: ReturnType<typeof createInteraction> | undefined
   let environment: ReturnType<typeof createEnvironment> | undefined
-  let observer: ResizeObserver | undefined
-  let raf = 0
+  let previousQuality: Quality | undefined
+  let previousMood: StageMood | undefined
+  let previousSlots: BookSlot[] | undefined
   let last = 0
   let disposed = false
 
-  function invalidate() {
-    if (!disposed && !raf) raf = requestAnimationFrame(draw)
-  }
   function draw(time: number) {
-    raf = 0
     if (disposed || !canvas.clientWidth || !canvas.clientHeight) return
-    try {
-      const booksMoved = controls?.update(Math.min(0.05, (time - last) / 1000))
-      if (booksMoved && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
-      last = time
-      books?.update(camera)
-      renderer.render(scene, camera)
-    } catch {
-      fallback()
-    }
+    const booksMoved = controls?.update(Math.min(0.05, (time - last) / 1000))
+    if (booksMoved && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
+    last = time
+    books?.update(camera)
+    renderer.render(scene, camera)
+    if (import.meta.env.DEV) sampleShelfFrame('modern-bookstore', renderer.info)
   }
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas
@@ -50,41 +55,34 @@ export function createStoreScene(
     renderer.setSize(width, height, false)
     invalidate()
   }
-  function clear() {
-    controls?.dispose()
-    controls = undefined
-    books?.dispose()
-    books = undefined
-    environment?.dispose()
-    environment = undefined
-    scene.clear()
-  }
-  function rebuild(slots: BookSlot[], quality: Quality, mood: StageMood) {
-    clear()
+  function reconcile(slots: BookSlot[], quality: Quality, mood: StageMood, pinIds?: ReadonlySet<string>) {
+    runtime.covers.setQuality(quality)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, { low: 1, standard: 1.5, high: 2 }[quality]))
     renderer.shadowMap.enabled = quality !== 'low'
     // 投影光源固定，镜头运动、封面和墙贴更新不改变投影轮廓。
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
     renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
-    environment = createEnvironment(scene, quality, mood, wall, slots)
-    books = createBooks(scene, slots, quality, invalidate)
-    controls = createInteraction({ ...events, canvas, camera, scene, targets: books.targets, invalidate })
+    if (!environment || previousQuality !== quality || previousMood !== mood) {
+      environment?.dispose()
+      environment = createEnvironment(scene, quality, mood, wall, slots)
+    } else if (previousSlots !== slots) environment.updateCatalog(slots)
+    if (!books || previousQuality !== quality) {
+      controls?.dispose()
+      books?.dispose()
+      books = createBooks(scene, slots, quality, invalidate, runtime.covers, pinIds)
+      controls = createInteraction({ ...events, canvas, camera, scene, targets: books.targets, invalidate })
+    } else if (slots !== previousSlots) books.reconcile(slots, pinIds)
+    previousQuality = quality
+    previousMood = mood
+    previousSlots = slots
     resize()
-    return controls
+    return controls!
   }
-  function lost(event: Event) {
-    event.preventDefault()
-    fallback()
-  }
-  canvas.addEventListener('webglcontextlost', lost)
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(resize)
-    observer.observe(canvas)
-  } else window.addEventListener('resize', resize)
 
   return {
-    rebuild,
+    reconcile,
+    pause: layer.pause,
     refreshWall() {
       environment?.refreshWall()
       invalidate()
@@ -92,13 +90,11 @@ export function createStoreScene(
     dispose() {
       if (disposed) return
       disposed = true
-      cancelAnimationFrame(raf)
-      observer?.disconnect()
-      window.removeEventListener('resize', resize)
-      canvas.removeEventListener('webglcontextlost', lost)
-      clear()
-      renderer.dispose()
-      renderer.forceContextLoss()
+      layer.release()
+      controls?.dispose()
+      books?.dispose()
+      environment?.dispose()
+      scene.clear()
     },
   }
 }

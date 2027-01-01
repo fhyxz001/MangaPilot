@@ -52,3 +52,53 @@ it.each([1440 / 900, 390 / 844])('宽高比 %f 下全景与两个近景都能看
   }
   controls.dispose()
 })
+
+it.each(['island', 'featured'] as const)('点 %s 台面进入布局，前方的书仍优先预览，切换可还原镜头', region => {
+  const canvas = document.createElement('canvas')
+  canvas.setPointerCapture = vi.fn()
+  canvas.hasPointerCapture = () => false
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 400))
+  const camera = new THREE.PerspectiveCamera(56, 1, 0.04, 35)
+  const scene = new THREE.Scene()
+  const group = new THREE.Group()
+  group.userData.region = region
+  const surface = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())
+  group.add(surface)
+  scene.add(group)
+  const openDisplay = vi.fn()
+  const select = vi.fn()
+  const controls = createInteraction({
+    canvas,
+    camera,
+    scene,
+    targets: [],
+    invalidate: vi.fn(),
+    hover: vi.fn(),
+    select,
+    openDisplay,
+  })
+  const saved = { region, yaw: 0, pitch: 0, zoom: 1.3 }
+  controls.restore(saved)
+  controls.update(0)
+  group.position.copy(camera.position)
+  group.position.z -= 4
+  function click() {
+    scene.updateMatrixWorld()
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas.dispatchEvent(new MouseEvent(type, { clientX: 200, clientY: 200 }))
+    }
+  }
+  click()
+  expect(openDisplay).toHaveBeenCalledWith(region)
+  expect(controls.snapshot()).toEqual(saved)
+  const book = surface.clone()
+  book.userData.slot = { book: books[0] }
+  book.position.z = 1
+  group.add(book)
+  click()
+  expect(select).toHaveBeenCalledWith(books[0], saved)
+  expect(openDisplay).toHaveBeenCalledTimes(1)
+  controls.dispose()
+  surface.geometry.dispose()
+  surface.material.dispose()
+})

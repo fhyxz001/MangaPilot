@@ -96,19 +96,39 @@ function shelfLining(source: HTMLCanvasElement) {
 }
 
 // 台面在世界坐标中投影。只画柔和的底部遮蔽，书本悬起时不会留下实心黑块。
-function counterMap(source: HTMLCanvasElement, slots: BookSlot[], region: DisplayRegion, resolution: number) {
+function counterMap(source: HTMLCanvasElement, region: DisplayRegion, resolution: number) {
   const table = store[region]
   const pixels = resolution / table.width
   const height = Math.round(table.depth * pixels)
-  return paint(resolution, height, ctx => {
+  const canvas = document.createElement('canvas')
+  canvas.width = resolution
+  canvas.height = height
+  const ctx = canvas.getContext('2d')!
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  let previous = ''
+  function update(slots: BookSlot[]) {
+    // 只比较阴影轮廓；书名、封面和阅读进度不会触发台面重绘。
+    const local = slots.filter(slot => slot.region === region)
+    const signature = JSON.stringify(
+      local.map(({ position, rotationY, width, style, height, depth }) => [
+        position,
+        rotationY,
+        width,
+        style === 'flat' ? height : depth,
+      ]),
+    )
+    if (signature === previous) return
+    previous = signature
+    ctx.save()
+    ctx.clearRect(0, 0, resolution, height)
     ctx.drawImage(source, 0, 0, resolution, height)
     ctx.translate(resolution / 2, height / 2)
     ctx.scale(pixels, pixels)
     ctx.fillStyle = '#4a2b1730'
     ctx.shadowBlur = pixels * 0.034
     ctx.shadowColor = '#362211b0'
-    for (const slot of slots) {
-      if (slot.region !== region) continue
+    for (const slot of local) {
       const d = slot.style === 'flat' ? slot.height : slot.depth
       ctx.save()
       ctx.translate(slot.position[0] - table.x, slot.position[2] - table.z)
@@ -116,7 +136,10 @@ function counterMap(source: HTMLCanvasElement, slots: BookSlot[], region: Displa
       ctx.fillRect(-slot.width / 2, -d / 2, slot.width, d)
       ctx.restore()
     }
-  })
+    ctx.restore()
+    map.needsUpdate = true
+  }
+  return { map, update }
 }
 
 function nameplate(region: DisplayRegion) {
@@ -150,14 +173,19 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
   lining.wrapS = lining.wrapT = THREE.RepeatWrapping
   lining.repeat.set(wallShelf.bays, wallShelf.rows)
   const resolution = { low: 384, standard: 640, high: 896 }[quality]
-  const island = counterMap(source, slots, 'island', resolution)
-  const featured = counterMap(source, slots, 'featured', resolution)
-  island.anisotropy = featured.anisotropy = anisotropy
+  const island = counterMap(source, 'island', resolution)
+  const featured = counterMap(source, 'featured', resolution)
+  island.map.anisotropy = featured.map.anisotropy = anisotropy
+  function updateCatalog(next: BookSlot[]) {
+    island.update(next)
+    featured.update(next)
+  }
+  updateCatalog(slots)
   const islandTag = nameplate('island')
   const featuredTag = nameplate('featured')
   const materials = {
-    island: new THREE.MeshStandardMaterial({ map: island, roughness: 0.62 }),
-    featured: new THREE.MeshStandardMaterial({ map: featured, roughness: 0.62 }),
+    island: new THREE.MeshStandardMaterial({ map: island.map, roughness: 0.62 }),
+    featured: new THREE.MeshStandardMaterial({ map: featured.map, roughness: 0.62 }),
     islandTag: new THREE.MeshBasicMaterial({ map: islandTag }),
     featuredTag: new THREE.MeshBasicMaterial({ map: featuredTag }),
     wall: new THREE.MeshStandardMaterial({ color: dark ? 0xd5cfc3 : 0xf7f4ec, roughness: 0.94 }),
@@ -174,10 +202,11 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
   }
   return {
     materials,
+    updateCatalog,
     dispose() {
       Object.values(materials).forEach(material => material.dispose())
       grain.dispose()
-      for (const map of [floor, lining, island, featured, islandTag, featuredTag]) map.dispose()
+      for (const map of [floor, lining, island.map, featured.map, islandTag, featuredTag]) map.dispose()
     },
   }
 }

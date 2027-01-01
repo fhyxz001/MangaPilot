@@ -133,6 +133,7 @@ export function createEnvironment(
   }
   return {
     dispose,
+    updateCatalog: palette.updateCatalog,
     refreshWall: () => {
       map.needsUpdate = true
     },

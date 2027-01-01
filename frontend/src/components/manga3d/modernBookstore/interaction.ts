@@ -48,6 +48,7 @@ interface Controls {
   hover: (book: ShelfBookData | null) => void
   select: (book: ShelfBookData, view: StoreView) => void
   openSpine?: (book?: ShelfBookData) => void
+  openDisplay?: (region: DisplayRegion) => void
   openWall?: () => void
 }
 
@@ -62,6 +63,7 @@ export function createInteraction({
   hover,
   select,
   openSpine,
+  openDisplay,
   openWall,
 }: Controls) {
   const ray = new THREE.Raycaster()
@@ -204,6 +206,7 @@ export function createInteraction({
     const hit = pick(e)
     if (hit === 'spine') openSpine?.()
     else if (hit === 'wall') openWall?.()
+    else if ((hit === 'island' || hit === 'featured') && openDisplay) openDisplay(hit)
     else if (typeof hit === 'string') navigate(pose(hit))
     else if (hit?.userData.wallBook) openSpine?.(slot(hit).book)
     else if (hit) select(slot(hit).book, { ...view })

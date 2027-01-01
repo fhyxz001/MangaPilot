@@ -1,3 +1,4 @@
+import { bookAppearance } from '../bookAppearance'
 import type { ShelfBookData } from '../types'
 
 /** 面向展厅时左侧为平铺岛台，右侧为立式精选台，中间留出通道。 */
@@ -40,19 +41,6 @@ export interface BookSlot {
 
 const columns = 6
 
-// 由书目 ID 固定开本与摆放偏差，换画质、切换主题不会让书本跳位。
-function edition(id: string) {
-  let seed = 5381
-  for (const char of id) seed = Math.imul(seed, 33) ^ char.charCodeAt(0)
-  const variation = (bit: number) => ((seed >>> bit) & 15) / 7.5 - 1
-  const scale = 1 + variation(0) * 0.032
-  return {
-    size: { width: 0.395 * scale, height: 0.58 * scale, depth: 0.078 + variation(4) * 0.012 },
-    turn: variation(8) * 0.045,
-    offset: variation(12) * 0.014,
-  }
-}
-
 /** 每页 24 本：精选台一排、岛台三排。优先展示本页已加入精选的书，不改变目录顺序。 */
 export function planModernBookstoreLayout(
   books: ShelfBookData[],
@@ -70,7 +58,10 @@ export function planModernBookstoreLayout(
   let face = 0,
     flat = 0
   return page.map((book): BookSlot => {
-    const { size, turn, offset } = edition(book.id)
+    const { w, h, d, leanZ, zJitter } = bookAppearance(book)
+    const size = { width: w / 4, height: h / 4, depth: d / 4 }
+    const turn = leanZ * 5
+    const offset = zJitter * 0.23
     if (display.has(book)) {
       const x = ((face++ - (display.size - 1) / 2) * featured.width) / columns
       return {

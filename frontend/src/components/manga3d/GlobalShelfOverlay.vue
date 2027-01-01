@@ -13,6 +13,8 @@ import {
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
 import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
+import type { StoreView } from './modernBookstore/interaction'
+import { provideShelfRuntime } from './useShelfRuntime'
 import ShelfIcon, { type ShelfIconName } from './ShelfIcon.vue'
 import type { ShelfBookData, ShelfSource } from './types'
 
@@ -22,14 +24,17 @@ const BookPreview = defineAsyncComponent(() => import('./BookPreview.vue'))
 const props = defineProps<{ initialSource?: ShelfSource; initialMode?: ShelfMode }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
+provideShelfRuntime()
 const sources = { local: '本地', '115': '115 云', doujin: '同人志' } as const
 const sourceIcons: Record<ShelfSource, ShelfIconName> = { local: 'local', '115': 'cloud', doujin: 'doujin' }
 const modes = {
-  gallery: '展廊',
-  spine: '书脊',
-  arc: '弧形',
   'modern-bookstore': '现代书店',
+  spine: '书脊',
+  gallery: '展廊',
+  arc: '弧形',
 } as const
+const modeOrder = Object.keys(modes) as ShelfMode[]
+const modeHistory = reactive<ShelfMode[]>([])
 const prefs = reactive(preferences())
 if (props.initialSource) prefs.source = props.initialSource
 if (props.initialMode) prefs.mode = props.initialMode
@@ -42,8 +47,25 @@ const panel = ref<'search' | 'settings' | null>(null)
 const modern = computed(() => prefs.mode === 'modern-bookstore')
 const walking = ref(false)
 const storeReady = ref(false)
-const storeRef = ref<{ openEditor: () => void }>()
+const storeRef = ref<{ openEditor: () => void; snapshot: () => StoreView | undefined }>()
 const touring = ref(false)
+const controlsAwake = ref(true)
+let hideTimer: ReturnType<typeof setTimeout> | undefined
+const quiet = computed(
+  () => !controlsAwake.value && !panel.value && !failed.value && books.value.length > 0 && !touring.value,
+)
+function revealControls() {
+  controlsAwake.value = true
+  clearTimeout(hideTimer)
+  hideTimer = setTimeout(() => {
+    controlsAwake.value = false
+  }, 2600)
+}
+// 不在浏览书籍时反复唤起界面，也不拦截画布拖拽。
+function onEdge(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || event.buttons || selected.value || touring.value) return
+  if (event.clientY < 72 || window.innerHeight - event.clientY < 86) revealControls()
+}
 const hovered = shallowRef<ShelfBookData | null>(null)
 const selected = shallowRef<ShelfBookData | null>(null)
 const focusId = ref(state.focusId)
@@ -56,9 +78,11 @@ const total = ref(0)
 const pages = computed(() => Math.max(1, Math.ceil(total.value / SHELF_PAGE_SIZE)))
 const loading = ref(false)
 const failed = ref(false)
-const focused = computed(() => books.value.find(book => book.id === focusId.value))
+const pendingPage = computed(() => loading.value || failed.value)
+watch([panel, touring, () => prefs.mode, books], revealControls)
+const focused = computed(() => books.value.find(book => book.id === state.focusId))
 const caption = computed(() => (prefs.mode === 'spine' && hovered.value ? null : (hovered.value ?? focused.value)))
-const themeAction = computed(() => prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木')
+const themeAction = computed(() => (prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木'))
 const visibleMode = computed(() => {
   const mode = prefs.mode
   return mode === 'gallery' || mode === 'spine' || mode === 'arc' ? mode : null
@@ -68,7 +92,12 @@ let timer: ReturnType<typeof setInterval> | undefined
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let oldOverflow = ''
 let previousFocus: HTMLElement | null = null
+function captureView(id = state.focusId) {
+  const view = storeRef.value?.snapshot?.()
+  if (view) state.modernView = { id, view }
+}
 function remember() {
+  captureView()
   positions.set(prefs.source, { ...state })
 }
 function save() {
@@ -85,7 +114,7 @@ function center(book: ShelfBookData) {
 }
 function focus(book: ShelfBookData) {
   focusId.value = book.id
-  center(book)
+  state.focusId = book.id
 }
 async function load() {
   const token = ++sequence
@@ -103,7 +132,10 @@ async function load() {
     const found = books.value.find(book => book.id === state.focusId)
     if (found) focus(found)
     else if (state.query && books.value[0]) focus(books.value[0])
-    else state.focusId = ''
+    else {
+      state.focusId = ''
+      if (state.modernView?.id) state.modernView = undefined
+    }
   } catch {
     if (token === sequence) failed.value = true
   } finally {
@@ -120,15 +152,23 @@ function requestAuthors() {
         notice.value = '作者列表暂不可用，仍可按书名搜索。'
       })
 }
-watch([() => prefs.source, () => state.page, () => state.query, () => state.author, () => state.sort], () => {
-  resetFocus()
-  void load()
-  requestAuthors()
-})
+watch(
+  [() => prefs.source, () => state.page, () => state.query, () => state.author, () => state.sort],
+  ([source], [previous]) => {
+    if (source === previous) state.modernView = undefined
+    resetFocus()
+    void load()
+    requestAuthors()
+  },
+)
 function switchSource(source: ShelfSource) {
   if (prefs.source === source) return
   clearTimeout(searchTimer)
   remember()
+  modeHistory.length = 0
+  books.value = []
+  stopTour()
+  walking.value = false
   prefs.source = source
   state.modernView = undefined
   Object.assign(state, positions.get(source) ?? startAt(source))
@@ -139,13 +179,25 @@ function switchSource(source: ShelfSource) {
 }
 // 通过原有切换流程保存各来源的浏览位置，不能直接覆盖偏好。
 const sourceChoice = computed({ get: () => prefs.source, set: switchSource })
-function setMode(mode: ShelfMode) {
+function setMode(mode: ShelfMode, book?: ShelfBookData, back = false) {
   if (mode === prefs.mode) return
+  if (modern.value) captureView(book?.id)
+  if (!back) {
+    modeHistory.push(prefs.mode)
+    if (modeHistory.length > 32) modeHistory.shift()
+  }
+  if (panel.value === 'search') applySearch()
+  prepareSceneSwitch()
   walking.value = false
   selected.value = null
   hovered.value = null
+  if (book) state.focusId = book.id
   focusId.value = state.focusId
   prefs.mode = mode
+}
+function previousMode() {
+  const mode = modeHistory.pop()
+  if (mode) setMode(mode, undefined, true)
 }
 function prepareSceneSwitch() {
   stopTour()
@@ -155,11 +207,6 @@ function toggleWalking() {
   prepareSceneSwitch()
   state.modernView = undefined
   walking.value = !walking.value
-}
-function openSpine(book?: ShelfBookData) {
-  prepareSceneSwitch()
-  setMode('spine')
-  if (book) focus(book)
 }
 function toggleMood() {
   prefs.mood = prefs.mood === 'alabaster' ? 'obsidian' : 'alabaster'
@@ -255,18 +302,21 @@ async function navigate(to: RouteLocationRaw) {
   }
 }
 function onKey(e: KeyboardEvent) {
-  if (e.isComposing || root.value?.querySelector('dialog[open]')) return
+  if (e.isComposing || e.defaultPrevented || root.value?.querySelector('dialog[open]')) return
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopImmediatePropagation()
+    if (e.repeat) return
     if (touring.value) stopTour()
     else if (selected.value) selected.value = null
     else if (panel.value) togglePanel(panel.value)
     else if (modern.value && walking.value) toggleWalking()
+    else if (modeHistory.length) previousMode()
     else emit('close')
     return
   }
   if (e.key === 'Tab') {
+    revealControls()
     const scope = selected.value ? root.value?.querySelector('.preview-host') : root.value
     const controls = Array.from(
       scope?.querySelectorAll<HTMLElement>(
@@ -284,9 +334,12 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (
-    e.target instanceof HTMLInputElement ||
-    e.target instanceof HTMLSelectElement ||
-    e.target instanceof HTMLTextAreaElement
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    (e.target instanceof HTMLElement &&
+      (e.target.isContentEditable || e.target.closest('input,select,textarea,[role="textbox"],[role="slider"]')))
   )
     return
   if (selected.value) {
@@ -296,7 +349,12 @@ function onKey(e: KeyboardEvent) {
     }
     return
   }
-  if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
+  if (!panel.value && /^[1-4]$/.test(e.key)) {
+    e.preventDefault()
+    if (!e.repeat) setMode(modeOrder[Number(e.key) - 1])
+    return
+  }
+  if (e.key === '/') {
     e.preventDefault()
     stopTour()
     togglePanel('search')
@@ -307,6 +365,7 @@ function onKey(e: KeyboardEvent) {
   }
 }
 onMounted(() => {
+  revealControls()
   previousFocus = document.activeElement as HTMLElement
   oldOverflow = document.body.style.overflow
   document.body.style.overflow = 'hidden'
@@ -316,6 +375,7 @@ onMounted(() => {
   requestAuthors()
 })
 onBeforeUnmount(() => {
+  clearTimeout(hideTimer)
   sequence++
   clearTimeout(searchTimer)
   stopTour()
@@ -331,13 +391,17 @@ onBeforeUnmount(() => {
     <div
       ref="root"
       class="global-shelf-overlay"
-      :class="{ light: modern ? prefs.storeLight !== 'night' : prefs.mood === 'alabaster', touring, 'modern-scene': modern }"
+      :class="{
+        light: modern ? prefs.storeLight !== 'night' : prefs.mood === 'alabaster',
+        touring,
+        'modern-scene': modern,
+      }"
       role="dialog"
       aria-modal="true"
       aria-label="全屏 3D 书架"
       tabindex="-1"
     >
-      <div class="shelf-shell" :inert="!!selected">
+      <div class="shelf-shell" :class="{ quiet }" :inert="!!selected" @pointermove="onEdge" @focusin="revealControls">
         <!-- 沉浸式全屏舞台，无矩形硬边切口 -->
         <div class="stage">
           <div v-if="loading || failed || !books.length" class="empty" role="status">
@@ -371,7 +435,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <ModernBookstoreScene
-            v-else-if="modern"
+            v-if="books.length && modern"
+            v-show="!pendingPage"
+            :paused="pendingPage || !!selected"
             ref="storeRef"
             v-model:walking="walking"
             :lighting="prefs.storeLight"
@@ -385,20 +451,21 @@ onBeforeUnmount(() => {
             :initial-view="state.modernView?.id === focusId ? state.modernView.view : undefined"
             :touring="touring"
             @remember-view="state.modernView = $event"
-            @open-spine="openSpine"
+            @open-spine="setMode('spine', $event)"
+            @open-layout="setMode"
             @open-wall="prepareSceneSwitch"
             @hover-change="hovered = $event"
             @select="select"
           />
           <MangaShelf3D
-            v-else-if="visibleMode"
-            :key="prefs.source"
+            v-else-if="books.length && visibleMode"
+            v-show="!pendingPage"
             :layout-mode="visibleMode"
             :stage-mood="prefs.mood"
             :quality="prefs.quality"
             :focus-id="focusId"
             :books="books"
-            :paused="!!selected || !!panel"
+            :paused="pendingPage || !!selected || !!panel"
             @hover-change="hovered = $event"
             @center-change="center"
             @select="select"
@@ -408,7 +475,7 @@ onBeforeUnmount(() => {
         <!-- 极轻边缘暗角，使悬浮胶囊融入建筑书房光线 -->
         <div class="stage-vignette" aria-hidden="true" />
 
-        <!-- 顶部悬浮胶囊栏 -->
+        <!-- 键盘聚焦、触摸提示条或鼠标靠近边缘时唤回操作。 -->
         <div v-show="!touring" class="chrome-top">
           <header class="floating-row">
             <div class="pill-group">
@@ -566,7 +633,11 @@ onBeforeUnmount(() => {
 
         <!-- 底部悬浮铭牌与模式/分页坞 -->
         <div class="chrome-bottom">
-          <div v-if="caption || notice || (walking && modern)" class="caption-pill" aria-live="polite">
+          <div
+            v-if="notice || (caption && (hovered || !quiet)) || (walking && modern && !quiet)"
+            class="caption-pill"
+            aria-live="polite"
+          >
             <template v-if="notice">
               <span>{{ notice }}</span>
             </template>
@@ -588,19 +659,32 @@ onBeforeUnmount(() => {
             </template>
           </div>
 
-          <footer v-show="!touring" class="dock-pill">
+          <button v-if="quiet" class="wake-handle" tabindex="-1" aria-label="显示书架控件" @click="revealControls">
+            <span v-if="state.query || state.author">筛选中</span>
+          </button>
+          <footer v-show="!touring" class="dock-pill" @pointerdown="revealControls">
             <button v-if="state.query" class="term" :aria-label="`清除搜索：${state.query}`" @click="resetQuery">
               <span>{{ state.query }}</span>
               <ShelfIcon name="close" :size="12" />
             </button>
+            <button
+              v-if="modeHistory.length"
+              class="icon-btn sm"
+              aria-label="返回上一模式"
+              title="返回上一模式 (Esc)"
+              @click="previousMode"
+            >
+              <ShelfIcon name="back" :size="16" />
+            </button>
             <div class="mode-switch" role="group" aria-label="书架模式">
               <button
-                v-for="(label, key) in modes"
+                v-for="(key, index) in modeOrder"
                 :key="key"
                 type="button"
                 class="icon-btn"
-                :title="label"
-                :aria-label="label"
+                :title="`${modes[key]} (${index + 1})`"
+                :aria-label="modes[key]"
+                :aria-keyshortcuts="String(index + 1)"
                 :aria-pressed="prefs.mode === key"
                 @click="setMode(key)"
               >
@@ -736,6 +820,44 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
+.floating-row,
+.dock-pill {
+  transition: opacity 180ms ease;
+}
+.quiet .floating-row:not(:has(:focus-visible)),
+.quiet .dock-pill:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+.quiet .floating-row:not(:has(:focus-visible)) .pill-group {
+  pointer-events: none;
+}
+.quiet .dock-pill:not(:has(:focus-visible)) {
+  position: absolute;
+  inset-block-end: 0;
+}
+.quiet .chrome-bottom:has(.dock-pill :focus-visible) .wake-handle {
+  display: none;
+}
+.wake-handle {
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-inline-size: 5rem;
+  min-block-size: 2.75rem;
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+.wake-handle::after {
+  content: '';
+  inline-size: 2.75rem;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--glass-strong);
+  box-shadow: 0 1px 4px #0006;
+}
+
 .floating-row {
   display: flex;
   align-items: center;
@@ -744,10 +866,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.pill-group,
 .tools-panel,
-.caption-pill,
-.dock-pill,
 .stop-pill {
   pointer-events: auto;
   background: var(--glass);
@@ -755,6 +874,17 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow);
   backdrop-filter: blur(18px) saturate(1.18);
   -webkit-backdrop-filter: blur(18px) saturate(1.18);
+}
+
+.pill-group,
+.caption-pill,
+.dock-pill {
+  pointer-events: auto;
+  background: var(--glass);
+  box-shadow: 0 2px 10px #0001;
+}
+.caption-pill {
+  pointer-events: none;
 }
 
 .pill-group {
@@ -1045,6 +1175,10 @@ input[type='search']::placeholder {
   inline-size: clamp(2rem, 9vw, 2.5rem);
   block-size: clamp(2rem, 9vw, 2.5rem);
 }
+.mode-switch .icon-btn[aria-pressed='true'] {
+  background: linear-gradient(currentColor, currentColor) center bottom 3px / 14px 2px no-repeat;
+  color: var(--ink);
+}
 
 .sticker-credits {
   font-size: 0.75rem;
@@ -1250,6 +1384,8 @@ input[type='search']::placeholder {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .floating-row,
+  .dock-pill,
   .panel-fade-enter-active,
   .panel-fade-leave-active,
   button {

@@ -10,10 +10,11 @@ vi.mock('../coverArt', () => ({
   isUnreadBook: () => false,
 }))
 
-it('降级书脊仅抬升当前书并显示介绍，点击才选书，离开或切换模式时收起', async () => {
+it('降级书脊仅抬升当前书并提示书名和卷号，点击才选书，离开或切换模式时收起', async () => {
   const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
-  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
+  const scroll = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
   const local: ShelfBookData = {
     id: '1',
     seriesId: 1,
@@ -48,8 +49,11 @@ it('降级书脊仅抬升当前书并显示介绍，点击才选书，离开或�
     const [first, second] = wrapper.findAll('.fallback-book')
     await first.trigger('mouseenter')
     expect(first.classes()).toContain('is-peak')
-    expect(wrapper.get('.spine-card').text()).toContain('一次海边旅行')
-    expect(wrapper.get('.spine-card').text()).toContain('已读 50%')
+    const hint = wrapper.get('[role="status"]')
+    expect(hint.text()).toContain('灯塔')
+    expect(hint.text()).toContain('3 卷')
+    expect(hint.text()).not.toContain('一次海边旅行')
+    expect(hint.find('progress').exists()).toBe(false)
     expect(wrapper.emitted('select')).toBeUndefined()
     await first.trigger('click')
     expect(wrapper.emitted('select')?.[0]).toEqual([books[0], 0])
@@ -58,8 +62,16 @@ it('降级书脊仅抬升当前书并显示介绍，点击才选书，离开或�
     await second.trigger('focus')
     expect(wrapper.get('.spine-card').text()).toContain('海风')
     expect(wrapper.get('.spine-card').text()).not.toContain('/private/')
-    await wrapper.setProps({ layoutMode: 'gallery' })
+    scroll.mockClear()
+    await wrapper.setProps({ layoutMode: 'gallery', focusId: '2' })
+    await nextTick()
     expect(wrapper.find('.spine-card').exists()).toBe(false)
+    // 模式和目标同帧改变时，不要先滚到旧书或在下一帧再次跳动。
+    expect(scroll.mock.contexts).toEqual([wrapper.findAll('.fallback-book')[1].element])
+    expect(wrapper.emitted('center-change')?.at(-1)).toEqual([books[1]])
+    await wrapper.setProps({ layoutMode: 'arc' })
+    expect(scroll.mock.contexts.at(-1)).toBe(wrapper.findAll('.fallback-book')[1].element)
+    expect(wrapper.emitted('select')).toHaveLength(1)
   } finally {
     wrapper.unmount()
     context.mockRestore()

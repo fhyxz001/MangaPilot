@@ -1,15 +1,17 @@
+import { bookAppearance } from '../bookAppearance'
+import { getObiPalette } from '../coverArt'
 import type { BookSlot } from './layout'
 
 /** 用书目 ID 产生稳定的随机装帧，翻页、换光和真实封面到达时沿用同一套参数。 */
 export function jacketFinish(slot: BookSlot, pinned: boolean) {
-  let seed = 2166136261
-  for (const char of slot.book.id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619)
-  seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b)
+  const { wrapped, highlight, aged, roughness, featuredBand, hasObi } = bookAppearance(slot.book)
   return {
-    wrapped: (seed & 255) < 102,
-    highlight: 0.24 + ((seed >>> 8) & 255) / 500,
-    aged: ((seed >>> 16) & 3) === 0,
-    band: pinned ? '收藏推荐' : slot.region === 'featured' && (seed & 0x40000) ? '店主精选' : '',
+    wrapped,
+    highlight,
+    aged,
+    roughness,
+    band: pinned ? '收藏推荐' : slot.region === 'featured' && featuredBand ? '店主精选' : hasObi ? '全新未读' : '',
+    obiInk: getObiPalette(slot.book).bg,
   }
 }
 
@@ -24,7 +26,7 @@ export function printJacketFinish(canvas: HTMLCanvasElement, finish: Finish, spi
   ctx.resetTransform()
   const { band, wrapped, highlight } = finish
   if (band) {
-    const ink = band === '收藏推荐' ? '#99382e' : '#29534b'
+    const ink = band === '全新未读' ? finish.obiInk : band === '收藏推荐' ? '#99382e' : '#29534b'
     // 窄腰封避开缺图书衣的作者和卷号，书脊两边只露折口，保留竖排作者名。
     const y = h * 0.784
     const thickness = h * 0.084
