@@ -512,35 +512,8 @@ function planShelfLayout(books: ShelfBookData[]): BookSlotSpec[] {
   if (!n) return []
   const specs: BookSlotSpec[] = []
 
-  // 前景平積み平台：书量 >= 5 时取前 2~4 本做堆叠展示
-  const tableCount = n <= 4 ? 0 : Math.min(4, Math.max(2, Math.floor((n - 2) / 3)))
+  // 所有书统一按顺序陈列在墙面书架，不抽取子集放到前景平台。
   let cursor = 0
-
-  if (tableCount > 0) {
-    const gap = Math.min(0.84, (TABLE_W - 0.54) / tableCount)
-    const startX = TABLE_X - ((tableCount - 1) * gap) / 2
-    for (let i = 0; i < tableCount; i++) {
-      const book = books[cursor]
-      const dim = bookDimensions(book, cursor)
-      const stackHeight = 0.1 + (i % 2) * 0.055
-      const tilt = 0.28 // 约 16° 朝向读者，既像平積み又一眼看清封面
-      const cx = startX + i * gap
-      specs.push({
-        book,
-        index: cursor,
-        kind: 'table',
-        ...dim,
-        pos: new THREE.Vector3(
-          cx,
-          TABLE_TOP_Y + stackHeight + (dim.h * Math.sin(tilt)) / 2 + (dim.d * Math.cos(tilt)) / 2 + 0.004,
-          TABLE_Z + 0.04 + (i % 2 ? -0.08 : 0.08),
-        ),
-        rot: new THREE.Euler(-Math.PI / 2 + tilt, (i - (tableCount - 1) / 2) * -0.06, 0),
-        stackHeight,
-      })
-      cursor++
-    }
-  }
 
   const remaining = n - cursor
   // 主墙中层（黄金视线层）优先陈列完整正面封面
@@ -1796,7 +1769,8 @@ function handleVisibilityChange() {
 // ── WebGL 不可用时的日式书店 CSS 降级陈列 ────────────────
 const fallbackShelves = computed(() => {
   const rows: ShelfBookData[][] = []
-  const chunk = props.books.length > 14 ? 8 : 6
+  // 按固定展示容量连续排布，避免基于数量分组或遗漏书籍。
+  const chunk = 6
   for (let i = 0; i < props.books.length; i += chunk) {
     rows.push(props.books.slice(i, i + chunk))
   }
