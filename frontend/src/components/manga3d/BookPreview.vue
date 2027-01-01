@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { mangaApi } from '@/api/manga'
 import { mangaU115Api } from '@/api/mangaU115'
@@ -7,7 +7,11 @@ import { readerApi } from '@/api/mangaReader'
 import { useUserStore } from '@/stores'
 import { buildUserPermissionContext, hasItemPermission, PERMISSION_FEATURE } from '@/utils/permission'
 import { cloudVolumes, localVolumes, readingRoute, resumeVolume, type PreviewVolume } from './bookPreview'
+import { bookFlight } from './bookFlight'
+import type { BookOrigin } from './sceneHandoff'
+import type { CoverCache } from './coverCache'
 import {
+  drawRealImageOnFrontCover,
   drawRealImageOnSpine,
   generateBackCoverCanvas,
   generateFrontCoverCanvas,
@@ -21,7 +25,16 @@ import {
 import ShelfIcon from './ShelfIcon.vue'
 import type { ShelfBookData, StageMood } from './types'
 
-const props = defineProps<{ book: ShelfBookData; instant: boolean; pinned: boolean; mood: StageMood }>()
+const props = defineProps<{
+  book: ShelfBookData
+  instant: boolean
+  pinned: boolean
+  mood: StageMood
+  origin?: BookOrigin
+  fromSpine?: boolean
+  covers?: CoverCache
+  still?: boolean
+}>()
 const emit = defineEmits<{ close: []; navigate: [to: RouteLocationRaw]; step: [dir: -1 | 1]; pin: [] }>()
 const user = useUserStore()
 const canSearch = computed(() =>
@@ -42,6 +55,32 @@ const primary = computed(() => resumeVolume(volumes.value, latest.value))
 const expanded = ref(false)
 const list = ref<HTMLElement>()
 const dialog = ref<HTMLElement>()
+const model = ref<HTMLElement>()
+let flight: ReturnType<typeof bookFlight>
+const returning = ref(false)
+let completeReturn: (() => void) | undefined
+watch(
+  () => props.still,
+  still => {
+    if (!still) return
+    flight?.stop()
+    completeReturn?.()
+  },
+)
+function moveBook(origin?: BookOrigin, done?: () => void) {
+  if (props.still || props.instant || !origin || !dialog.value || !model.value) return false
+  // 先读取飞行中的实时矩阵，再取消上一段；快速按 Esc 时从当前位置反向。
+  const next = bookFlight(dialog.value, model.value, origin, !!props.fromSpine)
+  if (!next) return false
+  flight?.stop()
+  flight = next
+  returning.value = !!done
+  completeReturn = done
+  flight.play(returning.value, done)
+  return true
+}
+defineExpose({ putBack: (origin: BookOrigin, done: () => void) => moveBook(origin, done) })
+onMounted(() => moveBook(props.origin))
 const turn = ref(22)
 const zoom = ref(1)
 const dragging = ref(false)
@@ -56,6 +95,7 @@ let dragOrigin = 0
 let dragAngle = 0
 function startTurn(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
+  flight?.stop()
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   dragging.value = true
   dragOrigin = event.clientX
@@ -65,25 +105,42 @@ function drag(event: PointerEvent) {
   if (dragging.value && event.isPrimary) turn.value = dragAngle + (event.clientX - dragOrigin) * 0.85
 }
 function scale(step: number) {
+  flight?.stop()
   zoom.value = Math.min(1.5, Math.max(0.75, zoom.value + step))
 }
 function resetView() {
   turn.value = 22
   zoom.value = 1
 }
+const unsubscribe = new WeakMap<HTMLElement, () => void>()
 const vJacket = {
   mounted(face: HTMLElement, { value }: { value: 'front' | 'back' | 'spine' }) {
     const draw = { front: generateFrontCoverCanvas, back: generateBackCoverCanvas, spine: generateSpineCanvas }[value]
     const canvas = draw(props.book)
     face.prepend(canvas)
-    if (value === 'spine' && props.book.coverUrl) {
+    if (value !== 'back' && props.covers && props.book.coverUrl) {
+      const paint = value === 'front' ? drawRealImageOnFrontCover : drawRealImageOnSpine
+      unsubscribe.set(
+        face,
+        props.covers.request(props.book.coverUrl, -2, image => {
+          if (image && canvas.isConnected) paint(canvas, image)
+        }),
+      )
+    } else if (value === 'spine' && props.book.coverUrl) {
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         if (canvas.isConnected && img.naturalWidth) drawRealImageOnSpine(canvas, img)
       }
       img.src = props.book.coverUrl
+      unsubscribe.set(face, () => {
+        img.onload = null
+        img.removeAttribute('src')
+      })
     }
+  },
+  beforeUnmount(face: HTMLElement) {
+    unsubscribe.get(face)?.()
   },
 }
 const vObi = {
@@ -175,6 +232,7 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => {
+  flight?.stop()
   generation++
 })
 </script>
@@ -183,7 +241,8 @@ onBeforeUnmount(() => {
   <div
     ref="dialog"
     class="preview"
-    :class="{ light: mood === 'alabaster' }"
+    :class="{ light: mood === 'alabaster', still }"
+    :inert="returning"
     role="dialog"
     aria-modal="true"
     :aria-label="book.title"
@@ -191,11 +250,13 @@ onBeforeUnmount(() => {
     @click.self="emit('close')"
     @wheel.stop
   >
+    <div class="scrim" aria-hidden="true" />
     <div v-if="instant && loading" class="instant-loading" role="status">
       <span>正在定位阅读进度…</span>
       <button @click="emit('close')">取消</button>
     </div>
     <div v-else :key="book.id" class="sheet">
+      <div class="sheet-paper" aria-hidden="true" />
       <header>
         <button class="nav-btn" @click="emit('close')">
           <ShelfIcon name="back" :size="16" />
@@ -228,6 +289,7 @@ onBeforeUnmount(() => {
             <!-- 随角度和缩放联动的椭圆接触柔影 -->
             <div class="floor-shadow" :style="{ transform: `scaleX(${shadowScaleX})`, opacity: shadowOpacity }" />
             <div
+              ref="model"
               class="model"
               :style="{
                 transform: `scale(${zoom}) rotateY(${turn}deg)`,
@@ -237,7 +299,7 @@ onBeforeUnmount(() => {
             >
               <div v-jacket="'front'" class="face front">
                 <img
-                  v-if="book.coverUrl"
+                  v-if="book.coverUrl && !covers"
                   alt=""
                   :src="book.coverUrl"
                   draggable="false"
@@ -380,9 +442,7 @@ onBeforeUnmount(() => {
   place-items: center;
   overflow: auto;
   overscroll-behavior: contain;
-  background: rgba(14, 11, 8, 0.68);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  --veil: rgba(14, 11, 8, 0.68);
   color: var(--ink);
   outline: none;
   padding: max(0.875rem, env(safe-area-inset-top)) 0.875rem max(0.875rem, env(safe-area-inset-bottom));
@@ -397,7 +457,17 @@ onBeforeUnmount(() => {
   --stage-glow: rgba(143, 107, 65, 0.1);
   --soft: rgba(54, 38, 22, 0.055);
   --line: rgba(54, 38, 22, 0.13);
-  background: rgba(40, 32, 24, 0.34);
+  --veil: rgba(40, 32, 24, 0.34);
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--veil);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .instant-loading {
@@ -414,13 +484,33 @@ onBeforeUnmount(() => {
 .sheet {
   width: min(58rem, 100%);
   min-width: 0;
-  background: var(--sheet);
-  border: 1px solid var(--line);
+  position: relative;
+  isolation: isolate;
   border-radius: 24px;
+}
+
+.sheet-paper {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 23% 44%, var(--stage-glow), transparent 58%), var(--sheet);
+  border: 1px solid var(--line);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 28px 80px rgba(0, 0, 0, 0.42);
-  overflow: hidden;
+}
+
+.preview.in-flight .model {
+  z-index: 1;
+}
+.preview.in-flight .stage {
+  z-index: 1;
+}
+.preview.still .model,
+.preview.still .floor-shadow {
+  transition: none;
 }
 
 header,
@@ -503,7 +593,6 @@ button:disabled {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: radial-gradient(ellipse at 50% 42%, var(--stage-glow), transparent 70%);
   padding-block: 1.5rem 1rem;
 }
 
@@ -550,7 +639,6 @@ button:disabled {
   position: relative;
   transform-style: preserve-3d;
   transition: transform 0.25s ease-out;
-  animation: lift 0.52s cubic-bezier(0.2, 0.78, 0.26, 1) both;
 }
 
 .dragging .model {
@@ -742,7 +830,6 @@ section {
   overflow-wrap: anywhere;
   font-size: var(--mp-text-body, 0.875rem);
   line-height: 1.65;
-  animation: appear 0.35s 0.12s both;
 }
 
 .kicker {
@@ -911,25 +998,6 @@ small {
 
 .num {
   font-variant-numeric: tabular-nums;
-}
-
-@keyframes lift {
-  from {
-    transform: translateY(12%) scale(0.6) rotateY(78deg);
-    opacity: 0.15;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 @media (max-width: 680px) {

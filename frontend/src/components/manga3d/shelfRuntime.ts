@@ -17,6 +17,8 @@ export function createShelfRuntime() {
   let raf: number | undefined
   let paused = false
   let unavailable = false
+  // 在提交 WebGL 帧的同一任务内复制，避免开启 preserveDrawingBuffer。
+  const painted = new Set<(canvas: HTMLCanvasElement) => void>()
 
   function cancel() {
     if (raf !== undefined) cancelAnimationFrame(raf)
@@ -41,6 +43,12 @@ export function createShelfRuntime() {
       } catch (error) {
         if (import.meta.env.DEV) console.warn('3D 书架绘制失败，已切换至普通书架', error)
         layer.fallback()
+        return
+      }
+      if (active === layer && renderer && painted.size) {
+        const callbacks = [...painted]
+        painted.clear()
+        for (const done of callbacks) done(renderer.domElement)
       }
     })
   }
@@ -112,8 +120,18 @@ export function createShelfRuntime() {
   }
   return {
     covers,
+    /** 可在目标场景异步挂载前订阅其首帧；调用者在切换中断时退订。 */
+    afterFrame(done: (canvas: HTMLCanvasElement) => void) {
+      painted.add(done)
+      if (active) schedule(active)
+      return () => painted.delete(done)
+    },
+    get canCapture() {
+      return !!active && !paused && !unavailable && !document.hidden
+    },
     attach,
     dispose() {
+      painted.clear()
       unavailable = true
       detach()
       covers.dispose()

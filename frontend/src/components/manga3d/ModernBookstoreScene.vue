@@ -8,7 +8,7 @@ import { createShelfRuntime } from './shelfRuntime'
 import { useShelfRuntime } from './useShelfRuntime'
 import WallEditor from './modernBookstore/WallEditor.vue'
 import type { Quality } from './shelfState'
-import type { ShelfBookData, StageMood } from './types'
+import type { ShelfBookData, ShelfLayoutMode, StageMood } from './types'
 
 /** 复用全屏书架的选择、巡览和阅读器返回协议。 */
 const props = withDefaults(
@@ -21,6 +21,10 @@ const props = withDefaults(
     initialView?: StoreView
     touring?: boolean
     paused?: boolean
+    /** 拿在手里的展品保留书位，侧柜中同名副本不受影响。 */
+    heldId?: string
+    /** 仅第一次挂载时由近景拉回，换页和切换画质均不重播。 */
+    arriveFrom?: ShelfLayoutMode
   }>(),
   { mood: 'alabaster', quality: 'standard', focusId: '' },
 )
@@ -55,6 +59,14 @@ let clicked = ''
 defineExpose({
   snapshot: () => controls?.snapshot(),
   openEditor: () => editor.value?.open(),
+  bookOrigin(id: string) {
+    if (controls) return controls.bookOrigin(id)
+    return buttonFor(id)?.querySelector('.cover')?.getBoundingClientRect()
+  },
+  approach(mode: ShelfLayoutMode, id: string, done: (id?: string) => void) {
+    if (props.paused) return
+    return controls?.approach(mode, id, done)
+  },
 })
 
 function openDisplay(region: DisplayRegion) {
@@ -79,17 +91,19 @@ function select(book: ShelfBookData, view?: StoreView) {
   if (view) emit('remember-view', { id: book.id, view })
   emit('select', book)
 }
+function buttonFor(id: string) {
+  const buttons = gallery.value?.querySelectorAll<HTMLButtonElement>('button')
+  return Array.from(buttons ?? []).find(button => button.dataset.id === id)
+}
 function focus(id: string) {
   if (!id) return
   if (controls) return controls.focus(id)
-  const buttons = gallery.value?.querySelectorAll<HTMLButtonElement>('button')
-  Array.from(buttons ?? [])
-    .find(button => button.dataset.id === id)
-    ?.scrollIntoView?.({ block: 'center' })
+  buttonFor(id)?.scrollIntoView?.({ block: 'center' })
 }
 function build() {
   if (!host.value || !editor.value?.board || fallback.value) return
   try {
+    const initial = !scene
     scene ??= createStoreScene(
       runtime,
       host.value,
@@ -110,15 +124,25 @@ function build() {
     )
     const saved = controls?.snapshot() ?? props.initialView
     controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds)
-    if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))
+    controls.hold(props.heldId)
+    if (props.heldId) focus(props.heldId)
+    else if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))
       controls.restore(saved)
     else focus(props.focusId)
+    if (initial && props.arriveFrom && !props.paused) controls.arrive(props.arriveFrom, props.focusId)
   } catch {
     showFallback()
   }
 }
 onMounted(build)
 watch([slots, () => props.quality, () => props.mood], build)
+watch(
+  () => props.heldId,
+  id => {
+    controls?.hold(id)
+    if (!id) clicked = ''
+  },
+)
 watch(
   () => props.paused,
   value => scene?.pause(value),
@@ -213,7 +237,7 @@ onBeforeUnmount(() => observer?.disconnect())
             v-for="book in section.books"
             :key="book.id"
             :data-id="book.id"
-            :class="{ current: focusId === book.id }"
+            :class="{ current: focusId === book.id, held: heldId === book.id }"
             @mouseenter="emit('hover-change', book)"
             @mouseleave="emit('hover-change', null)"
             @focus="emit('hover-change', book)"
@@ -247,6 +271,9 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 .showroom:active {
   cursor: grabbing;
+}
+.held .cover {
+  visibility: hidden;
 }
 button {
   color: inherit;

@@ -249,8 +249,8 @@ export function createBooks(
       if (entry.jacket) resident++
       const { mesh, wall } = entry
       mesh.updateMatrixWorld()
-      const target =
-        mesh.visible && frustum.intersectsObject(mesh) ? mesh : frustum.intersectsObject(wall) ? wall : null
+      // 预览中的展品暂时不可见，仍保留原书位的书衣请求，放回不重新下载。
+      const target = frustum.intersectsObject(mesh) ? mesh : frustum.intersectsObject(wall) ? wall : null
       if (!target) continue
       position.copy(target.position).applyMatrix4(matrix)
       visible.push({ entry, score: position.x ** 2 + position.y ** 2 })

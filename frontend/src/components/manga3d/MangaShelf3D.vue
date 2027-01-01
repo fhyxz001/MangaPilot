@@ -5,6 +5,7 @@ import { createShelfRuntime } from './shelfRuntime'
 import { useShelfRuntime } from './useShelfRuntime'
 import { bookModelKey, groupBookFaces } from './bookMeshes'
 import { bookAppearance } from './bookAppearance'
+import { projectShelfBook, startShelfMotion } from './shelfMotion'
 import {
   drawRealImageOnFrontCover,
   drawRealImageOnSpine,
@@ -40,6 +41,8 @@ const props = withDefaults(
     stageMood?: StageMood
     wavePreset?: WavePreset
     paused?: boolean
+    /** 预览只取走一本书，其他书保持原位；共享封面队列仍可继续为预览加载。 */
+    heldId?: string
     focusId?: string
     quality?: 'low' | 'standard' | 'high'
   }>(),
@@ -196,10 +199,17 @@ let bookmarkMat: THREE.MeshStandardMaterial | null = null
 let bookmarkGeom: THREE.BufferGeometry | null = null
 
 let lastFrameTime = 0
+let hasFrame = false
+let motion: ReturnType<typeof startShelfMotion> | undefined
+let curve = Number(props.layoutMode === 'arc')
+let grain = 0
+let grainOffset = 0
+let reframeHeld = false
+const blocked = computed(() => props.paused || !!props.heldId)
 // 空闲后停止重复绘制和阴影采样，操作与异步贴图加载会重新唤醒。
 let settleTime = 0
 function scheduleFrame() {
-  if (!disposed && webglSupported.value && !props.paused) layer?.invalidate()
+  if (!disposed && webglSupported.value && !blocked.value) layer?.invalidate()
 }
 function invalidate() {
   settleTime = prefersReducedMotion ? 0.06 : 0.85
@@ -224,8 +234,16 @@ let dragStartScroll = 0
 let dragMoved = false
 let dragSamples: Array<{ x: number; t: number }> = []
 let lastWorldPerPx = 0.012
-const prefersReducedMotion =
-  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+let prefersReducedMotion = !!motionPreference?.matches
+function syncMotion() {
+  prefersReducedMotion = !!motionPreference?.matches
+  if (prefersReducedMotion) {
+    scrollVelocity = 0
+    finishMotion()
+    invalidate()
+  }
+}
 
 // 书脊与正面订阅同一张原图，跨场景只共享解码结果，各自拥有套印后的贴图。
 const frontCache = new Map<BookTemplate, THREE.CanvasTexture>()
@@ -602,7 +620,9 @@ function buildTemplates() {
 
 function visibleRadius() {
   if (!camera) return 6
-  const half = camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
+  // 循环判定和可见性取目标镜头范围，不随插值跨过阈值来回增删首尾册。
+  const { z, fov } = getCameraConfig(props.layoutMode)
+  const half = z * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * camera.aspect
   return (props.layoutMode === 'arc' ? Math.min(half, ARC_RADIUS * 1.2) : half) + 1.4
 }
 function trackAt(base: number) {
@@ -822,8 +842,34 @@ function resizeRenderer() {
   const dpr = Math.min(window.devicePixelRatio || 1, profiles[props.quality].dpr)
   renderer.setPixelRatio(dpr)
   renderer.setSize(w, h, false)
+  finishMotion()
   updateCameraFraming()
   if (instances.length && loops !== ringTotalLen > visibleRadius() * 2) buildEndlessRing()
+  if (props.heldId) {
+    reframeHeld = true
+    layer?.invalidate()
+  }
+}
+
+function finishMotion() {
+  if (!motion) return
+  motion = undefined
+  curve = Number(props.layoutMode === 'arc')
+  cabinet?.setCurve(curve)
+  for (const inst of instances) inst.lastWrapped = Infinity
+  updateCameraFraming()
+}
+
+/** 冻结时只补画一本书留下的空位。绘制后还原可见性，方便放回动画查询真实投影。 */
+function drawScene() {
+  if (!renderer || !scene || !camera) return
+  const held = props.heldId && instances.find(inst => inst.template.book.id === props.heldId)
+  const hide = held && held.group.visible
+  if (held && hide) held.group.visible = held.aoMesh.visible = false
+  renderer.render(scene, camera)
+  if (held && hide) held.group.visible = held.aoMesh.visible = true
+  hasFrame = true
+  if (import.meta.env.DEV) sampleShelfFrame(props.layoutMode, renderer.info)
 }
 
 function stepSpring(
@@ -865,7 +911,7 @@ function setHoveredSlot(slot: number | null) {
 }
 
 function updateRaycast() {
-  if (!camera || !hitGroup || !pointerInStage || isDragging) return
+  if (blocked.value || !camera || !hitGroup || !pointerInStage || isDragging) return
   raycaster.setFromCamera(pointerNdc, camera)
   const hits = raycaster.intersectObjects(hitGroup.children, false)
   if (hits.length > 0) {
@@ -880,6 +926,8 @@ function updateRaycast() {
 
 function renderLoop(now: number) {
   if (disposed || props.paused || !renderer || !scene || !camera) return
+  if (props.heldId && hasFrame && !reframeHeld) return drawScene()
+  reframeHeld = false
 
   const rawDt = lastFrameTime ? (now - lastFrameTime) / 1000 : 0.016
   lastFrameTime = now
@@ -894,15 +942,22 @@ function renderLoop(now: number) {
     if (Math.abs(scrollVelocity) < 0.004) scrollVelocity = 0
   }
   clampTrack(dt)
-  cabinet?.scroll(scrollDist)
   const mode = props.layoutMode
+  const progress = motion?.update(now, getCameraConfig(mode), scrollDist + grainOffset)
+  if (progress) {
+    curve = progress.curve
+    cabinet?.setCurve(curve)
+    if (progress.blend >= 1) motion = undefined
+  }
+  grain = progress?.grain ?? scrollDist + grainOffset
+  cabinet?.scroll(grain)
   const count = instances.length
   const radius = visibleRadius()
   const waveAmp = WAVE_MULTIPLIERS[props.wavePreset]
 
   // 小书库不循环时在左右最外侧书籍旁布置哑光铜书挡，随轨道与弧度同步。
   if (bookends) {
-    const showEnds = !loops && count > 0
+    const showEnds = !loops && count > 0 && !motion
     bookends.left.visible = bookends.right.visible = showEnds
     if (showEnds) {
       const placeEnd = (mesh: THREE.Group, inst: BookInstance, side: -1 | 1) => {
@@ -925,28 +980,33 @@ function renderLoop(now: number) {
     }
   }
 
-  // Update exact wrapped hitboxes first so raycast matches live scroll positions
+  // 先求实时姿态，再将其同时用于命中和实体，避免切换过程中误选已移开的书。
+  const animated = motion ? new Map<BookInstance, ReturnType<typeof getSlotPlacement> & { rotX: number }>() : undefined
   for (let i = 0; i < count; i += 1) {
     const inst = instances[i]
     const wrapped = trackAt(inst.trackBase)
-    const place = getSlotPlacement(wrapped, inst.template, mode)
+    const target = getSlotPlacement(wrapped, inst.template, mode)
+    const inView = Math.abs(wrapped) < radius
+    const interpolated = motion?.place(inst.group, { ...target, rotX: 0 }, inView)
+    if (interpolated) animated?.set(inst, interpolated)
+    const place = interpolated ?? target
     // 大书库的首尾册不能从弧背绕回视野或被误选。
-    inst.group.visible = inst.aoMesh.visible = Math.abs(wrapped) < radius
+    inst.group.visible = inst.aoMesh.visible = inView || !!interpolated
     inst.hitMesh.layers.mask = inst.group.visible ? 1 : 0
     const offset = SPINE_LIP / 2
     // 抬升后保留原书位的命中范围，同时允许点击伸出的一截书脊。
-    const raised = mode === 'spine' && hoveredSlot === i ? Math.max(0, inst.spring.y) : 0
+    const raised = !interpolated && mode === 'spine' && hoveredSlot === i ? Math.max(0, inst.spring.y) : 0
     inst.hitMesh.scale.y = 1 + raised / inst.template.h
     inst.hitMesh.position.set(
       place.x - Math.cos(place.rotY) * offset,
       place.y + (inst.template.h + raised) / 2,
       place.z + Math.sin(place.rotY) * offset,
     )
-    inst.hitMesh.rotation.set(0, place.rotY, place.rotZ)
+    inst.hitMesh.rotation.set(interpolated?.rotX ?? 0, place.rotY, place.rotZ)
   }
 
   hitGroup?.updateMatrixWorld()
-  if (pointerInStage && !isDragging && Math.abs(scrollVelocity) < 4.5) {
+  if (!motion && pointerInStage && !isDragging && Math.abs(scrollVelocity) < 4.5) {
     updateRaycast()
   }
 
@@ -962,12 +1022,14 @@ function renderLoop(now: number) {
       inst.lastWrapped = Infinity
       continue
     }
-    if (mode !== 'spine') {
+    const inView = Math.abs(wrapped) < radius
+    if (mode !== 'spine' && inView) {
       useCover(tpl)
       visibleCovers++
     }
-    requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
-    const place = getSlotPlacement(wrapped, tpl, mode)
+    if (inView) requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
+    const moving = animated?.get(inst)
+    const place = moving ?? getSlotPlacement(wrapped, tpl, mode)
 
     // Detect off-screen wrap seam -> SNAP immediately so books never fly across the shelf
     const jumped = Math.abs(wrapped - inst.lastWrapped) > ringTotalLen * 0.35
@@ -976,16 +1038,16 @@ function renderLoop(now: number) {
     let tx = place.x
     let ty = place.y
     let tz = place.z
-    let trx = 0
+    let trx = moving?.rotX ?? 0
     let tryAngle = place.rotY
     let trz = place.rotZ
     const stiffness = 178
     const damping = 21
 
-    if (mode === 'spine') {
+    if (!moving && mode === 'spine') {
       // 紧排书脊只沿竖直方向抬升，不抽出、翻面或挤动邻册。
       if (activeIdx === i) ty += SPINE_LIFT
-    } else if (activeIdx !== null) {
+    } else if (!moving && activeIdx !== null) {
       const delta = loops ? shortestRingDelta(i, activeIdx, count) : i - activeIdx
       const distance = Math.abs(delta)
       if (!distance) {
@@ -1011,7 +1073,7 @@ function renderLoop(now: number) {
     }
 
     // 越过循环接缝时直接复位；拖动时只锁定水平轴，避免书本落后于指针。
-    const snap = jumped || prefersReducedMotion
+    const snap = jumped || prefersReducedMotion || !!progress || !!props.heldId
     if (snap || isDragging) {
       s.x = tx
       s.vx = 0
@@ -1039,11 +1101,15 @@ function renderLoop(now: number) {
     inst.group.rotation.set(s.rx, ry, s.rz)
 
     const lift = THREE.MathUtils.clamp(s.y / 0.2, 0, 1)
-    const angle = mode === 'arc' ? wrapped / ARC_RADIUS : 0
-    const edge = ARC_RADIUS - (ARC_RADIUS - SHELF_FRONT) * Math.cos(angle)
+    const angle = wrapped / ARC_RADIUS
+    const edge = SHELF_FRONT + curve * (ARC_RADIUS - SHELF_FRONT) * (1 - Math.cos(angle))
     inst.aoMesh.position.set(x, 0.003, Math.min(s.z, edge - tpl.d * 1.45))
     inst.aoMesh.rotation.set(-Math.PI / 2, 0, ry)
-    const aoScaleX = mode === 'spine' ? Math.max(0.18, (tpl.d / tpl.w) * 1.05) : 1
+    const aoScaleX = moving
+      ? Math.max(0.18, Math.abs(Math.cos(ry)))
+      : mode === 'spine'
+        ? Math.max(0.18, (tpl.d / tpl.w) * 1.05)
+        : 1
     inst.aoMesh.scale.set(aoScaleX, 1 + lift * 0.3, 1)
     const frontExtent = (Math.abs(Math.sin(ry)) * tpl.w) / 2 + tpl.d / 2
     const contact = 1 - THREE.MathUtils.smoothstep(s.z + frontExtent, edge - 0.22, edge)
@@ -1054,9 +1120,9 @@ function renderLoop(now: number) {
     if (frontCache.size <= visibleCovers || frontBytes <= profiles[props.quality].budgetMiB * 1024 * 1024) break
     releaseCover(tpl)
   }
-  renderer.render(scene, camera)
-  if (import.meta.env.DEV) sampleShelfFrame(mode, renderer.info)
-  if (settleTime > 0 || scrollVelocity) scheduleFrame()
+  drawScene()
+  if (props.heldId) return
+  if (motion || settleTime > 0 || scrollVelocity) scheduleFrame()
   else {
     lastFrameTime = 0
     if (!isDragging) notifyCenter(centerInstance()?.template.book)
@@ -1099,7 +1165,7 @@ function showFallback() {
 }
 
 function handlePointerDown(e: PointerEvent) {
-  if (props.paused || isDragging || !webglSupported.value || (e.button !== 0 && e.pointerType === 'mouse')) return
+  if (blocked.value || isDragging || !webglSupported.value || (e.button !== 0 && e.pointerType === 'mouse')) return
   handlePointerMove(e)
   isDragging = true
   activePointerId = e.pointerId
@@ -1114,7 +1180,7 @@ function handlePointerDown(e: PointerEvent) {
 }
 
 function handlePointerMove(e: PointerEvent) {
-  if (props.paused || !webglSupported.value || (isDragging && e.pointerId !== activePointerId)) return
+  if (blocked.value || !webglSupported.value || (isDragging && e.pointerId !== activePointerId)) return
   const container = containerRef.value
   if (!container) return
   const rect = container.getBoundingClientRect()
@@ -1127,6 +1193,7 @@ function handlePointerMove(e: PointerEvent) {
     const dx = e.clientX - dragStartX
     if (Math.abs(dx) > 5) {
       if (!dragMoved) {
+        finishMotion()
         dragMoved = true
         setHoveredSlot(null)
       }
@@ -1187,7 +1254,7 @@ function handlePointerLeave() {
 }
 
 function handleWheel(e: WheelEvent) {
-  if (props.paused || e.ctrlKey || isDragging) return
+  if (blocked.value || e.ctrlKey || isDragging) return
   const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
   if (Math.abs(delta) < 1) return
   e.preventDefault()
@@ -1195,6 +1262,7 @@ function handleWheel(e: WheelEvent) {
     fallbackRow.value?.scrollBy({ left: delta })
     return
   }
+  finishMotion()
   setHoveredSlot(null)
   if (prefersReducedMotion) scrollDist -= delta * lastWorldPerPx
   else scrollVelocity = THREE.MathUtils.clamp(scrollVelocity - delta * 0.042, -22, 22)
@@ -1205,6 +1273,26 @@ function notifyCenter(book?: ShelfBookData) {
   if (!book || lastCenterId === book.id) return
   lastCenterId = book.id
   emit('center-change', book)
+}
+
+/** 返回视口像素下的书身边界；持书期间仍可查询被遮蔽的原书位。 */
+function bookOrigin(id: string) {
+  if (!webglSupported.value) {
+    const index = props.books.findIndex(book => book.id === id)
+    const rect = fallbackRow.value?.children[index]?.getBoundingClientRect()
+    if (rect && rect.width && rect.height && rect.left < window.innerWidth && rect.right > 0) return rect
+    return
+  }
+  const inst = instances.find(item => item.template.book.id === id)
+  if (!inst?.group.visible || !host.value || !camera || !hasFrame) return
+  return projectShelfBook(inst.group, inst.template, camera, host.value)
+}
+
+/** 切换场景无需等待惯性结束后再上报中心。 */
+function currentBook() {
+  if (props.heldId) return props.books.find(book => book.id === props.heldId)
+  if (webglSupported.value) return centerInstance()?.template.book
+  return props.books.find(book => book.id === (lastCenterId || props.focusId))
 }
 
 // 外部恢复仅居中，不触发选书或悬浮；布局变化后也保留焦点。
@@ -1218,6 +1306,7 @@ function centerOn(id?: string) {
     return
   }
   if (!instances[index]) return
+  finishMotion()
   pointerInStage = false
   clearFocus()
   activeSlotForKb = index
@@ -1227,6 +1316,8 @@ function centerOn(id?: string) {
 }
 
 function focusStep(dir: -1 | 1) {
+  if (blocked.value) return
+  finishMotion()
   if (!webglSupported.value) {
     const count = props.books.length
     if (!count) return
@@ -1258,7 +1349,7 @@ function clearFocus() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (props.paused || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return
+  if (blocked.value || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return
   if (
     e.target instanceof HTMLElement &&
     (e.target.isContentEditable || e.target.closest('input,textarea,select,[role="slider"]'))
@@ -1286,7 +1377,7 @@ function onFallbackScroll() {
   clearTimeout(fallbackTimer)
   fallbackTimer = setTimeout(() => {
     const row = fallbackRow.value
-    if (!row || props.paused || !row.children.length) return
+    if (!row || blocked.value || !row.children.length) return
     const middle = row.scrollLeft + row.clientWidth / 2
     const offset = (child: HTMLElement) => Math.abs(child.offsetLeft + child.offsetWidth / 2 - middle)
     const children = Array.from(row.children) as HTMLElement[]
@@ -1318,6 +1409,8 @@ const vPrint = {
 }
 
 watch([() => props.books, () => props.quality], ([books, quality], [prevBooks, prevQuality]) => {
+  finishMotion()
+  grainOffset = 0
   const target =
     books !== prevBooks
       ? props.focusId || books[0]?.id
@@ -1333,6 +1426,10 @@ watch([() => props.books, () => props.quality], ([books, quality], [prevBooks, p
     }
     buildTemplates()
     buildEndlessRing(target)
+    if (props.heldId) {
+      reframeHeld = true
+      layer?.invalidate()
+    }
   } else void nextTick(() => centerOn(target))
 })
 
@@ -1342,6 +1439,7 @@ watch(
     layer?.pause(paused)
     if (!paused) invalidate()
     else {
+      finishMotion()
       pointerInStage = false
       clearFocus()
       isDragging = false
@@ -1349,6 +1447,38 @@ watch(
       scrollVelocity = 0
     }
   },
+)
+watch(
+  () => props.heldId,
+  id => {
+    pointerInStage = false
+    scrollVelocity = 0
+    isDragging = false
+    activePointerId = null
+    clearFocus()
+    if (!id) {
+      if (motion && camera) {
+        // 预览可能打断变形，从冻结的画面继续，而非按预览耗时跨到终点。
+        motion = startShelfMotion(
+          camera,
+          instances.map(inst => inst.group),
+          props.layoutMode,
+          props.layoutMode,
+          curve,
+          grain,
+        )
+      }
+      invalidate()
+      return
+    }
+    // 点击边缘书时不强制居中。只有预览步进到屏幕外时才换到新的书位。
+    if (!bookOrigin(id)) {
+      centerOn(id)
+      reframeHeld = true
+    }
+    layer?.invalidate()
+  },
+  { flush: 'post' },
 )
 watch(fallbackRow, row => {
   if (row) centerOn(props.focusId || lastCenterId || props.books[0]?.id)
@@ -1359,17 +1489,38 @@ watch(
   [() => props.layoutMode, () => props.focusId],
   ([mode, id], [previousMode, previousId]) => {
     if (mode === previousMode) {
+      if (props.heldId) return
       // 父级回传刚刚上报的中心时，不要收回键盘抽出的书。
       if (id !== lastCenterId || (webglSupported.value && centerInstance()?.template.book.id !== id)) centerOn(id)
       return
     }
     const target = id && id !== previousId ? id : undefined
+    pointerInStage = false
+    isDragging = false
+    activePointerId = null
     clearFocus()
     scrollVelocity = 0
-    cabinet?.setCurved(mode === 'arc')
-    updateCameraFraming()
-    if (webglSupported.value && scene) {
+    if (webglSupported.value && scene && camera) {
+      const animate = hasFrame && !blocked.value && !prefersReducedMotion && props.quality !== 'low'
+      motion = animate
+        ? startShelfMotion(
+            camera,
+            instances.map(inst => inst.group),
+            previousMode,
+            mode,
+            curve,
+            grain,
+          )
+        : undefined
+      if (!motion) {
+        curve = Number(mode === 'arc')
+        cabinet?.setCurve(curve)
+        updateCameraFraming()
+      }
       buildEndlessRing(target)
+      // 不将书列宽度变化解释为拖动，防止木纹随布局宽度突然滑走。
+      grainOffset = grain - scrollDist
+      settleTime = 0
     } else centerOn(target || lastCenterId || id)
   },
   { flush: 'post' },
@@ -1379,13 +1530,15 @@ watch(
   () => props.stageMood,
   () => {
     if (!webglSupported.value || !scene || !renderer) return
+    finishMotion()
     buildCabinet()
   },
 )
 
-defineExpose({ focusStep, clearFocus })
+defineExpose({ focusStep, clearFocus, currentBook, bookOrigin })
 
 onMounted(() => {
+  motionPreference?.addEventListener?.('change', syncMotion)
   try {
     initScene()
   } catch (error) {
@@ -1396,6 +1549,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  motionPreference?.removeEventListener?.('change', syncMotion)
   disposed = true
   clearTimeout(fallbackTimer)
   window.removeEventListener('keydown', handleKeydown)
@@ -1404,6 +1558,7 @@ onBeforeUnmount(() => {
 
 function releaseScene() {
   if (!layer) return
+  motion = undefined
   layer.release()
   layer = undefined
   disposeTemplatesAndInstances()
@@ -1454,6 +1609,7 @@ function releaseScene() {
           :aria-label="book.title"
           :class="{
             'is-peak': hoverIndex === idx,
+            'is-held': book.id === heldId,
             reading: book.progress && book.progress < 1,
             'is-unread': isUnreadBook(book),
           }"
@@ -1657,6 +1813,9 @@ function releaseScene() {
   transition:
     transform 0.24s cubic-bezier(0.2, 0.72, 0.24, 1),
     box-shadow 0.24s ease;
+}
+.fallback-book.is-held {
+  visibility: hidden;
 }
 
 /* 降级单行本右侧齐平微黄再生纸切口（无硬壳飘口）。 */

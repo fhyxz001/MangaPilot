@@ -76,10 +76,12 @@ const panel: ProfilePoint[] = [
   [-3.8, BACK, 0.72],
 ]
 
-function buildSurface(profile: ProfilePoint[], curved: boolean, mode: 'wood' | 'panel' | 'trim', washBoost = 0) {
-  const segments = curved ? 128 : 48
-  const span = curved ? ARC_RADIUS * 2.85 : 48
+function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', washBoost = 0) {
+  // 两端沿切线延伸，保留直架的超宽视野；两种形状共享拓扑和纹理坐标。
+  const segments = 160
+  const span = 48
   const positions: number[] = []
+  const bent: number[] = []
   const colors: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
@@ -88,11 +90,13 @@ function buildSurface(profile: ProfilePoint[], curved: boolean, mode: 'wood' | '
     if (row) length += Math.hypot(height - profile[row - 1][0], depth - profile[row - 1][1])
     for (let i = 0; i <= segments; i++) {
       const track = span * (i / segments - 0.5)
-      const angle = track / ARC_RADIUS
+      const angle = THREE.MathUtils.clamp(track / ARC_RADIUS, -1.425, 1.425)
+      const tail = track - angle * ARC_RADIUS
       const radius = ARC_RADIUS - depth
-      const x = curved ? radius * Math.sin(angle) : track
-      const z = curved ? ARC_RADIUS - radius * Math.cos(angle) : depth
-      positions.push(x, height, z)
+      const x = radius * Math.sin(angle) + tail * Math.cos(angle)
+      const z = ARC_RADIUS - radius * Math.cos(angle) + tail * Math.sin(angle)
+      bent.push(x, height, z)
+      positions.push(track, height, depth)
       if (mode === 'panel') {
         uvs.push(track / 4, height / 4)
       } else if (mode === 'trim') {
@@ -118,15 +122,20 @@ function buildSurface(profile: ProfilePoint[], curved: boolean, mode: 'wood' | '
     }
   })
   const geometry = new THREE.BufferGeometry()
+  geometry.setIndex(indices)
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(bent, 3))
+  geometry.computeVertexNormals()
+  geometry.morphAttributes.position = [geometry.getAttribute('position')]
+  geometry.morphAttributes.normal = [geometry.getAttribute('normal')]
+  geometry.deleteAttribute('normal')
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
   geometry.computeVertexNormals()
   return geometry
 }
 
-/** 直架与弧架只替换几何体；切换木色时重建材质并复用画布缓存。 */
+/** 直架与弧架在 GPU 上连续变形；切换木色时重建材质并复用画布缓存。 */
 export function createCabinet(mood: StageMood, curved: boolean, anisotropy: number) {
   const light = mood === 'alabaster'
   const wood = createWoodShelfTextures(mood, anisotropy)
@@ -167,35 +176,27 @@ export function createCabinet(mood: StageMood, curved: boolean, anisotropy: numb
   })
 
   const group = new THREE.Group()
-  const shelf = new THREE.Mesh(buildSurface(plank, curved, 'wood'), surface)
-  const canopy = new THREE.Mesh(buildSurface(canopyPlank, curved, 'wood'), surface)
+  const shelf = new THREE.Mesh(buildSurface(plank, 'wood'), surface)
+  const canopy = new THREE.Mesh(buildSurface(canopyPlank, 'wood'), surface)
   canopy.position.y = TOP
-  const trim = new THREE.Mesh(buildSurface(trimProfile, curved, 'trim'), trimMat)
+  const trim = new THREE.Mesh(buildSurface(trimProfile, 'trim'), trimMat)
   const canopyTrim = new THREE.Mesh(trim.geometry, trimMat)
   canopyTrim.position.y = TOP + THICKNESS + 0.105 - 0.12
-  const lightStrip = new THREE.Mesh(buildSurface(lightStripProfile, curved, 'trim'), stripMat)
-  const back = new THREE.Mesh(buildSurface(panel, curved, 'panel', washBoost), backing)
+  const lightStrip = new THREE.Mesh(buildSurface(lightStripProfile, 'trim'), stripMat)
+  const back = new THREE.Mesh(buildSurface(panel, 'panel', washBoost), backing)
 
   shelf.castShadow = true
   shelf.receiveShadow = back.receiveShadow = canopy.receiveShadow = true
-  group.add(shelf, canopy, trim, canopyTrim, lightStrip, back)
+  const pieces = [shelf, canopy, trim, canopyTrim, lightStrip, back]
+  group.add(...pieces)
+  function setCurve(amount: number) {
+    for (const piece of pieces) piece.morphTargetInfluences![0] = amount
+  }
+  setCurve(curved ? 1 : 0)
 
   return {
     group,
-    setCurved(next: boolean) {
-      if (next === curved) return
-      curved = next
-      shelf.geometry.dispose()
-      canopy.geometry.dispose()
-      trim.geometry.dispose()
-      lightStrip.geometry.dispose()
-      back.geometry.dispose()
-      shelf.geometry = buildSurface(plank, curved, 'wood')
-      canopy.geometry = buildSurface(canopyPlank, curved, 'wood')
-      trim.geometry = canopyTrim.geometry = buildSurface(trimProfile, curved, 'trim')
-      lightStrip.geometry = buildSurface(lightStripProfile, curved, 'trim')
-      back.geometry = buildSurface(panel, curved, 'panel', washBoost)
-    },
+    setCurve,
     scroll(distance: number) {
       const woodOffset = (-distance / GRAIN_LENGTH) % 1
       wood.map.offset.x = wood.bumpMap.offset.x = wood.roughnessMap.offset.x = woodOffset

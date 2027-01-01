@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { store, type BookSlot, type DisplayRegion, type Point } from './layout'
-import type { ShelfBookData } from '../types'
+import type { ShelfBookData, ShelfLayoutMode } from '../types'
 
 /** 只在当前来源的内存浏览记录中保留，不写入偏好。 */
 export interface StoreView {
@@ -45,6 +45,7 @@ interface Controls {
   targets: THREE.Mesh[]
   scene: THREE.Scene
   invalidate: () => void
+  instant?: boolean
   hover: (book: ShelfBookData | null) => void
   select: (book: ShelfBookData, view: StoreView) => void
   openSpine?: (book?: ShelfBookData) => void
@@ -54,12 +55,31 @@ interface Controls {
 
 type HitRegion = StoreView['region'] | 'spine' | 'wall'
 
+interface CameraPose {
+  eye: THREE.Vector3
+  yaw: number
+  pitch: number
+  fov: number
+}
+
+/** 推近只影响镜头的实际姿态，不污染返回用的 StoreView。 */
+interface Flight {
+  from: CameraPose
+  to: CameraPose
+  start: number
+  duration: number
+  done?: () => void
+  finished?: boolean
+  parked?: boolean
+}
+
 export function createInteraction({
   canvas,
   camera,
   scene,
   targets,
   invalidate,
+  instant = false,
   hover,
   select,
   openSpine,
@@ -71,7 +91,10 @@ export function createInteraction({
   const pointers = new Map<number, THREE.Vector2>()
   const origin = new THREE.Vector2()
   const eye = new THREE.Vector3()
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  const skipMotion = () => instant || motion?.matches
+  let flight: Flight | undefined
+  let heldId: string | undefined
   let dragged = false
   let hovered: THREE.Mesh | undefined
   let view = pose('overview')
@@ -79,6 +102,115 @@ export function createInteraction({
     pitch = view.pitch,
     fov = 0
   const slot = (mesh: THREE.Mesh) => mesh.userData.slot as BookSlot
+
+  function viewFov() {
+    const anchor = views[view.region]
+    // 竖屏按水平视野反推垂直视角，避免裁掉两侧的书。
+    const fit = THREE.MathUtils.radToDeg(2 * Math.atan(anchor.halfWidth / camera.aspect))
+    return THREE.MathUtils.clamp(Math.max(anchor.fov, fit) / view.zoom, 13, 135)
+  }
+
+  function applyCamera() {
+    camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+  }
+
+  function currentPose(): CameraPose {
+    return { eye: camera.position.clone(), yaw, pitch, fov }
+  }
+
+  function restingPose(): CameraPose {
+    return { eye: new THREE.Vector3(...views[view.region].eye), yaw: view.yaw, pitch: view.pitch, fov: viewFov() }
+  }
+
+  function closePose(mode: ShelfLayoutMode, id: string): (CameraPose & { bookId: string }) | undefined {
+    // 侧柜是展台同一本书的独立实体，镜头从过道一侧贴近它，不能由展台坐标外推。
+    const wall = mode === 'spine'
+    const candidates = wall
+      ? scene.children.filter((item): item is THREE.Mesh => item instanceof THREE.Mesh && item.userData.wallBook)
+      : targets
+    const region = mode === 'arc' ? 'featured' : 'island'
+    const mesh =
+      candidates.find(item => slot(item).book.id === id) ??
+      candidates.find(item =>
+        wall ? (yaw >= 0 ? item.position.x < 0 : item.position.x > 0) : slot(item).region === region,
+      ) ??
+      candidates[0]
+    if (!mesh) return
+    const target = mesh.position
+    const offset = wall
+      ? new THREE.Vector3(-Math.sign(target.x) * 1.15, 0.09, 0.04)
+      : slot(mesh).style === 'flat'
+        ? new THREE.Vector3(0, 1.08, 0.44)
+        : new THREE.Vector3(0, 0.18, 1.12)
+    return {
+      bookId: slot(mesh).book.id,
+      eye: target.clone().add(offset),
+      yaw: Math.atan2(offset.x, offset.z),
+      pitch: Math.atan2(-offset.y, Math.hypot(offset.x, offset.z)),
+      fov: THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.28 / camera.aspect)), 43, 95),
+    }
+  }
+
+  function fly(from: CameraPose, to: CameraPose, duration: number, done?: () => void) {
+    highlight()
+    const next = { from, to, duration, start: performance.now(), done }
+    flight = next
+    invalidate()
+    return next
+  }
+
+  function approach(mode: ShelfLayoutMode, id: string, done: (id?: string) => void) {
+    if (skipMotion() || heldId || !fov) return
+    const to = closePose(mode, id)
+    if (!to) return
+    const current = fly(currentPose(), to, 210, () => done(to.bookId))
+    return () => {
+      if (current === flight) fly(currentPose(), restingPose(), 210)
+    }
+  }
+
+  function arrive(mode: ShelfLayoutMode, id: string) {
+    if (skipMotion() || heldId) return
+    const from = closePose(mode, id)
+    if (from) fly(from, restingPose(), 250)
+  }
+
+  /** 投影盒体的八个角；已拿起时仍以空书位为落点，留给上层从预览放回。 */
+  function bookOrigin(id: string) {
+    const mesh = targets.find(item => slot(item).book.id === id)
+    const rect = canvas.getBoundingClientRect()
+    if (!mesh || !fov || !rect.width || !rect.height) return
+    mesh.updateWorldMatrix(true, false)
+    const bounds = new THREE.Box2()
+    const point = new THREE.Vector3()
+    const screen = new THREE.Vector2()
+    for (let i = 0; i < 8; i++) {
+      point.set((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5)
+      point.applyMatrix4(mesh.matrixWorld).project(camera)
+      if (point.z < -1 || point.z > 1) return
+      bounds.expandByPoint(screen.set(((1 + point.x) * rect.width) / 2, ((1 - point.y) * rect.height) / 2))
+    }
+    if (bounds.max.x <= 0 || bounds.max.y <= 0 || bounds.min.x >= rect.width || bounds.min.y >= rect.height) return
+    return {
+      left: rect.left + bounds.min.x,
+      top: rect.top + bounds.min.y,
+      width: bounds.max.x - bounds.min.x,
+      height: bounds.max.y - bounds.min.y,
+    }
+  }
+
+  function hold(id?: string) {
+    if (id === heldId) return
+    heldId = id
+    if (id) {
+      highlight()
+      flight = undefined
+    }
+    invalidate()
+  }
 
   function highlight(hit?: THREE.Mesh | HitRegion) {
     canvas.style.cursor = hit ? 'pointer' : 'grab'
@@ -91,22 +223,25 @@ export function createInteraction({
 
   function navigate(next: StoreView, snap = false) {
     highlight()
+    flight = undefined
     view = { ...next }
     if (snap) {
-      eye.set(...views[view.region].eye)
+      camera.position.set(...views[view.region].eye)
       yaw = view.yaw
       pitch = view.pitch
-      fov = 0
+      fov = viewFov()
+      applyCamera()
     }
     invalidate()
   }
 
   function focus(id: string) {
     const mesh = targets.find(item => slot(item).book.id === id)
-    if (mesh) navigate(pose(slot(mesh).region, slot(mesh).position))
+    if (mesh) navigate(pose(slot(mesh).region, slot(mesh).position), !!heldId || !fov)
   }
 
-  function update(dt: number) {
+  function update(dt: number, now = performance.now()) {
+    const reduced = skipMotion() || !!heldId
     const t = reduced ? 1 : 1 - Math.exp(-dt * 9)
     let moving = false
     function ease(a: number, b: number) {
@@ -114,26 +249,37 @@ export function createInteraction({
       moving = true
       return a + (b - a) * t
     }
-    const anchor = views[view.region]
-    eye.set(...anchor.eye)
-    if (!fov || camera.position.distanceToSquared(eye) < 0.000001 || reduced) camera.position.copy(eye)
-    else {
-      camera.position.lerp(eye, t)
-      moving = true
+    if (flight) {
+      const { from, to, start, duration } = flight
+      const progress = reduced ? 1 : THREE.MathUtils.clamp((now - start) / duration, 0, 1)
+      const amount = THREE.MathUtils.smoothstep(progress, 0, 1)
+      camera.position.lerpVectors(from.eye, to.eye, amount)
+      const delta = to.yaw - from.yaw
+      yaw = progress === 1 ? to.yaw : from.yaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * amount
+      pitch = THREE.MathUtils.lerp(from.pitch, to.pitch, amount)
+      fov = THREE.MathUtils.lerp(from.fov, to.fov, amount)
+      if (progress < 1) moving = true
+      else flight.finished = true
+    } else if (!heldId || !fov) {
+      eye.set(...views[view.region].eye)
+      if (!fov || camera.position.distanceToSquared(eye) < 0.000001 || reduced) camera.position.copy(eye)
+      else {
+        camera.position.lerp(eye, t)
+        moving = true
+      }
+      yaw = ease(yaw, view.yaw)
+      pitch = ease(pitch, view.pitch)
+      fov = fov ? ease(fov, viewFov()) : viewFov()
     }
-    yaw = ease(yaw, view.yaw)
-    pitch = ease(pitch, view.pitch)
-    camera.rotation.set(pitch, yaw, 0, 'YXZ')
-    // 按水平视野反推垂直视角，避免竖屏裁掉两侧的书。
-    const fit = THREE.MathUtils.radToDeg(2 * Math.atan(anchor.halfWidth / camera.aspect))
-    const targetFov = THREE.MathUtils.clamp(Math.max(anchor.fov, fit) / view.zoom, 13, 135)
-    fov = fov ? ease(fov, targetFov) : targetFov
-    camera.fov = fov
-    camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
+    applyCamera()
     let booksMoved = false
     for (const mesh of targets) {
       const { position, rotationY, style } = slot(mesh)
+      const visible = slot(mesh).book.id !== heldId
+      if (mesh.visible !== visible) {
+        mesh.visible = visible
+        booksMoved = true
+      }
       const lift = mesh === hovered ? 0.048 : 0
       const out = style === 'flat' ? 0 : lift
       const x = ease(mesh.position.x, position[0] + out * Math.sin(rotationY))
@@ -153,10 +299,22 @@ export function createInteraction({
     cursor.set((2 * (e.clientX - rect.left)) / rect.width - 1, 1 - (2 * (e.clientY - rect.top)) / rect.height)
     ray.setFromCamera(cursor, camera)
     // 只处理最前面的实体，柜门和台面共享父组上的区域标记。
-    const first = ray.intersectObjects(scene.children, true)[0]?.object
+    const hit = ray.intersectObjects(scene.children, true)[0]
+    const first = hit?.object
     if (!first) return
     if (first instanceof THREE.Mesh && first.userData.slot) return first
-    return (first.userData.region ?? first.parent?.userData.region) as HitRegion | undefined
+    const region = (first.userData.region ?? first.parent?.userData.region) as HitRegion | undefined
+    if (region === 'spine' && e.type === 'pointerup') {
+      // 点到空层板时只在同侧找最近的一本，避免镜头飞到过道对面。
+      const nearest = scene.children
+        .filter(
+          (item): item is THREE.Mesh =>
+            item instanceof THREE.Mesh && item.userData.wallBook && item.position.x * hit.point.x > 0,
+        )
+        .sort((a, b) => a.position.distanceToSquared(hit.point) - b.position.distanceToSquared(hit.point))[0]
+      if (nearest) return nearest
+    }
+    return region
   }
 
   function zoom(factor: number) {
@@ -165,17 +323,21 @@ export function createInteraction({
     invalidate()
   }
   function wheel(e: WheelEvent) {
+    if (heldId || flight?.done) return
+    flight = undefined
     e.preventDefault()
     zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0015)))
   }
   function down(e: PointerEvent) {
-    if (e.button !== 0 || pointers.size >= 2) return
+    if (heldId || flight?.done || e.button !== 0 || pointers.size >= 2) return
+    flight = undefined
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId, new THREE.Vector2(e.clientX, e.clientY))
     dragged = pointers.size > 1
     origin.set(e.clientX, e.clientY)
   }
   function move(e: PointerEvent) {
+    if (heldId || flight) return
     const point = pointers.get(e.pointerId)
     if (!point) {
       if (!pointers.size && e.pointerType === 'mouse') highlight(pick(e))
@@ -202,7 +364,14 @@ export function createInteraction({
     if (!pointers.delete(e.pointerId)) return
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
     highlight()
-    if (e.type !== 'pointerup' || dragged || Math.hypot(origin.x - e.clientX, origin.y - e.clientY) >= 5) return
+    if (
+      heldId ||
+      flight ||
+      e.type !== 'pointerup' ||
+      dragged ||
+      Math.hypot(origin.x - e.clientX, origin.y - e.clientY) >= 5
+    )
+      return
     const hit = pick(e)
     if (hit === 'spine') openSpine?.()
     else if (hit === 'wall') openWall?.()
@@ -223,11 +392,28 @@ export function createInteraction({
   canvas.addEventListener('wheel', wheel, { signal, passive: false })
   return {
     update,
+    afterDraw() {
+      if (!flight?.finished || flight.parked) return
+      const { done } = flight
+      if (!done) {
+        flight = undefined
+        return
+      }
+      // 向父级交出最后一帧；若需要额外一帧截取画布，不允许正常环顾逻辑拉回镜头。
+      flight.parked = true
+      invalidate()
+      done()
+    },
+    bookOrigin,
+    approach,
+    arrive,
+    hold,
     focus,
     go: (region: StoreView['region']) => navigate(pose(region)),
     restore: (saved: StoreView) => navigate(saved, true),
     snapshot: () => ({ ...view }),
     dispose() {
+      flight = undefined
       listeners.abort()
       pointers.clear()
       highlight()

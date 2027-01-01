@@ -25,6 +25,7 @@ export function createCoverCache() {
   let scheduled = false
   let paused = false
   let disposed = false
+  let handoff: ReturnType<typeof setTimeout> | undefined
 
   function trim() {
     for (const [url, entry] of images) {
@@ -81,6 +82,8 @@ export function createCoverCache() {
     const queue: { job: Job; priority: number }[] = []
     for (const job of jobs.values()) {
       if (!job.subscribers.size) {
+        // 新场景须等异步组件挂载和首帧裁剪后才知道需要哪些书。仅接续已发出的请求。
+        if (job.stop && handoff !== undefined) continue
         jobs.delete(job.url)
         job.stop?.(true)
       } else if (!paused && !job.stop) {
@@ -127,6 +130,14 @@ export function createCoverCache() {
 
   return {
     request,
+    bridge() {
+      if (!running || disposed) return
+      clearTimeout(handoff)
+      handoff = setTimeout(() => {
+        handoff = undefined
+        schedule()
+      }, 280)
+    },
     setQuality(quality: Quality) {
       budget = budgets[quality] * 1024 * 1024
       trim()
@@ -137,6 +148,7 @@ export function createCoverCache() {
     },
     dispose() {
       disposed = true
+      clearTimeout(handoff)
       for (const job of jobs.values()) job.stop?.(true)
       jobs.clear()
       images.clear()
@@ -146,4 +158,4 @@ export function createCoverCache() {
 }
 
 /** 主视口持有，场景只退订自己的请求。 */
-export type CoverCache = ReturnType<typeof createCoverCache>
+export type CoverCache = Omit<ReturnType<typeof createCoverCache>, 'bridge'>

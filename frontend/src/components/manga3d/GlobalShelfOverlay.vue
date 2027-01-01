@@ -15,8 +15,9 @@ import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
 import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
 import type { StoreView } from './modernBookstore/interaction'
 import { provideShelfRuntime } from './useShelfRuntime'
+import { useSceneHandoff, type BookOrigin } from './sceneHandoff'
 import ShelfIcon, { type ShelfIconName } from './ShelfIcon.vue'
-import type { ShelfBookData, ShelfSource } from './types'
+import type { ShelfBookData, ShelfLayoutMode, ShelfSource } from './types'
 
 const MangaShelf3D = defineAsyncComponent(() => import('./MangaShelf3D.vue'))
 const ModernBookstoreScene = defineAsyncComponent(() => import('./ModernBookstoreScene.vue'))
@@ -24,7 +25,8 @@ const BookPreview = defineAsyncComponent(() => import('./BookPreview.vue'))
 const props = defineProps<{ initialSource?: ShelfSource; initialMode?: ShelfMode }>()
 const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
-provideShelfRuntime()
+const getRuntime = provideShelfRuntime()
+const { still, pending: destination, cancel: cancelHandoff, begin: handoff } = useSceneHandoff(getRuntime)
 const sources = { local: '本地', '115': '115 云', doujin: '同人志' } as const
 const sourceIcons: Record<ShelfSource, ShelfIconName> = { local: 'local', '115': 'cloud', doujin: 'doujin' }
 const modes = {
@@ -47,7 +49,18 @@ const panel = ref<'search' | 'settings' | null>(null)
 const modern = computed(() => prefs.mode === 'modern-bookstore')
 const walking = ref(false)
 const storeReady = ref(false)
-const storeRef = ref<{ openEditor: () => void; snapshot: () => StoreView | undefined }>()
+const storeRef = ref<InstanceType<typeof ModernBookstoreScene>>()
+const shelfRef = ref<InstanceType<typeof MangaShelf3D>>()
+const preview = ref<InstanceType<typeof BookPreview>>()
+const arriveFrom = ref<ShelfLayoutMode>()
+const origin = shallowRef<BookOrigin>()
+const closing = ref(false)
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const reduced = ref(!!motionPreference?.matches)
+const instantMotion = computed(() => reduced.value || prefs.quality === 'low')
+function syncMotion() {
+  reduced.value = !!motionPreference?.matches
+}
 const touring = ref(false)
 const controlsAwake = ref(true)
 let hideTimer: ReturnType<typeof setTimeout> | undefined
@@ -105,6 +118,9 @@ function save() {
 }
 watch(prefs, save, { deep: true })
 function resetFocus() {
+  cancelHandoff()
+  closing.value = false
+  arriveFrom.value = undefined
   hovered.value = null
   selected.value = null
   focusId.value = ''
@@ -180,23 +196,39 @@ function switchSource(source: ShelfSource) {
 // 通过原有切换流程保存各来源的浏览位置，不能直接覆盖偏好。
 const sourceChoice = computed({ get: () => prefs.source, set: switchSource })
 function setMode(mode: ShelfMode, book?: ShelfBookData, back = false) {
+  cancelHandoff()
   if (mode === prefs.mode) return
-  if (modern.value) captureView(book?.id)
-  if (!back) {
-    modeHistory.push(prefs.mode)
-    if (modeHistory.length > 32) modeHistory.shift()
-  }
+  const previous = prefs.mode
+  const crossing = modern.value !== (mode === 'modern-bookstore')
+  const anchor = book?.id ?? shelfRef.value?.currentBook?.()?.id ?? state.focusId
+  const view = storeRef.value?.snapshot?.()
   if (panel.value === 'search') applySearch()
   prepareSceneSwitch()
   walking.value = false
-  selected.value = null
   hovered.value = null
-  if (book) state.focusId = book.id
-  focusId.value = state.focusId
-  prefs.mode = mode
+  function commit(id: string) {
+    if (crossing) getRuntime()?.covers.bridge()
+    // 只将实际抵达的场景加入返回栈，打断推镜不会多出一次返回。
+    if (back) modeHistory.pop()
+    else {
+      modeHistory.push(previous)
+      if (modeHistory.length > 32) modeHistory.shift()
+    }
+    if (view) state.modernView = { id, view }
+    state.focusId = focusId.value = id
+    arriveFrom.value =
+      mode === 'modern-bookstore' && previous !== 'modern-bookstore' && !instantMotion.value ? previous : undefined
+    prefs.mode = mode
+  }
+  if (!crossing || instantMotion.value || pendingPage.value) return commit(anchor)
+  // 推近期间并行加载目标模块，实际挂载仍在旧场景卸载之后。
+  if (mode === 'modern-bookstore') void import('./ModernBookstoreScene.vue').catch(() => {})
+  else void import('./MangaShelf3D.vue').catch(() => {})
+  handoff(mode, anchor, storeRef.value?.approach, commit)
 }
 function previousMode() {
-  const mode = modeHistory.pop()
+  if (destination.value) return cancelHandoff()
+  const mode = modeHistory.at(-1)
   if (mode) setMode(mode, undefined, true)
 }
 function prepareSceneSwitch() {
@@ -239,17 +271,39 @@ function resetQuery() {
   applySearch()
 }
 function togglePanel(value: 'search' | 'settings') {
+  cancelHandoff()
   notice.value = ''
   if (panel.value === 'search') applySearch()
   panel.value = panel.value === value ? null : value
   if (panel.value === 'search') void nextTick(() => search.value?.focus())
 }
+function bookOrigin(id: string) {
+  return (modern.value ? storeRef.value : shelfRef.value)?.bookOrigin?.(id)
+}
 function select(book: ShelfBookData) {
+  if (closing.value) return
+  cancelHandoff()
   stopTour()
   panel.value = null
   hovered.value = null
+  origin.value = instantMotion.value || prefs.instant ? undefined : bookOrigin(book.id)
   focus(book)
   selected.value = book
+}
+function putBack() {
+  const held = selected.value
+  if (!held || closing.value) return
+  const finish = () => {
+    if (held !== selected.value) return
+    selected.value = null
+    closing.value = false
+    origin.value = undefined
+    void nextTick(() => root.value?.focus({ preventScroll: true }))
+  }
+  // 预览期间可能已换书、改变精选台位置或旋转屏幕，放回时重新投影。
+  const target = bookOrigin(held.id) ?? origin.value
+  if (!instantMotion.value && target && preview.value?.putBack?.(target, finish)) closing.value = true
+  else finish()
 }
 function step(dir: -1 | 1) {
   const index = books.value.findIndex(b => b.id === (selected.value?.id ?? focusId.value))
@@ -269,6 +323,7 @@ function stopTour() {
   touring.value = false
 }
 function tour() {
+  cancelHandoff()
   walking.value = false
   panel.value = null
   touring.value = true
@@ -308,7 +363,8 @@ function onKey(e: KeyboardEvent) {
     e.stopImmediatePropagation()
     if (e.repeat) return
     if (touring.value) stopTour()
-    else if (selected.value) selected.value = null
+    else if (selected.value) putBack()
+    else if (destination.value) cancelHandoff()
     else if (panel.value) togglePanel(panel.value)
     else if (modern.value && walking.value) toggleWalking()
     else if (modeHistory.length) previousMode()
@@ -365,6 +421,7 @@ function onKey(e: KeyboardEvent) {
   }
 }
 onMounted(() => {
+  motionPreference?.addEventListener?.('change', syncMotion)
   revealControls()
   previousFocus = document.activeElement as HTMLElement
   oldOverflow = document.body.style.overflow
@@ -375,6 +432,7 @@ onMounted(() => {
   requestAuthors()
 })
 onBeforeUnmount(() => {
+  motionPreference?.removeEventListener?.('change', syncMotion)
   clearTimeout(hideTimer)
   sequence++
   clearTimeout(searchTimer)
@@ -437,7 +495,9 @@ onBeforeUnmount(() => {
           <ModernBookstoreScene
             v-if="books.length && modern"
             v-show="!pendingPage"
-            :paused="pendingPage || !!selected"
+            :paused="pendingPage"
+            :held-id="selected?.id"
+            :arrive-from="arriveFrom"
             ref="storeRef"
             v-model:walking="walking"
             :lighting="prefs.storeLight"
@@ -460,16 +520,19 @@ onBeforeUnmount(() => {
           <MangaShelf3D
             v-else-if="books.length && visibleMode"
             v-show="!pendingPage"
+            ref="shelfRef"
+            :held-id="selected?.id"
             :layout-mode="visibleMode"
             :stage-mood="prefs.mood"
             :quality="prefs.quality"
             :focus-id="focusId"
             :books="books"
-            :paused="pendingPage || !!selected || !!panel"
+            :paused="pendingPage || !!panel"
             @hover-change="hovered = $event"
             @center-change="center"
             @select="select"
           />
+          <canvas ref="still" class="handoff-still" width="0" height="0" hidden aria-hidden="true" />
         </div>
 
         <!-- 极轻边缘暗角，使悬浮胶囊融入建筑书房光线 -->
@@ -668,7 +731,7 @@ onBeforeUnmount(() => {
               <ShelfIcon name="close" :size="12" />
             </button>
             <button
-              v-if="modeHistory.length"
+              v-if="modeHistory.length || destination"
               class="icon-btn sm"
               aria-label="返回上一模式"
               title="返回上一模式 (Esc)"
@@ -685,7 +748,7 @@ onBeforeUnmount(() => {
                 :title="`${modes[key]} (${index + 1})`"
                 :aria-label="modes[key]"
                 :aria-keyshortcuts="String(index + 1)"
-                :aria-pressed="prefs.mode === key"
+                :aria-pressed="(destination ?? prefs.mode) === key"
                 @click="setMode(key)"
               >
                 <ShelfIcon :name="key" :size="20" />
@@ -718,13 +781,18 @@ onBeforeUnmount(() => {
       <div v-if="selected" class="preview-host">
         <BookPreview
           :key="selected.id"
+          ref="preview"
+          :origin="origin"
+          :from-spine="prefs.mode === 'spine'"
+          :covers="getRuntime()?.covers"
+          :still="instantMotion"
           :book="selected"
           :mood="prefs.mood"
           :pinned="pinned"
           :instant="prefs.instant"
           @pin="togglePin"
           @navigate="navigate"
-          @close="selected = null"
+          @close="putBack"
           @step="step"
         />
       </div>
@@ -788,6 +856,15 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   isolation: isolate;
+}
+
+.handoff-still {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
 }
 
 .stage-vignette {

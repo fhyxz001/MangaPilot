@@ -40,12 +40,13 @@ export function createStoreScene(
 
   function draw(time: number) {
     if (disposed || !canvas.clientWidth || !canvas.clientHeight) return
-    const booksMoved = controls?.update(Math.min(0.05, (time - last) / 1000))
+    const booksMoved = controls?.update(Math.min(0.05, (time - last) / 1000), time)
     if (booksMoved && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
     last = time
     books?.update(camera)
     renderer.render(scene, camera)
     if (import.meta.env.DEV) sampleShelfFrame('modern-bookstore', renderer.info)
+    controls?.afterDraw()
   }
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas
@@ -71,7 +72,15 @@ export function createStoreScene(
       controls?.dispose()
       books?.dispose()
       books = createBooks(scene, slots, quality, invalidate, runtime.covers, pinIds)
-      controls = createInteraction({ ...events, canvas, camera, scene, targets: books.targets, invalidate })
+      controls = createInteraction({
+        ...events,
+        canvas,
+        camera,
+        scene,
+        targets: books.targets,
+        invalidate,
+        instant: quality === 'low',
+      })
     } else if (slots !== previousSlots) books.reconcile(slots, pinIds)
     previousQuality = quality
     previousMood = mood

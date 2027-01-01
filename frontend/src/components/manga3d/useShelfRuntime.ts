@@ -10,6 +10,7 @@ export function provideShelfRuntime() {
   let runtime: ShelfRuntime | undefined
   provide(key, create => (runtime ??= create()))
   onUnmounted(() => runtime?.dispose())
+  return () => runtime
 }
 
 /** 独立挂载场景时，同样需要在卸载后清理。 */
