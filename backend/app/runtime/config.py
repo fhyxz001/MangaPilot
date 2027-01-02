@@ -34,6 +34,7 @@ from urllib.parse import quote, urlencode, urlparse
 
 from dotenv import set_key, unset_key
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, TypeAdapter, model_validator
+from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -143,6 +144,7 @@ class SettingPolicy:
     :param validate: 字段校验函数，返回错误说明或 None；为 None 时不额外校验
     :param serialize: 写入环境文件前的序列化函数；为 None 时使用通用格式
     :param sensitive: 是否在变更日志中隐藏字段原值
+    :param prefer_dotenv: 是否允许 ``app.env`` 覆盖同名环境变量，便于网页保存界面级开关
     """
 
     before_convert: Optional[Callable[[Any], Any]] = None
@@ -151,6 +153,7 @@ class SettingPolicy:
     validate: Optional[SettingValidator] = None
     serialize: Optional[SettingSerializer] = None
     sensitive: bool = False
+    prefer_dotenv: bool = False
 
 
 def _get_setting_policy(field_info: Any) -> Optional[SettingPolicy]:
@@ -781,8 +784,14 @@ class ConfigModel(BaseModel):
     WALLPAPER_ROTATION_INTERVAL: int = Field(default=60, description='壁纸轮换间隔（秒），默认 60，0 表示不轮换')
     WALLPAPER_IMAGE_URL: Optional[str] = Field(default=None, description='静态壁纸地址，可使用前端可访问的本地路径或 URL')
     CUSTOMIZE_WALLPAPER_API_URL: Optional[str] = Field(default=None, description='自定义壁纸api地址')
-    # 同人志入口按实例统一控制；不改变独立书库的扫描和存储策略。
-    DOUJIN_GLOBAL_ENABLED: bool = Field(default=True, description='全局显示同人志入口，关闭后隐藏导航并阻止前端页面直达')
+    # 同人志入口按实例统一控制；允许网页写回 app.env 覆盖同名环境变量，不改变独立书库策略。
+    DOUJIN_GLOBAL_ENABLED: Annotated[
+        bool,
+        SettingPolicy(prefer_dotenv=True),
+    ] = Field(
+        default=True,
+        description='全局显示同人志入口，关闭后隐藏导航并阻止前端页面直达',
+    )
 
     # 插件配置
     PLUGIN_MARKET: str = Field(
@@ -990,6 +999,9 @@ class ConfigModel(BaseModel):
 _secret_fields_context: ContextVar[Optional[set[str]]] = ContextVar(
     "settings_secret_fields", default=None
 )
+_prefer_dotenv_fields_context: ContextVar[Optional[set[str]]] = ContextVar(
+    "settings_prefer_dotenv_fields", default=None
+)
 
 
 def _get_secrets_dir() -> Optional[str]:
@@ -1068,6 +1080,54 @@ class _DeploymentSecretsSource(SecretsSettingsSource):
                 logger.warning(f"配置项 '{name}' 的 secret 无法读取或格式无效，已跳过，请检查文件与字段格式")
 
 
+class _PreferDotenvSettingsSource(PydanticBaseSettingsSource):
+    """
+    让声明为 ``prefer_dotenv`` 的界面级开关优先读取 ``app.env``，避免被容器环境变量锁死。
+
+    仅在环境文件已显式保存该键时生效；未保存前仍按默认顺序回退到进程环境变量与默认值。
+    """
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        dotenv_source: PydanticBaseSettingsSource,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv_source = dotenv_source
+
+    def get_field_value(
+        self, field: FieldInfo, field_name: str
+    ) -> Tuple[Any, str, bool]:
+        """
+        满足抽象基类接口；实际值在 ``__call__`` 中按字段策略提取。
+        """
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        """
+        仅从已加载的环境文件来源提取允许覆盖环境变量的字段值。
+        """
+        loaded = _prefer_dotenv_fields_context.get()
+        values: dict[str, Any] = {}
+        for field_name, field in self.settings_cls.model_fields.items():
+            policy = _get_setting_policy(field)
+            if not (policy and policy.prefer_dotenv):
+                continue
+            field_value, field_key, value_is_complex = (
+                self._dotenv_source.get_field_value(field, field_name)
+            )
+            if field_value is None:
+                continue
+            field_value = self._dotenv_source.prepare_field_value(
+                field_name, field, field_value, value_is_complex
+            )
+            if field_value is not None:
+                if loaded is not None:
+                    loaded.add(field_name)
+                values[field_key] = field_value
+        return values
+
+
 class Settings(BaseSettings, ConfigModel, LogConfigModel):
     """
     加载部署环境配置并提供运行目录、外部地址和配置更新入口。
@@ -1098,7 +1158,7 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         """
-        保持既有来源优先级，仅替换 secrets 读取以隔离文件错误。
+        保持既有来源优先级，仅让声明 ``prefer_dotenv`` 的字段优先读取环境文件并隔离 secrets 文件错误。
 
         :param settings_cls: 本次构造的设置类型
         :param init_settings: 显式构造参数来源
@@ -1107,22 +1167,34 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
         :param file_secret_settings: 框架按 model_config 或 _secrets_dir 创建的来源
         :return: 从高到低排列的来源
         """
+        prefer_dotenv_source = _PreferDotenvSettingsSource(
+            settings_cls, dotenv_settings
+        )
         secret_source = _DeploymentSecretsSource(
             settings_cls, secrets_dir=cast(SecretsSettingsSource, file_secret_settings).secrets_dir
         )
-        return init_settings, env_settings, dotenv_settings, secret_source
+        return (
+            init_settings,
+            prefer_dotenv_source,
+            env_settings,
+            dotenv_settings,
+            secret_source,
+        )
 
     def __init__(self, **kwargs: Any) -> None:
         """
         加载环境配置并确保运行时目录和内置配置可用。
         """
         protected: set[str] = set()
-        token = _secret_fields_context.set(protected)
+        prefer_dotenv_loaded: set[str] = set()
+        secret_token = _secret_fields_context.set(protected)
+        dotenv_token = _prefer_dotenv_fields_context.set(prefer_dotenv_loaded)
         try:
             super().__init__(**kwargs)
             self._secret_fields = protected
         finally:
-            _secret_fields_context.reset(token)
+            _prefer_dotenv_fields_context.reset(dotenv_token)
+            _secret_fields_context.reset(secret_token)
         for path in [self.CONFIG_PATH, self.TEMP_PATH, self.LOG_PATH, self.COOKIE_PATH]:
             if not path.exists():
                 path.mkdir(parents=True, exist_ok=True)
@@ -1265,7 +1337,12 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
                 continue
             updates = policy.migrate(data)
             for field_name, (original_value, converted_value) in updates.items():
-                cls.update_env_config(field_name, original_value, converted_value)
+                cls.update_env_config(
+                    field_name,
+                    original_value,
+                    converted_value,
+                    persist_env_override=False,
+                )
 
         for field_name, field in cls.model_fields.items():
             if field_name not in data:
@@ -1278,14 +1355,23 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
                 value, value, field.annotation, field.default, field_name
             )
             if needs_update:
-                cls.update_env_config(field_name, value, converted_value)
+                cls.update_env_config(
+                    field_name,
+                    value,
+                    converted_value,
+                    persist_env_override=False,
+                )
                 data[field_name] = converted_value
 
         return data
 
     @staticmethod
     def update_env_config(
-        field_name: str, original_value: Any, converted_value: Any
+        field_name: str,
+        original_value: Any,
+        converted_value: Any,
+        *,
+        persist_env_override: bool = True,
     ) -> Tuple[bool, str]:
         """
         按字段策略序列化并更新 env 配置。
@@ -1307,17 +1393,28 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
                 message = f"配置项 '{field_name}' 的值 '{original_value}' 无效，已替换为 '{converted_value}'"
             logger.warning(message)
 
-        if field_name in os.environ:
+        allow_env_override = bool(
+            policy
+            and policy.prefer_dotenv
+            and (
+                persist_env_override
+                or field_name in (_prefer_dotenv_fields_context.get() or set())
+            )
+        )
+        if field_name in os.environ and not allow_env_override:
+            if policy and policy.prefer_dotenv:
+                return False, message
             message = (
                 f"配置项 '{field_name}' 已在环境变量中设置，请手动更新以保持一致性"
             )
             logger.warning(message)
             return False, message
         else:
+            env_path = get_env_path()
             # 当值为 None 时，从 env 文件中删除该键，恢复为默认值
             if converted_value is None:
                 unset_key(
-                    dotenv_path=get_env_path(),
+                    dotenv_path=env_path,
                     key_to_unset=field_name,
                 )
                 logger.info(f"配置项 '{field_name}' 已清空，从 'app.env' 中移除")
@@ -1329,8 +1426,9 @@ class Settings(BaseSettings, ConfigModel, LogConfigModel):
             else:
                 value_to_write = str(converted_value)
 
+            env_path.parent.mkdir(parents=True, exist_ok=True)
             set_key(
-                dotenv_path=get_env_path(),
+                dotenv_path=env_path,
                 key_to_set=field_name,
                 value_to_set=value_to_write,
                 quote_mode="always",

@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 def test_doujin_global_visibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """
-    同人志入口默认可见，管理端修改后重新加载配置仍按布尔值返回。
+    同人志入口默认可见，管理端修改后重新加载配置仍按布尔值返回，且可覆盖同名环境变量。
 
     :param tmp_path: 隔离配置文件及运行目录。
     :param monkeypatch: 隔离进程环境与配置服务。
@@ -38,6 +38,22 @@ def test_doujin_global_visibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert runtime.update_many({key: enabled})[key][0] is True
         assert system.get_global_setting('mangapilot').data[key] is enabled
         runtime = RuntimeSettingsService(config.Settings(_env_file=env_file, _secrets_dir=None))
+        monkeypatch.setattr(system, 'get_runtime_settings', lambda: runtime)
+        assert runtime.snapshot(include={key}) == {key: enabled}
+
+    # 进程已设置环境变量时：未写入 app.env 前沿用环境变量且不自动写盘，网页修改后写入并优先于环境变量生效。
+    env_file.unlink(missing_ok=True)
+    monkeypatch.setenv(key, '0')
+    runtime = RuntimeSettingsService(config.Settings(_env_file=env_file, _secrets_dir=None))
+    monkeypatch.setattr(system, 'get_runtime_settings', lambda: runtime)
+    assert system.get_global_setting('mangapilot').data[key] is False
+    assert not env_file.exists()
+    for env_value, enabled in (('0', True), ('true', False)):
+        monkeypatch.setenv(key, env_value)
+        assert runtime.update_many({key: enabled})[key][0] is True
+        assert system.get_global_setting('mangapilot').data[key] is enabled
+        runtime = RuntimeSettingsService(config.Settings(_env_file=env_file, _secrets_dir=None))
+        monkeypatch.setattr(system, 'get_runtime_settings', lambda: runtime)
         assert runtime.snapshot(include={key}) == {key: enabled}
 
 
