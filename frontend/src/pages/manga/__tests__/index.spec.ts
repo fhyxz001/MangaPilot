@@ -28,6 +28,7 @@ function mountShelf() {
         VCombobox: true,
         VSwitch: true,
         VTextarea: true,
+        CoverSizeControl: false,
         MangaCoverCard: false,
         ShelfGrid: false,
         ShelfPager: false,
@@ -135,13 +136,17 @@ it('书架翻页后搜索回到首页，扫描结束前仅轮询状态，结束�
     await flushPromises()
     wrapper.getComponent({ name: 'VPagination' }).vm.$emit('update:modelValue', 2)
     await flushPromises()
-    expect(api.get).toHaveBeenLastCalledWith('manga/series', { params: expect.objectContaining({ page: 2 }) })
+    expect(api.get).toHaveBeenLastCalledWith('manga/series', {
+      params: expect.objectContaining({ page: 2 }),
+      feedback: 'silent',
+    })
     const field = wrapper.getComponent({ name: 'VTextField' })
     field.vm.$emit('update:modelValue', '测试')
     await field.trigger('keyup.enter')
     await flushPromises()
     expect(api.get).toHaveBeenLastCalledWith('manga/series', {
       params: expect.objectContaining({ page: 1, q: '测试' }),
+      feedback: 'silent',
     })
     const scan = findButton(wrapper, '增量扫描')
     expect(scan).toBeDefined()
