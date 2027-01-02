@@ -395,16 +395,16 @@ async function open() {
     cloudSource.value = requestedSource.value
     const { data, local, held, disconnected } = await fetchBook(id)
     if (seq !== generation) return
-    const pages = local ? await openPages(local.key).catch(() => undefined) : undefined
+    const images = local ? await openPages(local.key).catch(() => undefined) : undefined
     if (seq !== generation) {
-      if (pages) releasePages(pages)
+      if (images) releasePages(images)
       return
     }
-    if (disconnected && !pages?.size) throw new Error('离线页面读取失败，请联网后重新下载')
+    if (disconnected && !images?.size) throw new Error('离线页面读取失败，请联网后重新下载')
     loadPreferences(data)
     book.value = data
-    saved.value = pages ? local : undefined
-    localPages.value = pages ?? new Map()
+    saved.value = images ? local : undefined
+    localPages.value = images ?? new Map()
     offline.value = disconnected
     setActiveOfflineKey(offlineKey(id, cloudSource.value))
     log.begin({
