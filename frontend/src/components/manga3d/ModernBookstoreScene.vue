@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { generateFrontCoverCanvas } from './coverArt'
-import { planModernBookstoreLayout, regions, type DisplayRegion } from './modernBookstore/layout'
+import {
+  planModernBookstoreLayout,
+  regions,
+  type BayOptions,
+  type DisplayRegion,
+} from './modernBookstore/layout'
 import type { createInteraction, StoreView } from './modernBookstore/interaction'
 import { createStoreScene } from './modernBookstore/scene'
 import { createShelfRuntime } from './shelfRuntime'
@@ -19,9 +24,17 @@ const props = withDefaults(
     exploreBooks?: ShelfBookData[]
     exploreSort?: ExploreSort
     exploreLoading?: boolean
+    featuredBooks?: ShelfBookData[]
+    featuredTitle?: string
+    categoryLabels?: string[]
+    categoryRules?: string[]
+    defaultBay?: number
     mood?: StageMood
     finish?: StoreFinish
     quality?: Quality
+    still?: boolean
+    sensitivity?: number
+    walking?: boolean
     focusId?: string
     initialView?: StoreView
     touring?: boolean
@@ -31,9 +44,19 @@ const props = withDefaults(
     /** 仅第一次挂载时由近景拉回，换页和切换画质均不重播。 */
     arriveFrom?: ShelfLayoutMode
   }>(),
-  { mood: 'obsidian', quality: 'standard', focusId: '' },
+  { mood: 'obsidian', quality: 'standard', focusId: '', still: false, sensitivity: 1, walking: false },
 )
 const emit = defineEmits<{
+  'update:walking': [value: boolean]
+  available: [value: boolean]
+  'region-change': [region: StoreView['region']]
+  hint: [text: string]
+  quick: [book: ShelfBookData, coords: { x: number; y: number }]
+  category: [index: number]
+  'toggle-featured': []
+  editing: [active: boolean]
+  preview: [active: boolean]
+  'wall-updated': []
   'hover-change': [book: ShelfBookData | null]
   'open-spine': [book?: ShelfBookData]
   'open-layout': [mode: 'gallery' | 'arc', book?: ShelfBookData]
@@ -49,11 +72,21 @@ const host = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof WallEditor>>()
 const gallery = ref<HTMLElement>()
 const fallback = ref(false)
-const slots = computed(() => planModernBookstoreLayout(props.books, undefined, props.pinIds, props.exploreBooks))
+const editorPreviewing = ref(false)
+
+const bayOptions = computed<BayOptions>(() => ({
+  labels: props.categoryLabels,
+  rules: props.categoryRules,
+  defaultBay: props.defaultBay,
+}))
+const slots = computed(() =>
+  planModernBookstoreLayout(props.books, undefined, props.pinIds, props.exploreBooks, props.featuredBooks),
+)
 const sections = computed(() =>
   (Object.keys(regions) as DisplayRegion[])
     .map(region => ({
       region,
+      title: region === 'featured' ? props.featuredTitle || regions[region] : regions[region],
       books: slots.value.filter(slot => slot.region === region).map(slot => slot.book),
     }))
     .filter(section => section.books.length),
@@ -66,6 +99,7 @@ let clicked = ''
 defineExpose({
   snapshot: () => controls?.snapshot(),
   openEditor: (place?: Place) => editor.value?.open(place),
+  closeEditor: (): boolean => editor.value?.close() ?? false,
   reloadWall: () => editor.value?.reload(),
   bookOrigin(id: string) {
     if (controls) return controls.bookOrigin(id)
@@ -75,6 +109,17 @@ defineExpose({
     if (props.paused) return
     return controls?.approach(mode, id, done)
   },
+  go(region: StoreView['region']) {
+    if (controls) return controls.go(region)
+    gallery.value?.querySelector<HTMLElement>(`[data-region="${region}"]`)?.scrollIntoView?.({ block: 'start' })
+  },
+  goCategory: (index: number) => controls?.goCategory(index),
+  back(): boolean {
+    if (editor.value?.back()) return true
+    if (controls?.back()) return true
+    return false
+  },
+  focus,
 })
 
 function openDisplay(region: DisplayRegion) {
@@ -95,6 +140,7 @@ function cleanup() {
 }
 function showFallback() {
   fallback.value = true
+  emit('available', false)
   cleanup()
   void nextTick(() => focus(props.focusId))
 }
@@ -102,6 +148,25 @@ function select(book: ShelfBookData, view?: StoreView) {
   clicked = book.id
   if (view) emit('remember-view', { id: book.id, view })
   emit('select', book)
+}
+function onQuick(book: ShelfBookData, coords: { x: number; y: number }) {
+  emit('quick', book, coords)
+}
+function onGalleryContextMenu(book: ShelfBookData, event: MouseEvent) {
+  event.preventDefault()
+  onQuick(book, { x: event.clientX, y: event.clientY })
+}
+function onEditorEditing(active: boolean) {
+  emit('editing', active)
+}
+function onEditorPreview(active: boolean) {
+  editorPreviewing.value = active
+  scene?.setPreviewing(active)
+  emit('preview', active)
+}
+function onWallRefresh() {
+  scene?.refreshWall(editorPreviewing.value ? editor.value?.getDraftStandee() : editor.value?.getStandee())
+  if (!editorPreviewing.value) emit('wall-updated')
 }
 function buttonFor(id: string) {
   const buttons = gallery.value?.querySelectorAll<HTMLButtonElement>('button')
@@ -111,6 +176,16 @@ function focus(id: string) {
   if (!id) return
   if (controls) return controls.focus(id)
   buttonFor(id)?.scrollIntoView?.({ block: 'center' })
+}
+function isValidSavedRegion(region: StoreView['region']) {
+  return (
+    region === 'overview' ||
+    region === 'leftShelf' ||
+    region === 'rightShelf' ||
+    region === 'wall' ||
+    region === 'standee' ||
+    sections.value.some(s => s.region === region)
+  )
 }
 function build() {
   if (!host.value || !editor.value?.board || fallback.value) return
@@ -133,6 +208,14 @@ function build() {
           editor.value?.open('standee')
         },
         changeExploreSort: sort => emit('change-explore-sort', sort),
+        onCategory: index => emit('category', index),
+        onToggleFeatured: () => emit('toggle-featured'),
+        onHint: text => emit('hint', text),
+        onQuick,
+        onRegionChange: region => emit('region-change', region),
+        onWalkingChange: value => {
+          if (value !== props.walking) emit('update:walking', value)
+        },
         select,
       },
       showFallback,
@@ -146,30 +229,57 @@ function build() {
       props.mood,
       props.pinIds,
       props.finish,
-      editor.value.getStandee(),
+      editorPreviewing.value ? editor.value.getDraftStandee() : editor.value.getStandee(),
       props.exploreSort,
       props.exploreLoading,
+      bayOptions.value,
+      props.featuredTitle,
+      props.still,
+      props.sensitivity,
+      editorPreviewing.value,
+      props.walking,
     )
     controls.hold(props.heldId)
     if (props.heldId) focus(props.heldId)
-    else if (
-      saved &&
-      (saved.region === 'overview' ||
-        saved.region === 'leftShelf' ||
-        saved.region === 'rightShelf' ||
-        sections.value.some(s => s.region === saved.region))
-    )
-      controls.restore(saved)
+    else if (saved && isValidSavedRegion(saved.region)) controls.restore(saved)
     else focus(props.focusId)
-    if (initial && props.arriveFrom && !props.paused) controls.arrive(props.arriveFrom, props.focusId)
+    if (initial) {
+      emit('available', true)
+      if (props.arriveFrom && !props.paused) controls.arrive(props.arriveFrom, props.focusId)
+    }
   } catch {
     showFallback()
   }
 }
 onMounted(build)
 watch(
-  [slots, () => props.quality, () => props.mood, () => props.finish, () => props.exploreBooks, () => props.exploreSort, () => props.exploreLoading],
+  [
+    slots,
+    () => props.quality,
+    () => props.mood,
+    () => props.finish,
+    bayOptions,
+    () => props.exploreBooks,
+    () => props.exploreSort,
+    () => props.exploreLoading,
+  ],
   build,
+)
+watch(
+  () => props.featuredTitle,
+  title => scene?.updateFeaturedTitle(title ?? '继续阅读'),
+)
+watch(
+  () => props.still,
+  value => scene?.setStill(value),
+)
+watch(
+  () => props.sensitivity,
+  value => scene?.setSensitivity(value),
+)
+watch(
+  () => props.walking,
+  value => scene?.setWalking(value),
 )
 watch(
   () => props.heldId,
@@ -252,19 +362,27 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div class="modern-store">
-    <WallEditor v-if="!fallback" ref="editor" :mood="mood" @refresh="scene?.refreshWall(editor?.getStandee())" />
+    <WallEditor
+      v-if="!fallback"
+      ref="editor"
+      :mood="mood"
+      @editing="onEditorEditing"
+      @preview="onEditorPreview"
+      @draft-standee="scene?.refreshWall($event)"
+      @refresh="onWallRefresh"
+    />
     <div
       v-if="!fallback"
       ref="host"
       class="showroom"
       role="group"
-      aria-label="现代书店，点击书籍预览，点击后墙编辑贴纸，点击立牌自定义等身立牌，左右书架首次点击正视、再次点击进入书脊，01漫画推荐首次点击俯视、再次点击进入探索页，展台下方按钮可切换排序，02继续阅读首次点击正视、再次点击进入弧形，点击地板返回全景，拖动旋转，滚轮或双指缩放"
+      aria-label="现代书店，点击书籍预览，右键或长按书籍打开快捷菜单，点击分类标牌查看分类，点击02铭牌切换继续阅读或个人精选，展台下方按键切换排序，点击书架、展台、后墙或立牌靠近查看，点击地板返回全景，拖动旋转，滚轮或双指缩放"
     />
     <div v-else ref="gallery" class="gallery">
       <section v-for="section in sections" :key="section.region" :data-region="section.region">
         <h3>
           <button type="button" @click="openDisplay(section.region)">
-            {{ regions[section.region] }} · {{ section.region === 'island' ? '进入展廊' : '进入弧形' }} ›
+            {{ section.title }} · {{ section.region === 'island' ? '进入展廊' : '进入弧形' }} ›
           </button>
         </h3>
         <div class="shelf">
@@ -277,6 +395,7 @@ onBeforeUnmount(() => observer?.disconnect())
             @mouseleave="emit('hover-change', null)"
             @focus="emit('hover-change', book)"
             @blur="emit('hover-change', null)"
+            @contextmenu="onGalleryContextMenu(book, $event)"
             @click="select(book)"
           >
             <span :key="book.coverUrl || book.title" v-cover="book" class="cover" aria-hidden="true" />

@@ -131,8 +131,71 @@ export interface MangaSeries {
   duplicate_count: number
   archived_count?: number
   total_size: number
+  reading_status?: string
+  favorite?: boolean
+  social_status?: string
+  has_updates?: boolean
+  gap_count?: number
+  last_read_at?: number | null
+  bay_index?: number
   created_at: number
   updated_at: number
+}
+
+export interface ShelfFacets {
+  bays: [number, number, number, number]
+  unscraped: number
+  reading: number
+  completed: number
+  unread: number
+  favorite: number
+  has_updates: number
+  has_gaps: number
+}
+
+export interface SeriesVolumeSummary {
+  id?: number
+  cid?: string
+  title?: string
+  name?: string
+  label?: string
+  number?: number
+  volume_no?: number | null
+  chapter_no?: number | null
+  number_label?: string | null
+  kind?: string
+  gap?: boolean
+  disabled?: boolean
+  issue?: string
+  page?: number
+  total?: number
+  page_count?: number
+  finished?: boolean
+  progress?: number
+  file_name?: string
+  availability?: string
+  is_corrupt?: boolean
+  missing?: boolean
+}
+
+export interface ExploreMatchResult {
+  comic_id: string
+  matched_by: string
+  series: MangaSeries
+}
+
+export interface ListSeriesParams {
+  [key: string]: string | number | boolean | undefined
+  page?: number
+  count?: number
+  q?: string
+  ids?: string
+  filter?: string
+  category?: number | string
+  rules?: string
+  default_bay?: number
+  with_facets?: boolean
+  sort?: 'updated_at' | 'title' | 'created_at' | 'last_read' | 'favorite_at' | 'random' | (string & {})
 }
 
 /** 本地删除只接受索引编号。省略 token 时仅获取预览。 */
@@ -328,8 +391,20 @@ export const mangaApi = {
   getScanStatus: () => api.get<ScanStatus>('manga/scan/status', { feedback: 'silent' }),
   purgeMissing: () => api.delete<{ removed: number }>('manga/missing', { feedback: 'all' }),
 
-  listSeries: (params: Record<string, string | number | boolean | undefined>) =>
-    api.get<{ items: MangaSeries[]; total: number; page: number; count: number }>('manga/series', { params }),
+  listSeries: (params: ListSeriesParams) =>
+    api.get<{ items: MangaSeries[]; total: number; page: number; count: number; facets?: ShelfFacets }>('manga/series', {
+      params,
+    }),
+  volumesBatch: (ids: number[]) => {
+    const unique = [...new Set(ids)]
+    if (!unique.length)
+      return Promise.resolve(
+        {} as Record<string, { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]>,
+      )
+    return api.post<
+      Record<string, { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]>
+    >('manga/series/volumes-batch', { ids: unique }, { feedback: 'silent' })
+  },
   getSeriesDetail: (id: number) =>
     api.get<{ series: MangaSeries; items: MangaItem[]; gaps: { volumes: string[]; chapters: string[] } }>(
       `manga/series/${id}`,
@@ -503,4 +578,8 @@ export const exploreApi = {
   detail: (comicId: string) =>
     api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, { feedback: 'silent' }),
   imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,
+  match: (items: { comic_id: string; title: string; alt_titles?: string[]; authors?: string[] }[]) => {
+    if (!items.length) return Promise.resolve({} as Record<string, ExploreMatchResult | null>)
+    return api.post<Record<string, ExploreMatchResult | null>>('manga/explore/match', { items }, { feedback: 'silent' })
+  },
 }

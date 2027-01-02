@@ -23,10 +23,17 @@ export interface ReaderBook extends ReaderPart, ReaderPosition {
 /** 最近阅读记录，每个系列只显示一个条目。 */
 export interface ReadingEntry extends ReaderPart {
   series: string | null
+  series_id?: number | null
   total: number
   page: number
   updated: number
   cover: string | null
+  finished?: boolean
+  finished_count?: number
+  readable_count?: number
+  progress?: number
+  next_item_id?: number | null
+  next_title?: string | null
 }
 
 /** 当前用户在可读卷上的真实进度，更新时间为 Unix 秒。 */
@@ -71,7 +78,8 @@ export const readerApi = {
       ...quiet,
       params: resolveParams(cloud),
     }),
-  recent: () => api.get<ReadingEntry[]>(`${localRoot}/recent`, quiet),
+  recent: (params?: { limit?: number; include_next?: boolean }) =>
+    api.get<ReadingEntry[]>(`${localRoot}/recent`, params ? { ...quiet, params } : quiet),
   progress: (seriesIds: number[]): Promise<Record<number, SeriesProgress>> => {
     const ids = [...new Set(seriesIds)]
     if (!ids.length) return Promise.resolve({})

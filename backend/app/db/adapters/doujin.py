@@ -147,7 +147,8 @@ def _rows(db: sqlite3.Connection, sql: str, params: list[Any]) -> list[dict]:
     :param params: 占位符参数。
     """
     fields = '''SELECT w.*,m.title,m.title_source,m.author,m.rating,m.scrape_status,m.source_url,m.page_count_hint,
-        f.work_id IS NOT NULL AS favorite,COALESCE(p.finished,0) AS finished,min(w.pages,COALESCE(p.page,0)) AS page'''
+        f.work_id IS NOT NULL AS favorite,COALESCE(p.finished,0) AS finished,
+        min(w.pages,COALESCE(p.page,0)) AS page,p.updated AS last_read_at'''
     rows = {r['id']: dict(r) for r in db.execute(fields + sql, params)}
     for row in rows.values():
         row.update(tags=[], title_locked=row['title_source'] == 'manual',
@@ -159,23 +160,53 @@ def _rows(db: sqlite3.Connection, sql: str, params: list[Any]) -> list[dict]:
     return list(rows.values())
 
 
-def listing(page: int, count: int, q: str = '', sort: str = 'id', owner: int = 0) -> tuple[int, list[dict]]:
+def listing(
+    page: int,
+    count: int,
+    q: str = '',
+    sort: str = 'id',
+    owner: int = 0,
+    ids: list[int] | None = None,
+) -> tuple[int, list[dict]]:
     """
     查询当前同人志快照的总数与分页结果。
 
-    :param page: 页码，从一开始。
-    :param count: 每页条数。
-    :param q: 搜索表达式。
-    :param sort: 排序键。
-    :param owner: 读者编号。
+    :param page: 页码，从一开始
+    :param count: 每页条数
+    :param q: 搜索表达式
+    :param sort: 排序键
+    :param owner: 读者编号
+    :param ids: 可选的作品编号筛选列表
+    :return: 匹配总数与当前页作品记录
     """
     with _index() as db:
         search.connect_reader(db, get_manga_config_dir() / 'doujin-reader.sqlite3')
         db.execute('BEGIN')
-        sql, params = search.where(q, owner)
+        sql, params = search.where(q, owner, work_ids=ids)
         total = db.execute('SELECT COUNT(*)' + sql, params).fetchone()[0]
         order = search.ORDER.get(sort, 'w.id')
         return total, _rows(db, f'{sql} ORDER BY {order} LIMIT ? OFFSET ?', [*params, count, (page - 1) * count])
+
+
+def recent(owner: int, limit: int = 24) -> list[dict]:
+    """
+    仅返回当前读者存在阅读进度记录的同人志作品。
+
+    未读完的作品排在前面，同组内按最近阅读时间倒序排列。
+
+    :param owner: 读者编号
+    :param limit: 最大返回条数，限制在 1 至 50
+    :return: 有阅读记录的作品列表
+    """
+    safe_limit = max(1, min(50, int(limit)))
+    with _index() as db:
+        search.connect_reader(db, get_manga_config_dir() / 'doujin-reader.sqlite3')
+        sql, params = search.where('', owner)
+        return _rows(
+            db,
+            f'{sql} AND p.updated IS NOT NULL ORDER BY COALESCE(p.finished,0) ASC, p.updated DESC, w.id DESC LIMIT ?',
+            [*params, safe_limit],
+        )
 
 
 def authors(q: str, owner: int) -> list[dict]:

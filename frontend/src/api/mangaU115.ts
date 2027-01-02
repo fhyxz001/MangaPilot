@@ -1,4 +1,5 @@
 import api from '@/api'
+import type { ShelfFacets } from '@/api/manga'
 
 export interface U115Status {
   connected: boolean
@@ -118,6 +119,8 @@ export interface U115IndexSeries {
   total_size: number
   first_book_id: number | null
   first_book_cid: string
+  bay_index?: number
+  last_read_at?: number | null
   updated_at: number
   indexed_at: number
 }
@@ -138,6 +141,64 @@ export interface U115IndexSeriesList {
   total: number
   page: number
   count: number
+  facets?: ShelfFacets
+}
+
+export interface U115IndexSeriesListParams {
+  q?: string
+  root_cid?: string
+  sort?: 'updated_at' | 'title' | 'created_at' | 'last_read' | 'random' | (string & {})
+  page?: number
+  count?: number
+  ids?: string
+  filter?: string
+  category?: number | string
+  rules?: string
+  default_bay?: number
+  with_facets?: boolean
+}
+
+export interface U115IndexVolumeSummary extends Partial<U115IndexItem> {
+  label?: string
+  number?: number
+  volume_no?: number | null
+  chapter_no?: number | null
+  number_label?: string | null
+  gap?: boolean
+  disabled?: boolean
+  issue?: string
+  page?: number
+  total?: number
+  finished?: boolean
+  progress?: number
+}
+
+export interface U115RecentEntry {
+  id: number
+  series_id?: number
+  title: string
+  series?: string | null
+  root_name?: string
+  cover_url?: string | null
+  book_count?: number
+  picture_count?: number
+  author?: string
+  path?: string
+  folder_cid?: string
+  cid?: string
+  book_id?: number | null
+  first_book_id?: number | null
+  first_book_cid?: string
+  page?: number
+  total?: number
+  finished?: boolean
+  progress?: number
+  updated?: number
+  last_read_at?: number | null
+  next_item_id?: number | null
+  next_cid?: string
+  next_title?: string | null
+  bay_index?: number
 }
 
 export interface U115IndexSeriesDetail {
@@ -178,8 +239,26 @@ export const mangaU115Api = {
       { root_cids: rootCids?.length ? rootCids : null },
       { feedback: 'all', timeout: 30000 },
     ),
-  listIndexSeries: (params?: { q?: string; root_cid?: string; sort?: string; page?: number; count?: number }) =>
+  listIndexSeries: (params?: U115IndexSeriesListParams) =>
     api.get<U115IndexSeriesList>(`${root}/index/series`, { ...quiet, params }),
+  getIndexRecent: (limit = 24) =>
+    api.get<U115RecentEntry[]>(`${root}/index/recent`, { ...quiet, params: { limit } }),
+  indexVolumesBatch: (ids: number[]) => {
+    const unique = [...new Set(ids)]
+    if (!unique.length)
+      return Promise.resolve(
+        {} as Record<
+          string,
+          { items?: U115IndexVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | U115IndexVolumeSummary[]
+        >,
+      )
+    return api.post<
+      Record<
+        string,
+        { items?: U115IndexVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | U115IndexVolumeSummary[]
+      >
+    >(`${root}/index/volumes-batch`, { ids: unique }, quiet)
+  },
   getIndexSeriesDetail: (seriesId: number) =>
     api.get<U115IndexSeriesDetail>(`${root}/index/series/${seriesId}`, quiet),
   scrapeIndexCover: (seriesId: number, candidate?: { source: string; id: string }, useAi = false) =>

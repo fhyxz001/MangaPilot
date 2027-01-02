@@ -18,7 +18,12 @@ import {
 import { paintPlaster } from './plaster'
 
 const props = withDefaults(defineProps<{ mood?: StageMood }>(), { mood: 'obsidian' })
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{
+  refresh: []
+  editing: [open: boolean]
+  preview: [active: boolean]
+  'draft-standee': [standee: StandeeImage | undefined]
+}>()
 const isDark = computed(() => props.mood === 'obsidian')
 type Sticker = Awaited<ReturnType<typeof makeSticker>>
 type HandleKind = 'nw' | 'ne' | 'se' | 'sw' | 'rotate'
@@ -62,7 +67,10 @@ type DragState =
     }
   | {
       mode: 'standee-rotate'
+      source: 'compass' | 'canvas'
       id: number
+      startX: number
+      startAngle: number
       moved: boolean
     }
 
@@ -82,12 +90,21 @@ const STANDEE_ANGLE_PRESETS: Array<{ label: string; deg: number }> = [
   { label: '朝右柜', deg: 60 },
 ]
 
+function isNarrowViewport() {
+  if (typeof window === 'undefined') return false
+  if (typeof window.matchMedia === 'function') return window.matchMedia('(max-width: 780px)').matches
+  return window.innerWidth <= 780
+}
+
 const dialog = ref<HTMLDialogElement>()
 const preview = ref<HTMLCanvasElement>()
 const chooser = ref<HTMLInputElement>()
-const showLayers = ref(true)
+const showLayers = ref(!isNarrowViewport())
 const fileHover = ref(false)
 const hoverCursor = ref<'default' | 'grab' | 'grabbing' | 'nwse-resize' | 'nesw-resize' | 'ns-resize' | 'crosshair' | 'pointer'>('default')
+const editing = ref(false)
+const previewing = ref(false)
+const confirmingExit = ref(false)
 
 const board = document.createElement('canvas')
 board.width = width
@@ -129,9 +146,14 @@ const busy = ref(true)
 const saving = ref(false)
 const message = ref('正在加载装饰…')
 const layerRevision = ref(0)
+const draftRevision = ref(0)
+const baselineSignature = ref('[]')
 const historyIndex = ref(-1)
 const historyLength = ref(0)
 const thumbMap = new WeakMap<HTMLCanvasElement, string>()
+const sourceIds = new WeakMap<Blob, number>()
+let nextSourceId = 1
+let previewedThisSession = false
 
 let saved: Sticker[] = []
 let draft: Sticker[] = []
@@ -142,6 +164,46 @@ let raf = 0
 let guideX: number | null = null
 let guideY: number | null = null
 let hudText = ''
+
+function getSourceId(source: Blob) {
+  let id = sourceIds.get(source)
+  if (!id) {
+    id = nextSourceId++
+    sourceIds.set(source, id)
+  }
+  return id
+}
+
+function roundSig(value: number, digits = 3) {
+  const factor = 10 ** digits
+  const rounded = Math.round(value * factor) / factor
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+function draftSignature(items: Sticker[]) {
+  return JSON.stringify(
+    items.map(item => ({
+      source: getSourceId(item.source),
+      x: roundSig(item.x, 1),
+      y: roundSig(item.y, 1),
+      size: roundSig(item.size, 1),
+      angle: roundSig(item.angle, 4),
+      kind: item.kind,
+      place: item.place,
+      scale: roundSig(item.scale, 4),
+      offset: roundSig(item.offset, 4),
+    })),
+  )
+}
+
+function isDirtyNow() {
+  return editing.value && draftSignature(draft) !== baselineSignature.value
+}
+
+const isDirty = computed(() => {
+  void draftRevision.value
+  return isDirtyNow()
+})
 
 const editorTabs: Array<{ key: 'wall' | 'standee'; label: string }> = [
   { key: 'wall', label: '后墙贴纸' },
@@ -213,6 +275,7 @@ function pushHistory() {
   historyIndex.value = history.length - 1
   historyLength.value = history.length
   layerRevision.value++
+  draftRevision.value++
 }
 
 function applyHistory(index: number) {
@@ -227,6 +290,7 @@ function applyHistory(index: number) {
     (place.value === 'wall' ? undefined : draft.find(item => item.place === place.value))
   kind.value = selected.value?.kind ?? (place.value === 'wall' ? 'sticker' : 'acrylic')
   layerRevision.value++
+  draftRevision.value++
   draw()
 }
 
@@ -384,15 +448,14 @@ function standeeMetrics(item: Sticker) {
   return { drawH, drawW, cx, topY }
 }
 
-function hitStandeeControl(item: Sticker, x: number, y: number): 'standee-scale' | 'standee-rotate' | null {
+function hitStandeeControl(item: Sticker, x: number, y: number): 'compass' | 'scale' | 'canvas' {
   const u = unitScale()
   const distCompass = Math.hypot(x - STANDEE_COMPASS.x, y - STANDEE_COMPASS.y)
-  if (distCompass <= STANDEE_COMPASS.r + 36 * u) return 'standee-rotate'
+  if (distCompass <= STANDEE_COMPASS.r + 36 * u) return 'compass'
   const { drawW, cx, topY } = standeeMetrics(item)
-  const hitPad = 18 * u
-  if (Math.abs(y - topY) <= hitPad && Math.abs(x - cx) <= Math.max(drawW * 0.55, 90 * u)) return 'standee-scale'
-  if (y >= topY && y <= STANDEE_FLOOR_Y && Math.abs(x - cx) <= Math.max(drawW * 0.5, 64 * u)) return 'standee-scale'
-  return null
+  const hitPad = 22 * u
+  if (Math.abs(y - topY) <= hitPad && Math.abs(x - cx) <= Math.max(drawW * 0.55, 90 * u)) return 'scale'
+  return 'canvas'
 }
 
 function drawStandeePreview(ctx: CanvasRenderingContext2D) {
@@ -684,7 +747,7 @@ function drawTransformBox(ctx: CanvasRenderingContext2D, item: Sticker, u: numbe
   ctx.restore()
 }
 
-function draw(target = preview.value) {
+function draw(target = preview.value, sourceItems?: Sticker[]) {
   if (!target) return
   const ctx = target.getContext('2d')!
   // 提交三维贴图时绘制原始墙面供 WebGL 光照处理；编辑预览绘制同色标定墙面，拖动不重绘颗粒。
@@ -692,7 +755,7 @@ function draw(target = preview.value) {
   else if (place.value === 'wall') ctx.drawImage(wallBackdrop, 0, 0)
   else ctx.clearRect(0, 0, width, height)
   if (target !== board && place.value !== 'wall') return drawProp(ctx)
-  for (const item of target === board ? saved : draft) {
+  for (const item of sourceItems ?? (target === board ? saved : draft)) {
     if (item.place !== 'wall') continue
     const { x, y, canvas, scale, angle } = item
     const w = canvas.width * scale
@@ -748,25 +811,145 @@ function getStandee(): StandeeImage | undefined {
   return { canvas: item.canvas, scale: item.scale, angle: item.angle, kind: item.kind }
 }
 
+function getDraftStandee(): StandeeImage | undefined {
+  const source = editing.value ? draft : saved
+  const item = source.find(entry => entry.place === 'standee')
+  if (!item) return undefined
+  return { canvas: item.canvas, scale: item.scale, angle: item.angle, kind: item.kind }
+}
+
+function teardownDraft() {
+  cancelAnimationFrame(raf)
+  raf = 0
+  drag = undefined
+  guideX = null
+  guideY = null
+  hudText = ''
+  selected.value = undefined
+  draft = []
+  history = []
+  historyIndex.value = -1
+  historyLength.value = 0
+  baselineSignature.value = '[]'
+  draftRevision.value++
+  layerRevision.value++
+  message.value = ''
+  confirmingExit.value = false
+  previewedThisSession = false
+}
+
+function closeClean() {
+  const hadPreview = previewedThisSession
+  confirmingExit.value = false
+  previewing.value = false
+  editing.value = false
+  if (hadPreview) {
+    emit('draft-standee', getStandee())
+    draw(board, saved)
+  }
+  emit('editing', false)
+  teardownDraft()
+  if (dialog.value?.open) dialog.value.close()
+}
+
+function enterPreview() {
+  if (!editing.value || busy.value || previewing.value) return
+  confirmingExit.value = false
+  previewedThisSession = true
+  previewing.value = true
+  emit('draft-standee', getDraftStandee())
+  draw(board, draft)
+  emit('preview', true)
+  dialog.value?.close()
+}
+
+function exitPreview() {
+  if (!previewing.value) return
+  confirmingExit.value = false
+  previewing.value = false
+  emit('preview', false)
+  if (editing.value && !dialog.value?.open) dialog.value?.showModal()
+  draw()
+}
+
+function dismissConfirm() {
+  confirmingExit.value = false
+}
+
+function discard() {
+  if (saving.value) return
+  confirmingExit.value = false
+  previewing.value = false
+  editing.value = false
+  emit('draft-standee', getStandee())
+  draw(board, saved)
+  emit('preview', false)
+  emit('editing', false)
+  teardownDraft()
+  if (dialog.value?.open) dialog.value.close()
+}
+
+function back(): boolean {
+  if (saving.value) return true
+  if (confirmingExit.value) {
+    dismissConfirm()
+    return true
+  }
+  if (previewing.value) {
+    exitPreview()
+    return true
+  }
+  if (editing.value && isDirtyNow()) {
+    confirmingExit.value = true
+    return true
+  }
+  if (editing.value) {
+    closeClean()
+    return true
+  }
+  return false
+}
+
+function close(): boolean {
+  return back()
+}
+
 function open(initialPlace: Place = 'wall') {
   session++
   draft = saved.map(item => ({ ...item }))
+  baselineSignature.value = draftSignature(draft)
+  draftRevision.value++
+  confirmingExit.value = false
+  previewing.value = false
+  previewedThisSession = false
+  editing.value = true
   resetHistory()
   layerRevision.value++
-  dialog.value?.showModal()
+  if (!dialog.value?.open) dialog.value?.showModal()
   switchPlace(initialPlace)
+  emit('editing', true)
 }
 
 async function reload() {
   try {
     const items = await wallStorage().catch(() => defaults)
     saved = await Promise.all(items.map(makeSticker))
-    draw(board)
-    if (dialog.value?.open) {
+    if (editing.value) {
       draft = saved.map(item => ({ ...item }))
+      baselineSignature.value = draftSignature(draft)
+      draftRevision.value++
+      confirmingExit.value = false
       resetHistory()
       layerRevision.value++
       switchPlace(place.value)
+      if (previewing.value) {
+        emit('draft-standee', getDraftStandee())
+        draw(board, draft)
+      } else {
+        draw(board, saved)
+      }
+    } else {
+      draw(board, saved)
     }
     message.value = ''
   } catch {
@@ -776,10 +959,22 @@ async function reload() {
   }
 }
 
-defineExpose({ board, open, getProps, getStandee, reload })
+defineExpose({ board, open, close, back, getProps, getStandee, getDraftStandee, reload })
 
-onMounted(reload)
-onBeforeUnmount(() => cancelAnimationFrame(raf))
+function onPreviewKeydown(e: KeyboardEvent) {
+  if (!previewing.value || e.key !== 'Escape' || e.defaultPrevented || saving.value) return
+  e.preventDefault()
+  back()
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onPreviewKeydown)
+  void reload()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onPreviewKeydown)
+  cancelAnimationFrame(raf)
+})
 
 function point(e: PointerEvent) {
   const rect = preview.value!.getBoundingClientRect()
@@ -802,11 +997,20 @@ function start(e: PointerEvent) {
       chooser.value?.click()
       return
     }
-    const mode = hitStandeeControl(item, x, y)
-    if (!mode) return
+    const zone = hitStandeeControl(item, x, y)
     preview.value!.setPointerCapture(e.pointerId)
-    drag = { mode, id: e.pointerId, moved: mode === 'standee-rotate' }
-    if (mode === 'standee-rotate') {
+    if (zone === 'scale') {
+      drag = { mode: 'standee-scale', id: e.pointerId, moved: false }
+      hoverCursor.value = 'ns-resize'
+    } else if (zone === 'compass') {
+      drag = {
+        mode: 'standee-rotate',
+        source: 'compass',
+        id: e.pointerId,
+        startX: x,
+        startAngle: item.angle,
+        moved: true,
+      }
       item.angle = normalizeAngle(Math.atan2(x - STANDEE_COMPASS.x, y - STANDEE_COMPASS.y))
       if (e.shiftKey) {
         const step = (15 * Math.PI) / 180
@@ -814,8 +1018,17 @@ function start(e: PointerEvent) {
       }
       hoverCursor.value = 'crosshair'
       triggerRef(selected)
+      draftRevision.value++
     } else {
-      hoverCursor.value = 'ns-resize'
+      drag = {
+        mode: 'standee-rotate',
+        source: 'canvas',
+        id: e.pointerId,
+        startX: x,
+        startAngle: item.angle,
+        moved: false,
+      }
+      hoverCursor.value = 'grabbing'
     }
     draw()
     return
@@ -899,8 +1112,8 @@ function move(e: PointerEvent) {
         hoverCursor.value = 'pointer'
         return
       }
-      const mode = hitStandeeControl(selected.value, x, y)
-      hoverCursor.value = mode === 'standee-rotate' ? 'crosshair' : mode === 'standee-scale' ? 'ns-resize' : 'default'
+      const zone = hitStandeeControl(selected.value, x, y)
+      hoverCursor.value = zone === 'compass' ? 'crosshair' : zone === 'scale' ? 'ns-resize' : 'grab'
       return
     }
     if (place.value !== 'wall') return
@@ -918,8 +1131,12 @@ function move(e: PointerEvent) {
     if (Math.abs(nextScale - item.scale) > 0.001) drag.moved = true
     item.scale = nextScale
     triggerRef(selected)
+    draftRevision.value++
   } else if (drag.mode === 'standee-rotate') {
-    let nextAngle = normalizeAngle(Math.atan2(x - STANDEE_COMPASS.x, y - STANDEE_COMPASS.y))
+    let nextAngle =
+      drag.source === 'compass'
+        ? normalizeAngle(Math.atan2(x - STANDEE_COMPASS.x, y - STANDEE_COMPASS.y))
+        : normalizeAngle(drag.startAngle + ((x - drag.startX) / 480) * Math.PI)
     if (e.shiftKey) {
       const step = (15 * Math.PI) / 180
       nextAngle = Math.round(nextAngle / step) * step
@@ -927,11 +1144,13 @@ function move(e: PointerEvent) {
     if (Math.abs(nextAngle - item.angle) > 0.001) drag.moved = true
     item.angle = nextAngle
     triggerRef(selected)
+    draftRevision.value++
   } else if (drag.mode === 'prop') {
     const next = Math.max(-1, Math.min(1, (x - drag.dx) / propBounds(item).travel))
     if (next !== item.offset) drag.moved = true
     item.offset = next
     triggerRef(selected)
+    draftRevision.value++
   } else if (drag.mode === 'move') {
     let targetX = x - drag.dx
     let targetY = y - drag.dy
@@ -945,6 +1164,7 @@ function move(e: PointerEvent) {
     if (Math.hypot(item.x - drag.originX, item.y - drag.originY) > 0.5) drag.moved = true
     hudText = `X ${Math.round(item.x)} · Y ${Math.round(item.y)}`
     triggerRef(selected)
+    draftRevision.value++
   } else if (drag.mode === 'scale') {
     const dist = Math.max(12, Math.hypot(x - item.x, y - item.y))
     let nextScale = Math.max(scaleMin.value, Math.min(scaleMax.value, drag.startScale * (dist / drag.startDist)))
@@ -954,6 +1174,7 @@ function move(e: PointerEvent) {
     clampPosition(item, item.x, item.y)
     hudText = `${Math.round(item.scale * 100)}%`
     triggerRef(selected)
+    draftRevision.value++
   } else if (drag.mode === 'rotate') {
     const angleNow = Math.atan2(y - item.y, x - item.x)
     let nextAngle = normalizeAngle(drag.startAngle + (angleNow - drag.startPointerAngle))
@@ -967,6 +1188,7 @@ function move(e: PointerEvent) {
     clampPosition(item, item.x, item.y)
     hudText = `${Math.round((item.angle * 180) / Math.PI)}°`
     triggerRef(selected)
+    draftRevision.value++
   }
   scheduleDraw()
 }
@@ -978,9 +1200,44 @@ function end(e: PointerEvent) {
   guideX = null
   guideY = null
   hudText = ''
-  hoverCursor.value = place.value === 'wall' && selected.value ? 'grab' : 'default'
-  if (didMove) pushHistory()
+  hoverCursor.value = selected.value && (place.value === 'wall' || place.value === 'standee') ? 'grab' : 'default'
+  if (didMove) {
+    message.value = ''
+    pushHistory()
+  }
   draw()
+}
+
+function onCanvasDblClick(e: MouseEvent) {
+  if (busy.value || place.value !== 'standee' || !selected.value) return
+  e.preventDefault()
+  if (Math.abs(selected.value.angle) > 0.0001) {
+    selected.value.angle = 0
+    message.value = ''
+    triggerRef(selected)
+    pushHistory()
+    draw()
+  }
+}
+
+function onCanvasWheel(e: WheelEvent) {
+  if (busy.value || place.value !== 'standee' || !selected.value) return
+  e.preventDefault()
+  if (e.deltaY === 0) return
+  const stepCm = e.shiftKey ? 1 : 5
+  const deltaCm = e.deltaY < 0 ? stepCm : -stepCm
+  const minCm = Math.round(scaleMin.value * STANDEE_BASE_CM)
+  const maxCm = Math.floor(scaleMax.value * STANDEE_BASE_CM)
+  const currentCm = Math.round(STANDEE_BASE_CM * selected.value.scale)
+  const nextCm = Math.max(minCm, Math.min(maxCm, currentCm + deltaCm))
+  const nextScale = Math.max(scaleMin.value, Math.min(scaleMax.value, nextCm / STANDEE_BASE_CM))
+  if (Math.abs(nextScale - selected.value.scale) > 0.0001) {
+    selected.value.scale = nextScale
+    message.value = ''
+    triggerRef(selected)
+    pushHistory()
+    scheduleDraw()
+  }
 }
 
 function selectLayer(item: Sticker) {
@@ -1057,6 +1314,7 @@ function adjustScale(event: Event, commit = false) {
   item.scale = Math.max(scaleMin.value, Math.min(scaleMax.value, num))
   if (item.place === 'wall') clampPosition(item, item.x, item.y)
   triggerRef(selected)
+  draftRevision.value++
   if (commit) pushHistory()
   scheduleDraw()
 }
@@ -1081,6 +1339,7 @@ function adjustAngle(event: Event, commit = false) {
   item.angle = Math.max(-180, Math.min(180, num)) * (Math.PI / 180)
   if (item.place === 'wall') clampPosition(item, item.x, item.y)
   triggerRef(selected)
+  draftRevision.value++
   if (commit) pushHistory()
   scheduleDraw()
 }
@@ -1165,7 +1424,7 @@ async function changeKind(e: Event) {
   busy.value = true
   try {
     const changed = await makeSticker({ ...item, kind: next })
-    if (current !== session || !dialog.value?.open) return
+    if (current !== session || !editing.value) return
     if (changed.place === 'wall') clampPosition(changed, item.x, item.y)
     draft[draft.indexOf(item)] = changed
     selected.value = changed
@@ -1203,7 +1462,7 @@ async function uploadFile(file: File) {
       scale: old?.scale ?? 1,
       offset: old?.offset ?? 0,
     })
-    if (current !== session || !dialog.value?.open) return
+    if (current !== session || !editing.value) return
     if (old) draft[draft.indexOf(old)] = item
     else draft.push(item)
     selected.value = item
@@ -1244,7 +1503,7 @@ async function reset() {
   const current = session
   try {
     const restored = await Promise.all(defaults.map(makeSticker))
-    if (current !== session || !dialog.value?.open) return
+    if (current !== session || !editing.value) return
     draft = restored
     layerRevision.value++
     pushHistory()
@@ -1258,25 +1517,33 @@ async function reset() {
 }
 
 async function save() {
+  if (busy.value) return
   busy.value = true
   saving.value = true
   try {
-    await wallStorage(
-      draft.map(({ source, x, y, size, angle, kind, place, scale, offset }) => ({
-        source,
-        x,
-        y,
-        size,
-        angle,
-        kind,
-        place,
-        scale,
-        offset,
-      })),
-    )
-    saved = draft
-    draw(board)
-    dialog.value?.close()
+    const payload = draft.map(({ source, x, y, size, angle, kind, place, scale, offset }) => ({
+      source,
+      x,
+      y,
+      size,
+      angle,
+      kind,
+      place,
+      scale,
+      offset,
+    }))
+    await wallStorage(payload)
+    saved = draft.map(item => ({ ...item }))
+    baselineSignature.value = draftSignature(saved)
+    confirmingExit.value = false
+    previewing.value = false
+    editing.value = false
+    emit('draft-standee', getStandee())
+    draw(board, saved)
+    emit('preview', false)
+    emit('editing', false)
+    teardownDraft()
+    if (dialog.value?.open) dialog.value.close()
   } catch {
     message.value = '本机保存失败，请检查浏览器存储权限和可用空间。'
   } finally {
@@ -1285,8 +1552,31 @@ async function save() {
   }
 }
 
+function onDialogCancel(e: Event) {
+  e.preventDefault()
+  if (saving.value) return
+  back()
+}
+
+function onDialogClose() {
+  // 切换至场景预览或已完成保存/放弃/关闭时，忽略 dialog close 事件，避免清空草稿。
+  if (previewing.value || !editing.value || dialog.value?.open) return
+  if (isDirtyNow()) {
+    dialog.value?.showModal()
+    confirmingExit.value = true
+    return
+  }
+  closeClean()
+}
+
 function onKeydown(e: KeyboardEvent) {
-  if (!dialog.value?.open || busy.value) return
+  if (!editing.value || previewing.value) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    if (!saving.value) back()
+    return
+  }
+  if (confirmingExit.value || busy.value) return
   const target = e.target as HTMLElement | null
   const typing = target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
   const mod = e.ctrlKey || e.metaKey
@@ -1304,12 +1594,6 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (typing) return
 
-  if (e.key === 'Escape' && selected.value && isWallTab.value) {
-    e.preventDefault()
-    selected.value = undefined
-    draw()
-    return
-  }
   if (mod && e.key.toLowerCase() === 'j' && selected.value && isWallTab.value) {
     e.preventDefault()
     duplicateSelected()
@@ -1371,21 +1655,6 @@ function onKeydown(e: KeyboardEvent) {
     scheduleDraw()
   }
 }
-
-function close() {
-  cancelAnimationFrame(raf)
-  raf = 0
-  drag = undefined
-  guideX = null
-  guideY = null
-  hudText = ''
-  selected.value = undefined
-  draft = []
-  history = []
-  historyIndex.value = -1
-  historyLength.value = 0
-  message.value = ''
-}
 </script>
 
 <template>
@@ -1393,29 +1662,46 @@ function close() {
     ref="dialog"
     :class="{ dark: isDark }"
     aria-label="布置书店装饰"
-    @close="close"
-    @cancel="saving && $event.preventDefault()"
+    @close="onDialogClose"
+    @cancel="onDialogCancel"
     @keydown="onKeydown"
   >
     <header>
       <div class="header-left">
-        <button :disabled="saving" @click="dialog?.close()">取消</button>
+        <button type="button" :disabled="saving" @click="back()">取消</button>
         <button type="button" class="tool-btn" :disabled="!canUndo" title="撤销 (Ctrl+Z)" @click="undo">撤销</button>
         <button type="button" class="tool-btn" :disabled="!canRedo" title="重做 (Ctrl+Shift+Z)" @click="redo">
           重做
         </button>
       </div>
-      <div class="tabs" role="tablist" aria-label="布置区域">
-        <button
-          v-for="tab in editorTabs"
-          :key="tab.key"
-          role="tab"
-          :aria-selected="place === tab.key"
-          :class="{ active: place === tab.key }"
-          @click="switchPlace(tab.key)"
-        >
-          {{ tab.label }}
-        </button>
+      <div class="header-center">
+        <div class="tabs" role="tablist" aria-label="布置区域">
+          <button
+            v-for="tab in editorTabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="place === tab.key"
+            :class="{ active: place === tab.key }"
+            @click="switchPlace(tab.key)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <div class="mode-switch" role="group" aria-label="视图模式">
+          <button type="button" :class="{ active: !previewing }" :aria-pressed="!previewing" @click="exitPreview">
+            编辑
+          </button>
+          <button
+            type="button"
+            :class="{ active: previewing }"
+            :aria-pressed="previewing"
+            :disabled="busy"
+            @click="enterPreview"
+          >
+            场景预览
+          </button>
+        </div>
       </div>
       <div class="header-right">
         <button
@@ -1427,9 +1713,23 @@ function close() {
         >
           图层 ({{ wallCount }})
         </button>
-        <button class="save" :disabled="busy" @click="save">保存并返回</button>
+        <button type="button" class="save" :disabled="busy" @click="save">
+          <span v-if="isDirty" class="dirty-dot" aria-hidden="true" />
+          保存并返回
+        </button>
       </div>
     </header>
+
+    <div v-if="confirmingExit && !previewing" class="confirm-overlay" role="alertdialog" aria-label="未保存的更改">
+      <div class="confirm-card">
+        <span class="confirm-text">当前布置尚未保存</span>
+        <div class="confirm-actions">
+          <button type="button" :disabled="saving" @click="dismissConfirm">继续编辑</button>
+          <button type="button" class="danger-btn" :disabled="saving" @click="discard">放弃修改</button>
+          <button type="button" class="save" :disabled="busy" @click="save">保存并退出</button>
+        </div>
+      </div>
+    </div>
 
     <div class="workspace" :class="{ 'has-layers': isWallTab && showLayers }">
       <div
@@ -1450,7 +1750,7 @@ function close() {
           :aria-label="
             isStandeeTab
               ? selected
-                ? '上下拖动立牌调整身高，拖动右上罗盘调整朝向，或拖入图片替换'
+                ? '拖动立牌画布旋转朝向，双击归零，滚轮或拖动顶部横条调整身高，拖动右上罗盘定朝向，或拖入图片替换'
                 : '点击或拖入透明 PNG 立绘上传等身立牌'
               : '拖动移动贴纸，拖动四角缩放，拖动顶部圆点旋转'
           "
@@ -1459,6 +1759,8 @@ function close() {
           @pointerup="end"
           @pointercancel="end"
           @lostpointercapture="end"
+          @dblclick="onCanvasDblClick"
+          @wheel="onCanvasWheel"
         />
       </div>
 
@@ -1471,7 +1773,7 @@ function close() {
         <div v-if="wallLayers.length" class="layers-list">
           <button
             v-for="(item, idx) in wallLayers"
-            :key="`${idx}-${item.size}-${item.source.slice(0, 12)}`"
+            :key="`${getSourceId(item.source)}-${idx}`"
             type="button"
             class="layer-row"
             :class="{ active: selected === item }"
@@ -1508,7 +1810,7 @@ function close() {
           message ||
           (isStandeeTab
             ? selected
-              ? `等身立牌 ${standeeHeightCm} cm · 上下拖立牌调身高（Shift 5cm 吸附）· 拖右上罗盘调 3D 朝向（Shift 15° 吸附）· 支持拖入图片替换`
+              ? `等身立牌 ${standeeHeightCm} cm · 拖动立牌画布旋转（双击归零）· 滚轮或拖顶条调身高（Shift 1cm / 5cm / 15°）· 拖右上罗盘定朝向`
               : '点击画布或直接拖入透明 PNG 角色立绘上传 · 仅保存在此浏览器'
             : selected
               ? '拖四角缩放 · 拖顶圆旋转（按住 Shift 15° 吸附）· 拖动移动（Shift 锁轴 / Alt 关吸附）· 方向键微调'
@@ -1682,10 +1984,30 @@ function close() {
       </div>
     </footer>
   </dialog>
+
+  <div v-if="previewing" class="preview-bar-shell" :class="{ dark: isDark }">
+    <div v-if="confirmingExit" class="preview-bar preview-confirm" role="alertdialog" aria-label="未保存的更改">
+      <span class="confirm-text">当前布置尚未保存</span>
+      <div class="preview-actions">
+        <button type="button" :disabled="saving" @click="dismissConfirm">继续编辑</button>
+        <button type="button" class="danger-btn" :disabled="saving" @click="discard">放弃修改</button>
+        <button type="button" class="save" :disabled="busy" @click="save">保存并退出</button>
+      </div>
+    </div>
+    <div v-else class="preview-bar" role="region" aria-label="场景预览控制栏">
+      <span role="status" class="preview-hint">{{ message || '拖动调整镜头查看实际效果' }}</span>
+      <div class="preview-actions">
+        <button type="button" :disabled="saving" @click="exitPreview">← 返回编辑</button>
+        <button type="button" class="danger-btn" :disabled="saving" @click="discard">放弃修改</button>
+        <button type="button" class="save" :disabled="busy" @click="save">保存并退出</button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
-dialog[open] {
+dialog[open],
+.preview-bar-shell {
   --ed-bg: #dce2ea;
   --ed-ink: #1f2733;
   --ed-muted: #5a6575;
@@ -1698,23 +2020,11 @@ dialog[open] {
   --ed-accent: #1d56d8;
   --ed-accent-ink: #ffffff;
   --ed-canvas-bg: #e8edf4;
-
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-  background: var(--ed-bg);
-  color: var(--ed-ink);
-  animation: wall-editor-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --ed-danger: #c62828;
+  --ed-float: rgba(244, 247, 251, 0.88);
 }
-dialog[open].dark {
+dialog[open].dark,
+.preview-bar-shell.dark {
   --ed-bg: #1e232c;
   --ed-ink: #e8ecf2;
   --ed-muted: #98a3b3;
@@ -1727,6 +2037,30 @@ dialog[open].dark {
   --ed-accent: #f2bd27;
   --ed-accent-ink: #111720;
   --ed-canvas-bg: #b5b8bc;
+  --ed-danger: #ff8a80;
+  --ed-float: rgba(24, 30, 40, 0.84);
+}
+dialog[open] {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  background: var(--ed-bg);
+  color: var(--ed-ink);
+  overflow: hidden;
+  animation: wall-editor-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+dialog[open] *,
+.preview-bar-shell * {
+  box-sizing: border-box;
 }
 dialog[open]::backdrop {
   background: rgba(16, 20, 28, 0.45);
@@ -1771,17 +2105,25 @@ dialog[open] .surface canvas {
 
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.45rem 0.6rem;
   padding: 0.55rem 1rem;
   border-bottom: 1px solid var(--ed-line);
+  max-width: 100%;
 }
 .header-left,
-.header-right {
+.header-right,
+.header-center {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
+}
+.header-center {
+  flex-wrap: wrap;
+  justify-content: center;
 }
 .tool-btn {
   padding: 0.42rem 0.78rem;
@@ -1792,21 +2134,106 @@ header {
   color: var(--ed-accent);
   background: var(--ed-surface);
 }
-.tabs {
+.tabs,
+.mode-switch {
   display: inline-flex;
   gap: 0.2rem;
   padding: 0.2rem;
   border-radius: 2rem;
   background: var(--ed-bar);
+  max-width: 100%;
 }
-.tabs button {
-  padding: 0.4rem 0.9rem;
+.tabs button,
+.mode-switch button {
+  padding: 0.38rem 0.82rem;
   background: transparent;
+  white-space: nowrap;
 }
-.tabs button.active {
+.tabs button.active,
+.mode-switch button.active {
   background: var(--ed-surface);
   font-weight: 600;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+.dirty-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 0.3rem;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+}
+
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(12, 16, 24, 0.46);
+  backdrop-filter: blur(4px);
+}
+.confirm-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  width: min(100%, 420px);
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--ed-line);
+  border-radius: 0.95rem;
+  background: var(--ed-panel);
+  color: var(--ed-ink);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
+}
+.confirm-text {
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+}
+.confirm-actions,
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.danger-btn {
+  color: var(--ed-danger);
+}
+
+.preview-bar-shell {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(0.9rem, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding-inline: 0.75rem;
+  pointer-events: none;
+  color: var(--ed-ink);
+}
+.preview-bar {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(100%, 560px);
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--ed-line);
+  border-radius: 1.1rem;
+  background: var(--ed-float);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(12px);
+}
+.preview-hint {
+  font-size: 0.76rem;
+  color: var(--ed-muted);
+  text-align: center;
 }
 
 .workspace {
@@ -1929,11 +2356,15 @@ footer {
   gap: 0.45rem;
   padding: 0.55rem 1rem 0.65rem;
   border-top: 1px solid var(--ed-line);
+  max-width: 100%;
+  overflow-x: hidden;
 }
 .status {
   font-size: 0.78rem;
   color: var(--ed-muted);
   text-align: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .controls,
 .actions {
@@ -1942,15 +2373,19 @@ footer {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
+  max-width: 100%;
 }
 .ctrl-field {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
   padding: 0.24rem 0.55rem;
   border-radius: 0.55rem;
   background: var(--ed-chip);
   font-size: 0.78rem;
+  max-width: 100%;
 }
 .ctrl-field select {
   background: transparent;
@@ -1981,7 +2416,10 @@ footer {
 }
 .ctrl-group {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 0.3rem;
+  max-width: 100%;
 }
 
 button {
@@ -2030,15 +2468,51 @@ button:disabled {
     border-top: 1px solid var(--ed-line);
   }
   header {
-    padding: 0.45rem 0.55rem;
-    flex-wrap: wrap;
-    justify-content: center;
+    padding: 0.4rem 0.5rem;
+    gap: 0.35rem 0.4rem;
+    justify-content: space-between;
+  }
+  .header-left,
+  .header-right {
+    gap: 0.28rem;
+  }
+  .header-center {
+    order: 3;
+    width: 100%;
+    gap: 0.35rem;
+  }
+  .tabs button,
+  .mode-switch button {
+    padding: 0.32rem 0.62rem;
+    font-size: 0.76rem;
+  }
+  .tool-btn {
+    padding: 0.34rem 0.54rem;
+    font-size: 0.74rem;
   }
   footer {
-    padding: 0.45rem 0.45rem 0.55rem;
+    padding: 0.4rem 0.45rem 0.5rem;
+    gap: 0.35rem;
+  }
+  .status {
+    font-size: 0.72rem;
+  }
+  .ctrl-field {
+    padding: 0.22rem 0.42rem;
+    gap: 0.28rem;
+    font-size: 0.74rem;
+  }
+  .slider-field input[type='range'] {
+    width: min(5.2rem, 24vw);
   }
   button {
-    padding-inline: 0.68rem;
+    padding: 0.38rem 0.62rem;
+    font-size: 0.76rem;
+  }
+  .preview-bar {
+    width: 100%;
+    padding: 0.52rem 0.65rem;
+    border-radius: 0.9rem;
   }
 }
 </style>

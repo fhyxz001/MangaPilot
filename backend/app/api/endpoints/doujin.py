@@ -4,7 +4,7 @@ import io
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -16,6 +16,7 @@ from app.api.response import ResponseAPIRouter
 from app.application.manga.doujin_scan import ScanReport, is_work_path, scan_works
 from app.application.manga.reader import ReaderError, read_book
 from app.application.manga.settings import DOUJIN_ROOT
+from app.application.manga.shelf_matching import parse_id_list
 from app.db.adapters import doujin as index
 from app.db.adapters import manga_reader as store
 from app.schemas.response import Response as Envelope
@@ -78,33 +79,61 @@ def items(
     q: str = Query('', max_length=500),
     sort: str = Query('id', pattern='^(id|created|title|pages|rating|recent)$'),
     user: Any = Depends(get_current_active_superuser),
+    ids: Annotated[str | None, Query(max_length=4000, description='逗号分隔的正整数作品编号，最多 200 个')] = None,
 ) -> Envelope[dict]:
     """
     仅查询同人志索引，不访问普通漫画系列。
 
-    :param page: 从一开始的页码。
-    :param count: 每页条数。
-    :param q: 可组合的标签、页数及阅读条件。
-    :param sort: 排序字段。
-    :param user: 当前读者，决定进度与收藏范围。
+    :param page: 从一开始的页码
+    :param count: 每页条数
+    :param q: 可组合的标签、页数及阅读条件，支持 ``is:reading`` 与 ``is:started``
+    :param sort: 排序字段
+    :param user: 当前读者，决定进度与收藏范围
+    :param ids: 可选的逗号分隔正整数作品编号列表
+    :return: 匹配总数与当前页作品列表
+    :raises HTTPException: 编号列表或搜索语法无效
     """
+    parsed_ids: list[int] | None = None
+    if ids is not None:
+        try:
+            parsed_ids = parse_id_list(ids, max_count=200)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     try:
-        total, rows = index.listing(page, count, q, sort, owner=user.id)
+        total, rows = index.listing(page, count, q, sort, owner=user.id, ids=parsed_ids)
     except ValueError as exc:
         raise HTTPException(422, '请检查搜索条件和引号') from exc
     return Envelope(success=True, data={'total': total, 'items': [public_item(row) for row in rows]})
+
+
+@router.get('/recent', summary='查询最近阅读的同人志')
+def recent(
+    limit: Annotated[int, Query(ge=1, le=50, description='最多返回的记录数，默认 24 条')] = 24,
+    user: Any = Depends(get_current_active_superuser),
+) -> Envelope[dict]:
+    """
+    仅返回存在阅读进度记录的作品，未读完的作品优先并按最近阅读时间倒序。
+
+    :param limit: 返回上限，默认 24，范围 1 至 50
+    :param user: 当前读者，决定进度与收藏范围
+    :return: 最近阅读作品列表，条目结构与 ``public_item`` 一致
+    """
+    rows = index.recent(user.id, limit=limit)
+    return Envelope(success=True, data={'items': [public_item(row) for row in rows]})
 
 
 def public_item(row: dict) -> dict:
     """
     列表、详情和修改结果共用书架字段，不将数据库内部字段直接暴露给客户端。
 
-    :param row: 含当前读者进度和标签的索引记录。
+    :param row: 含当前读者进度和标签的索引记录
+    :return: 对外公开的作品字典，包含可选 ``last_read_at`` 时间戳
     """
     fields = ('id', 'created', 'title', 'title_locked', 'title_source', 'author', 'tags', 'rating',
               'scrape_status', 'source_url', 'page_count_hint', 'favorite', 'finished', 'page')
     return {
         **{key: row[key] for key in fields},
+        'last_read_at': row.get('last_read_at'),
         'file_path': f"/doujin/{row['name']}", 'file_size': row['size'],
         'page_count': row['pages'], 'is_corrupt': not row['pages'],
         'availability': 'available' if row['pages'] else 'corrupt',

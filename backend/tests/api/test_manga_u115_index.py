@@ -234,3 +234,107 @@ def test_index_api_endpoints_and_prune(monkeypatch, tmp_path):
     # disconnect 清理索引
     u115_index.clear_index("acct-1")
     assert api.index_series(page=1, count=24).data["total"] == 0
+
+
+def test_index_shelf_filters_facets_recent_and_volumes_batch(monkeypatch, tmp_path):
+    """
+    验证 115 索引书架筛选、分面统计、负值用户继续阅读与真实卷册批量查询（无伪造缺卷）。
+    """
+    import json
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.endpoints import manga_u115 as api
+    from app.db.adapters import manga_reader as reader_store
+
+    settings = MangaSettings(
+        u115_manga_dirs=[U115MangaDir(cid="10", name="漫画", path="/漫画")],
+        u115_index_request_delay_ms=300,
+    )
+    tree = {
+        "10": [
+            FileItem(fileid="101", name="[恋爱] 纯爱物语", type="dir"),
+            FileItem(fileid="102", name="[推理] 迷雾事件", type="dir"),
+            FileItem(fileid="103", name="[奇幻] 勇者之路", type="dir"),
+        ],
+        "101": [
+            FileItem(fileid="201", name="Vol.01.cbz", type="file", size=100, modify_time=10.0),
+            FileItem(fileid="202", name="Vol.03.cbz", type="file", size=120, modify_time=11.0),
+        ],
+        "102": [
+            FileItem(fileid="301", name="Vol.01.cbz", type="file", size=200, modify_time=20.0),
+        ],
+        "103": [
+            FileItem(fileid="401", name="Vol.01.cbz", type="file", size=300, modify_time=30.0),
+        ],
+    }
+    _patch_env(monkeypatch, tmp_path, settings, tree)
+    monkeypatch.setattr(api, "_account", lambda: ("u115", "acct-1"))
+    monkeypatch.setattr(reader_store, "get_manga_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(u115_index, "cached_cover_url", lambda path: "/api/v1/manga/covers/u115.jpg" if "迷雾事件" in str(path) else None)
+    monkeypatch.setattr(u115_index, "cover_path", lambda scope, row: tmp_path / row["title"])
+
+    assert u115_index.run_index_sync(manual=True)["series_count"] == 3
+    all_series = u115_index.list_indexed_series("acct-1", sort="title")["items"]
+    by_title = {item["title"]: item for item in all_series}
+    s_love = by_title["纯爱物语"]["id"]
+    s_myst = by_title["迷雾事件"]["id"]
+    s_fant = by_title["勇者之路"]["id"]
+
+    # 使用与 manga_u115._resolve 完全一致的负值隔离键写入真实进度
+    owner = -u115_index.cloud_id("7:acct-1")
+    b_love_1 = u115_index.cloud_id("file:201")
+    b_myst_1 = u115_index.cloud_id("file:301")
+    with reader_store._store() as rdb:
+        # 纯爱物语读完第 1 卷，仍有第 3 卷未读
+        rdb.execute("INSERT INTO progress VALUES (?, ?, 0.0, 20, 20, 1, 1, 100.0)", (owner, b_love_1))
+        # 迷雾事件读完唯一 1 卷
+        rdb.execute("INSERT INTO progress VALUES (?, ?, 0.0, 30, 30, 1, 1, 200.0)", (owner, b_myst_1))
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.get_current_active_superuser] = lambda: SimpleNamespace(id=7)
+    with TestClient(app) as client:
+        resp = client.get("/115/index/series", params={"with_facets": "true", "default_bay": 0})
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["facets"] == {
+            "bays": [1, 0, 1, 1],
+            "unscraped": 2,
+            "reading": 1,
+            "completed": 1,
+            "unread": 1,
+        }
+        assert [r["id"] for r in client.get("/115/index/series?filter=reading").json()["data"]["items"]] == [s_love]
+        assert [r["id"] for r in client.get("/115/index/series?filter=completed").json()["data"]["items"]] == [s_myst]
+        assert [r["id"] for r in client.get("/115/index/series?filter=unread").json()["data"]["items"]] == [s_fant]
+        assert {r["id"] for r in client.get("/115/index/series?filter=unscraped").json()["data"]["items"]} == {s_love, s_fant}
+        assert [r["id"] for r in client.get("/115/index/series?category=2").json()["data"]["items"]] == [s_myst]
+        custom = json.dumps(["占位", "", "", "纯爱"])
+        assert [r["id"] for r in client.get("/115/index/series", params={"category": 3, "rules": custom}).json()["data"]["items"]] == [s_love]
+        assert [r["id"] for r in client.get(f"/115/index/series?ids={s_myst},{s_fant}").json()["data"]["items"]] == [s_fant, s_myst]
+        assert [r["id"] for r in client.get("/115/index/series?sort=last_read").json()["data"]["items"][:2]] == [s_myst, s_love]
+        assert {r["id"] for r in client.get("/115/index/series?sort=random").json()["data"]["items"]} == {s_love, s_myst, s_fant}
+        assert client.get("/115/index/series?ids=invalid").status_code == 422
+
+        recent_resp = client.get("/115/index/recent?limit=24")
+        assert recent_resp.status_code == 200
+        recent_items = recent_resp.json()["data"]["items"]
+        # 仅纯爱物语有后续未读卷 Vol.03；迷雾事件已全读完；勇者之路无进度
+        assert [r["series_id"] for r in recent_items] == [s_love]
+        assert recent_items[0]["next_item_id"] == u115_index.cloud_id("file:202")
+        assert recent_items[0]["next_title"] == "Vol.03"
+
+        batch_resp = client.post("/115/index/volumes-batch", json={"ids": [s_love, s_myst, 9999]})
+        assert batch_resp.status_code == 200
+        batch_items = batch_resp.json()["data"]["items"]
+        assert set(batch_items) == {str(s_love), str(s_myst)}
+        love_vols = batch_items[str(s_love)]
+        # Vol.01 与 Vol.03 之间绝不构造伪造缺卷
+        assert love_vols["gap_count"] == 0
+        assert len(love_vols["volumes"]) == 2
+        assert all(v["gap"] is False and v["disabled"] is False for v in love_vols["volumes"])
+        assert love_vols["volumes"][0]["finished"] is True
+        assert love_vols["volumes"][0]["progress"] == 1.0

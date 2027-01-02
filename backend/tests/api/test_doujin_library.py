@@ -151,3 +151,60 @@ def test_library_api(library, tmp_path, monkeypatch):
             assert library.listing(1, 2, 'custom:夜空')[0] == 0
     finally:
         engine.dispose()
+
+
+def test_doujin_ids_is_reading_and_recent(library, tmp_path, monkeypatch):
+    """
+    验证 /doujin/items 的 ids、is:reading/is:started、last_read_at 以及 /doujin/recent 排序。
+    """
+    from app.api.endpoints import doujin as api
+    from app.db.adapters import manga_reader
+
+    monkeypatch.setattr(api, 'index', library)
+    monkeypatch.setattr(api, 'store', manga_reader)
+    row = library.detail(12)
+    library.publish([
+        (row['name'], 20, 3, 25),
+        ('目录/在读作品.cbz', 10, 4, 20),
+        ('目录/已读作品.cbz', 15, 5, 30),
+    ])
+    all_rows = {r['title']: r for r in library.listing(1, 20, owner=5)[1]}
+    reading_id = all_rows['在读作品']['id']
+    done_id = all_rows['已读作品']['id']
+
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[api.get_current_active_superuser] = lambda: SimpleNamespace(id=5)
+    with TestClient(app) as client:
+        # 阅读库尚不存在时返回空列表且不创建空文件
+        empty_recent = client.get('/recent?limit=24')
+        assert empty_recent.status_code == 200 and empty_recent.json()['data']['items'] == []
+        assert not (tmp_path / 'doujin-reader.sqlite3').exists()
+
+        # 保存进度：在读（第 5/20 页）与已读（第 30/30 页，更新时间更晚）
+        reading_created = all_rows['在读作品']['created']
+        done_created = all_rows['已读作品']['created']
+        assert manga_reader.save((5, reading_id, reading_created), 5, 20, False, 0, doujin=True)
+        assert manga_reader.save((5, done_id, done_created), 30, 30, True, 0, doujin=True)
+        with manga_reader._store(doujin=True) as rdb:
+            rdb.execute('UPDATE progress SET updated=100.0 WHERE item=?', (reading_id,))
+            rdb.execute('UPDATE progress SET updated=300.0 WHERE item=?', (done_id,))
+
+        assert [r['id'] for r in client.get('/items?q=is:reading').json()['data']['items']] == [reading_id]
+        assert [r['id'] for r in client.get('/items?q=is:started').json()['data']['items']] == [reading_id]
+        ids_data = client.get(f'/items?ids=12,{reading_id}').json()['data']
+        assert ids_data['total'] == 2
+        assert {r['id'] for r in ids_data['items']} == {12, reading_id}
+        by_id = {r['id']: r for r in ids_data['items']}
+        assert by_id[12]['last_read_at'] is None
+        assert by_id[reading_id]['last_read_at'] == 100.0
+        assert client.get('/items?ids=0').status_code == 422
+
+        recent_resp = client.get('/recent?limit=24')
+        assert recent_resp.status_code == 200
+        recent_items = recent_resp.json()['data']['items']
+        # 仅返回有进度的作品，未读完优先
+        assert [r['id'] for r in recent_items] == [reading_id, done_id]
+        assert recent_items[0]['last_read_at'] == 100.0
+        assert recent_items[1]['last_read_at'] == 300.0
+        assert recent_resp.json()['data']['items'][0]['file_path'].startswith('/doujin/')

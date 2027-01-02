@@ -1128,3 +1128,354 @@ def test_localized_scan_and_queue_outcomes(shelf):
     assert tasks.submit("duplicate", {}, wait=True)["task_status"] == "completed"
     assert tasks.submit("cover", {}, wait=True)["scanned"] == 1
     assert api.list_tasks(1, 20).data["total"] == 2
+
+
+def test_shelf_matching_rules_gaps_and_explore() -> None:
+    """
+    验证分区规则解析、关键词加权分类、缺卷缺话计算与探索匹配纯逻辑。
+    """
+    import json
+
+    from app.application.manga import shelf_matching as sm
+
+    defaults = sm.parse_bay_rules(None)
+    assert len(defaults) == 4 and "恋爱" in defaults[0]
+    custom = sm.parse_bay_rules(json.dumps([" 校园， 纯爱 ,校园 ", "", "推理", 123]))
+    assert custom[0] == ["校园", "纯爱"]
+    assert custom[1] == list(sm.DEFAULT_BAY_KEYWORDS[1])
+    assert custom[2] == ["推理"]
+    assert custom[3] == list(sm.DEFAULT_BAY_KEYWORDS[3])
+    assert sm.parse_bay_rules("{invalid") == defaults
+
+    # 标签权重 3 高于两次标题/简介命中（1+1=2）；无命中严格落回 default_bay
+    assert sm.classify_bay(["奇幻"], "校园恋爱物语", "", "", rules=defaults, default_bay=1) == 3
+    assert sm.classify_bay([], "完全无关的书名", "", "没有关键词", rules=defaults, default_bay=2) == 2
+    assert sm.classify_bay([], "完全无关的书名", "", "", rules=defaults, default_bay=9) == 3
+
+    items = [
+        {"volume_no": 1.0, "chapter_no": None, "missing": False, "removed_at": None},
+        {"volume_no": 2.5, "chapter_no": None, "missing": False, "removed_at": None},
+        {"volume_no": 5.0, "chapter_no": None, "missing": False, "removed_at": None},
+        {"volume_no": 3.0, "chapter_no": None, "missing": True, "removed_at": None},
+        {"volume_no": None, "chapter_no": 2.0, "missing": False, "removed_at": None},
+    ]
+    gaps = sm.compute_number_gaps(items)
+    assert gaps == {"volumes": ["2–4"], "chapters": ["1"]}
+    assert sm.count_gaps(gaps) == 4
+    assert sm.missing_integer_numbers(items, "volume_no") == [2, 3, 4]
+
+    assert sm.normalize_match_text("Ｂｏｏｋ：Vol.1！") == "bookvol1"
+    local = [
+        {"id": 1, "title": "星海", "title_zh": "星海", "aliases": ["Star Sea"], "authors": ["甲"]},
+        {"id": 2, "title": "星海", "title_zh": "星海", "aliases": [], "authors": ["乙"]},
+        {"id": 3, "title": "孤舟", "title_zh": "孤舟", "aliases": [], "authors": ["丙"]},
+        {"id": 4, "title": "白雾", "title_zh": "白雾", "aliases": [], "authors": []},
+    ]
+    matched = sm.match_explore_candidates(
+        [
+            {"comic_id": "c1", "title": "星 海", "authors": ["乙"]},
+            {"comic_id": "c2", "title": "星海", "authors": []},
+            {"comic_id": "c3", "title": "星海", "authors": ["未知"]},
+            {"comic_id": "c4", "title": "孤舟", "authors": []},
+            {"comic_id": "c5", "title": "孤舟", "authors": ["丁"]},
+            {"comic_id": "c6", "title": "白雾", "authors": ["戊"]},
+        ],
+        local,
+    )
+    assert matched == {
+        "c1": (2, "exact_title_author"),
+        "c4": (3, "exact_title_unique"),
+        "c6": (4, "exact_title_unique"),
+    }
+
+
+def test_series_shelf_filters_facets_enrichment_and_sorts(shelf, monkeypatch, tmp_path):
+    """
+    HTTP 验证 /series 的 ids、filter、category、rules、default_bay、with_facets、
+    favorite_at、random、无上限 last_read 以及伴随库缺失时的安全降级。
+    """
+    import json
+    import sqlite3
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.db.adapters import manga_reader as reader_store
+
+    api, factory, _, _ = shelf
+    monkeypatch.setattr(reader_store, "get_manga_config_dir", lambda: tmp_path)
+    user = SimpleNamespace(id=1)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/manga")
+    app.dependency_overrides[api.get_current_active_superuser] = lambda: user
+
+    with factory.begin() as db:
+        db.add_all([
+            # 1: 已刮削恋爱（bay 0），未读（验证默认 reading_status='reading' 不误判），有缺卷，有未读更新，后收藏
+            api.MangaSeries(
+                id=1, title="Alpha", tags=["恋爱"], metadata_source="bangumi",
+                reading_status="reading", created_at=10.0, updated_at=100.0,
+            ),
+            # 2: 已刮削推理（bay 2），在读（page 5/20），先收藏
+            api.MangaSeries(
+                id=2, title="Beta", tags=["推理"], metadata_source="bangumi",
+                reading_status="reading", created_at=20.0, updated_at=90.0,
+            ),
+            # 3: 已刮削无匹配 -> 落入 default_bay，已读完（全部可读卷 finished=True）
+            api.MangaSeries(
+                id=3, title="Gamma", tags=[], metadata_source="manual",
+                reading_status="reading", created_at=30.0, updated_at=80.0,
+            ),
+            # 4: 未刮削（metadata_source 和 metadata_updated_at 均为空）
+            api.MangaSeries(
+                id=4, title="Delta", tags=["奇幻"], metadata_source=None, metadata_updated_at=None,
+                reading_status="reading", created_at=40.0, updated_at=70.0,
+            ),
+        ])
+        db.flush()
+        db.add_all([
+            # 系列 1：缺第 2 卷
+            api.MangaItem(id=101, series_id=1, title="Vol 1", kind="volume", volume_no=1.0,
+                          file_path="/m/1-1.cbz", file_name="1-1.cbz", file_format="cbz", created_at=10.0),
+            api.MangaItem(id=102, series_id=1, title="Vol 3", kind="volume", volume_no=3.0,
+                          file_path="/m/1-3.cbz", file_name="1-3.cbz", file_format="cbz", created_at=10.0),
+            # 系列 2：2 卷
+            api.MangaItem(id=201, series_id=2, title="Vol 1", kind="volume", volume_no=1.0,
+                          file_path="/m/2-1.cbz", file_name="2-1.cbz", file_format="cbz", created_at=20.0),
+            api.MangaItem(id=202, series_id=2, title="Vol 2", kind="volume", volume_no=2.0,
+                          file_path="/m/2-2.cbz", file_name="2-2.cbz", file_format="cbz", created_at=20.0),
+            # 系列 3：1 卷已完读
+            api.MangaItem(id=301, series_id=3, title="Vol 1", kind="volume", volume_no=1.0,
+                          file_path="/m/3-1.cbz", file_name="3-1.cbz", file_format="cbz", created_at=30.0),
+        ])
+
+    with TestClient(app) as client:
+        # 伴随 SQLite 不存在时不报错且不创建空文件
+        missing_resp = client.get("/manga/series?with_facets=true")
+        assert missing_resp.status_code == 200
+        missing_data = missing_resp.json()["data"]
+        assert missing_data["total"] == 4
+        assert not (tmp_path / "manga-reader.sqlite3").exists()
+        assert not (tmp_path / "manga-updates.sqlite3").exists()
+        by_id = {row["id"]: row for row in missing_data["items"]}
+        assert by_id[1]["favorite"] is False and by_id[1]["social_status"] == "none"
+        assert by_id[1]["has_updates"] is False and by_id[1]["last_read_at"] is None
+        assert by_id[1]["gap_count"] == 1
+        assert missing_data["facets"]["unread"] == 4
+        assert missing_data["facets"]["unscraped"] == 1
+
+        # 写入收藏、更新和超过 200 条的进度记录
+        from app.db.adapters import manga_social as social_store
+
+        monkeypatch.setattr(social_store, "SessionFactory", factory)
+        social_store.preference(1, 2, {"favorite": True, "status": "reading"})
+        social_store.preference(1, 1, {"favorite": True, "status": "want"})
+        with reader_store._store() as rdb:
+            rdb.execute("UPDATE series_preferences SET updated=200.0 WHERE series=2")
+            rdb.execute("UPDATE series_preferences SET updated=500.0 WHERE series=1")
+            # 塞入 210 条更新时间戳更高的噪声进度，确保系列 3 位于第 200 名之外
+            rdb.executemany(
+                "INSERT INTO progress VALUES (1, ?, 1.0, 1, 10, 0, 1, ?)",
+                [(9000 + i, 1000.0 + i) for i in range(210)],
+            )
+            rdb.execute("INSERT INTO progress VALUES (1, 201, 20.0, 5, 20, 0, 1, 800.0)")
+            rdb.execute("INSERT INTO progress VALUES (1, 301, 30.0, 20, 20, 1, 1, 50.0)")
+        with closing(sqlite3.connect(tmp_path / "manga-updates.sqlite3")) as udb, udb:
+            udb.execute(
+                """CREATE TABLE notices (
+                    id INTEGER PRIMARY KEY, sid INTEGER NOT NULL, created REAL NOT NULL,
+                    title TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
+                    at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0)"""
+            )
+            udb.execute("INSERT INTO notices VALUES (1, 1, 10.0, 'Alpha', 'update', '发现新卷', 1.0, 0)")
+            udb.execute("INSERT INTO notices VALUES (2, 2, 20.0, 'Beta', 'update', '已读通知', 2.0, 1)")
+            udb.execute("INSERT INTO notices VALUES (3, 3, 30.0, 'Gamma', 'filled', '已补入', 3.0, 0)")
+
+        res = client.get("/manga/series", params={"with_facets": "true", "default_bay": 1})
+        assert res.status_code == 200
+        data = res.json()["data"]
+        assert data["facets"] == {
+            "bays": [1, 1, 1, 0],
+            "unscraped": 1,
+            "reading": 1,
+            "completed": 1,
+            "unread": 2,
+            "favorite": 2,
+            "has_updates": 1,
+            "has_gaps": 1,
+        }
+        # category=0 与 filter 并存时，facets 仍基于过滤前基础集合
+        cat_res = client.get("/manga/series", params={"category": 0, "default_bay": 1, "with_facets": "true"}).json()["data"]
+        assert [r["id"] for r in cat_res["items"]] == [1]
+        assert cat_res["facets"]["unscraped"] == 1
+        assert [r["id"] for r in client.get("/manga/series?filter=unscraped").json()["data"]["items"]] == [4]
+        assert [r["id"] for r in client.get("/manga/series?filter=unread").json()["data"]["items"]] == [1, 4]
+        assert [r["id"] for r in client.get("/manga/series?filter=reading").json()["data"]["items"]] == [2]
+        assert [r["id"] for r in client.get("/manga/series?filter=completed").json()["data"]["items"]] == [3]
+        assert [r["id"] for r in client.get("/manga/series?filter=favorite").json()["data"]["items"]] == [1, 2]
+        assert [r["id"] for r in client.get("/manga/series?filter=has_updates").json()["data"]["items"]] == [1]
+        assert [r["id"] for r in client.get("/manga/series?filter=has_gaps").json()["data"]["items"]] == [1]
+
+        # 自定义规则覆盖 bay 3（显式覆盖 bay 2 以免与默认关键词“推理”平分）
+        rules = json.dumps(["", "", "占位", "推理"])
+        rule_res = client.get("/manga/series", params={"category": 3, "rules": rules}).json()["data"]
+        assert [r["id"] for r in rule_res["items"]] == [2]
+
+        # favorite_at 按收藏时间倒序；last_read 不受 200 条限制
+        fav_sorted = client.get("/manga/series?sort=favorite_at").json()["data"]["items"]
+        assert [r["id"] for r in fav_sorted[:2]] == [1, 2]
+        read_sorted = client.get("/manga/series?sort=last_read").json()["data"]["items"]
+        assert [r["id"] for r in read_sorted[:2]] == [2, 3]
+        assert read_sorted[1]["last_read_at"] == 50.0
+        rand_sorted = client.get("/manga/series?sort=random").json()["data"]["items"]
+        assert {r["id"] for r in rand_sorted} == {1, 2, 3, 4}
+
+        # ids 白名单与非法参数校验
+        ids_res = client.get("/manga/series?ids=1,3&with_facets=true").json()["data"]
+        assert {r["id"] for r in ids_res["items"]} == {1, 3}
+        assert sum(ids_res["facets"]["bays"]) + ids_res["facets"]["unscraped"] == 2
+        assert client.get("/manga/series?ids=bad").status_code == 422
+        assert client.get("/manga/series?filter=invalid").status_code == 422
+        assert client.get("/manga/series?category=4").status_code == 422
+
+
+def test_series_volumes_batch_and_explore_match(shelf, monkeypatch, tmp_path):
+    """
+    HTTP 验证批量真实卷册（含缺卷/缺话占位、不造尾卷）及探索元数据保守匹配。
+    """
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.db.adapters import manga_reader as reader_store
+
+    api, factory, _, _ = shelf
+    monkeypatch.setattr(reader_store, "get_manga_config_dir", lambda: tmp_path)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/manga")
+    app.dependency_overrides[api.get_current_active_superuser] = lambda: SimpleNamespace(id=1)
+
+    with factory.begin() as db:
+        db.add_all([
+            api.MangaSeries(id=1, title="Atlas", title_zh="星图", authors=["甲"], metadata_source="bangumi"),
+            api.MangaSeries(id=2, title="Solo", authors=["乙"], metadata_source="bangumi"),
+            api.MangaSeries(id=3, title="Dup", authors=["A"]),
+            api.MangaSeries(id=4, title="Dup", authors=["B"]),
+        ])
+        db.flush()
+        db.add_all([
+            api.MangaItem(id=11, series_id=1, title="V1", kind="volume", volume_no=1.0, number_label="Vol.1",
+                          file_path="/v/1.cbz", file_name="1.cbz", file_format="cbz", created_at=10.0),
+            api.MangaItem(id=12, series_id=1, title="V3", kind="volume", volume_no=3.0, number_label="Vol.3",
+                          file_path="/v/3.cbz", file_name="3.cbz", file_format="cbz", is_corrupt=True, created_at=10.0),
+            api.MangaItem(id=21, series_id=2, title="C1", kind="chapter", chapter_no=1.0,
+                          file_path="/c/1.cbz", file_name="1.cbz", file_format="cbz", created_at=20.0),
+            api.MangaItem(id=22, series_id=2, title="C3", kind="chapter", chapter_no=3.0,
+                          file_path="/c/3.cbz", file_name="3.cbz", file_format="cbz", created_at=20.0),
+        ])
+    assert reader_store.save((1, 11, 10.0), 5, 20, False, 0)
+
+    with TestClient(app) as client:
+        vol_resp = client.post("/manga/series/volumes-batch", json={"ids": [1, 2, 99]})
+        assert vol_resp.status_code == 200
+        items = vol_resp.json()["data"]["items"]
+        assert set(items) == {"1", "2"}
+        s1 = items["1"]
+        assert s1["gap_count"] == 1
+        assert [(v["number"], v["gap"], v["disabled"]) for v in s1["volumes"]] == [
+            (1.0, False, False),
+            (2.0, True, True),
+            (3.0, False, True),
+        ]
+        assert s1["volumes"][0]["progress"] == 0.25
+        assert s1["volumes"][1]["issue"] == "缺卷"
+        assert s1["volumes"][2]["issue"] == "损坏"
+        s2 = items["2"]
+        assert s2["gap_count"] == 1
+        assert s2["volumes"][1]["gap"] is True and s2["volumes"][1]["issue"] == "缺话"
+        assert client.post("/manga/series/volumes-batch", json={"ids": [0]}).status_code == 422
+        assert client.post("/manga/series/volumes-batch", json={"ids": list(range(1, 102))}).status_code == 422
+
+        match_resp = client.post(
+            "/manga/explore/match",
+            json={
+                "items": [
+                    {"comic_id": "k1", "title": "星图", "authors": ["甲"]},
+                    {"comic_id": "k2", "title": "Solo", "authors": []},
+                    {"comic_id": "k3", "title": "Dup", "authors": []},
+                ]
+            },
+        )
+        assert match_resp.status_code == 200
+        matches = match_resp.json()["data"]["matches"]
+        assert set(matches) == {"k1", "k2"}
+        assert matches["k1"]["matched_by"] == "exact_title_author"
+        assert matches["k1"]["series"]["id"] == 1
+        assert matches["k1"]["gap_count"] == 1
+        assert matches["k1"]["progress"]["progress"] == 0.25
+        assert matches["k2"]["matched_by"] == "exact_title_unique"
+
+
+def test_reader_recent_uncapped_and_include_next(shelf, monkeypatch, tmp_path):
+    """
+    验证 /reader/recent 不受 200 条记录截断影响，并核验 include_next 续读下一卷排序与字段。
+    """
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.endpoints import manga_reader as reader
+
+    api, factory, _, _ = shelf
+    monkeypatch.setattr(reader, "SessionFactory", factory)
+    monkeypatch.setattr(reader.store, "get_manga_config_dir", lambda: tmp_path)
+    app = FastAPI()
+    app.include_router(reader.router)
+    app.dependency_overrides[reader.get_current_active_superuser] = lambda: SimpleNamespace(id=1)
+
+    with factory.begin() as db:
+        db.add_all([
+            api.MangaSeries(id=1, title="OngoingRead"),
+            api.MangaSeries(id=2, title="NextReady"),
+            api.MangaSeries(id=3, title="AllDone"),
+        ])
+        db.flush()
+        db.add_all([
+            api.MangaItem(id=1, series_id=1, title="V1", volume_no=1.0, created_at=10.0,
+                          file_name="1.cbz", file_path="/r/1.cbz", file_format="cbz"),
+            api.MangaItem(id=2, series_id=2, title="V1", volume_no=1.0, created_at=10.0,
+                          file_name="2.cbz", file_path="/r/2.cbz", file_format="cbz"),
+            api.MangaItem(id=3, series_id=2, title="V2", volume_no=2.0, created_at=10.0,
+                          file_name="3.cbz", file_path="/r/3.cbz", file_format="cbz"),
+            api.MangaItem(id=4, series_id=3, title="V1", volume_no=1.0, created_at=10.0,
+                          file_name="4.cbz", file_path="/r/4.cbz", file_format="cbz"),
+        ])
+
+    with reader.store._store() as rdb:
+        # 写入 210 条更新时间戳更高的噪声记录，确保系列 1/2/3 均在 LIMIT 200 之外
+        rdb.executemany(
+            "INSERT INTO progress VALUES (1, ?, 1.0, 1, 10, 0, 1, ?)",
+            [(5000 + i, 5000.0 + i) for i in range(210)],
+        )
+        rdb.execute("INSERT INTO progress VALUES (1, 1, 10.0, 5, 20, 0, 1, 100.0)")
+        rdb.execute("INSERT INTO progress VALUES (1, 2, 10.0, 20, 20, 1, 1, 300.0)")
+        rdb.execute("INSERT INTO progress VALUES (1, 4, 10.0, 15, 15, 1, 1, 400.0)")
+
+    with TestClient(app) as client:
+        default_data = client.get("/reader/recent").json()["data"]
+        assert [row["id"] for row in default_data] == [1]
+        assert "next_item_id" not in default_data[0]
+
+        ext_data = client.get("/reader/recent?limit=10&include_next=true").json()["data"]
+        # 未读完的系列 1 排在已完读但有下一卷的系列 2 之前；全完读的系列 3 不出现
+        assert [row["series_id"] for row in ext_data] == [1, 2]
+        assert ext_data[0]["finished"] is False and ext_data[0]["progress"] == 0.25
+        assert ext_data[0]["finished_count"] == 0 and ext_data[0]["readable_count"] == 1
+        assert ext_data[1]["finished"] is True
+        assert ext_data[1]["next_item_id"] == 3 and ext_data[1]["next_title"] == "V2"
+        assert ext_data[1]["finished_count"] == 1 and ext_data[1]["readable_count"] == 2
+        assert client.get("/reader/recent?limit=51").status_code == 422

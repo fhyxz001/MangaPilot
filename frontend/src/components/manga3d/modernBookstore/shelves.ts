@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { EXPLORE_SORT_OPTIONS, type ExploreSort, type Quality } from '../shelfState'
+import { EXPLORE_SORT_OPTIONS, resolveQuality, type ExploreSort, type Quality } from '../shelfState'
 import { islandWaterfall, store, wallShelf } from './layout'
-import type { StoreMaterials } from './materials'
+import type { HoverHighlight, StoreMaterials } from './materials'
 
 /** 在家具局部坐标系中按材质合批，尺寸不同时仍共享单位立方体。 */
 export function boxBatch(parent: THREE.Group, cube: THREE.BoxGeometry, shadows: boolean) {
@@ -31,26 +31,39 @@ export function boxBatch(parent: THREE.Group, cube: THREE.BoxGeometry, shadows: 
  * - 左侧（side = -1）：带亮黄顶箱、蓝色端板、前沿黄条、分区顶标牌与突出式通道插牌（已刮削馆藏）。
  * - 右侧（side = +1）：极简裸钢无标签货架（专门存放未刮削漫画）。
  */
-function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, shadows: boolean) {
+function addWallShelves(
+  root: THREE.Group,
+  m: StoreMaterials,
+  cube: THREE.BoxGeometry,
+  shadows: boolean,
+  hitMat: THREE.MeshBasicMaterial,
+  extraGeos: THREE.BufferGeometry[],
+) {
   const { start, bays, span, rows, pitch, base, depth, canopyBottom, canopyHeight } = wallShelf
   const length = bays * span
   const center = start + length / 2
   const rackTop = base + rows * pitch
-  const shelves = new THREE.Group()
-  shelves.userData.region = 'spine'
-  root.add(shelves)
-  const { box, build } = boxBatch(shelves, cube, shadows)
 
   const stripGeo = new THREE.PlaneGeometry(span - 0.06, 0.044)
   const canopyGeo = new THREE.PlaneGeometry(length - 0.06, canopyHeight - 0.06)
   const bayHeaderGeo = new THREE.PlaneGeometry(span - 0.14, 0.092)
+  const bayHeaderHitGeo = new THREE.PlaneGeometry(span - 0.08, 0.18)
   const aisleTabGeo = new THREE.PlaneGeometry(0.24, 0.14)
+  const aisleTabHitGeo = new THREE.BoxGeometry(0.3, 0.22, 0.04)
   const rodGeo = new THREE.CylinderGeometry(0.011, 0.011, Math.max(0.1, store.height - (canopyBottom + canopyHeight)), 10)
   const flangeGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.014, 14)
   const endcapGeo = new RoundedBoxGeometry(depth + 0.07, rackTop + 0.1, 0.036, shadows ? 2 : 1, 0.008)
+  extraGeos.push(bayHeaderHitGeo, aisleTabHitGeo)
 
   for (const side of [-1, 1]) {
     const labeled = side < 0
+    const shelves = new THREE.Group()
+    shelves.name = labeled ? 'left-shelf' : 'right-shelf'
+    shelves.userData.region = labeled ? 'leftShelf' : 'rightShelf'
+    shelves.userData.shelfSide = labeled ? 'left' : 'right'
+    root.add(shelves)
+    const { box, build } = boxBatch(shelves, cube, shadows)
+
     const wallX = side * (store.width / 2)
     const x = side * (store.width / 2 - depth / 2)
     const frontX = side * (store.width / 2 - depth)
@@ -98,6 +111,7 @@ function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeo
       const signMesh = new THREE.Mesh(canopyGeo, m.canopyLeft)
       signMesh.position.set(canopyCenterX - side * 0.002, canopyY, center)
       signMesh.rotation.y = inwardYaw
+      signMesh.userData.canopyLeft = true
       shelves.add(signMesh)
 
       for (const endZ of [start - 0.018, start + length + 0.018]) {
@@ -109,7 +123,7 @@ function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeo
         box(m.metal, depth + 0.08, 0.016, 0.044, wallX - side * ((depth + 0.07) / 2), rackTop + 0.106, endZ)
       }
 
-      // 每格顶部横置分区标牌 + 立柱垂直伸出通道索引插牌（Aisle Tab）
+      // 每格顶部横置分区标牌 + 立柱垂直伸出通道索引插牌（Aisle Tab）+ 放大隐形拾取热区
       for (let bay = 0; bay < bays; bay++) {
         const bz = start + (bay + 0.5) * span
         box(m.steelDark, 0.02, 0.104, span - 0.11, frontX + 0.014, rackTop - 0.056, bz)
@@ -118,7 +132,14 @@ function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeo
         const header = new THREE.Mesh(bayHeaderGeo, m.bayHeaders[bay])
         header.position.set(frontX + 0.025, rackTop - 0.056, bz)
         header.rotation.y = inwardYaw
+        header.userData.bayIndex = bay
         shelves.add(header)
+
+        const headerHit = new THREE.Mesh(bayHeaderHitGeo, hitMat)
+        headerHit.position.set(frontX + 0.032, rackTop - 0.056, bz)
+        headerHit.rotation.y = inwardYaw
+        headerHit.userData.bayIndex = bay
+        shelves.add(headerHit)
 
         // 立柱伸出的双面通道分类插牌（位于视线高度 y=2.08m）
         const postZ = start + bay * span + 0.04
@@ -126,11 +147,18 @@ function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeo
         box(m.steelDark, 0.25, 0.15, 0.01, frontX + 0.14, 2.08, postZ)
         const tab = new THREE.Mesh(aisleTabGeo, m.aisleTabs[bay])
         tab.position.set(frontX + 0.14, 2.08, postZ + 0.007)
+        tab.userData.bayIndex = bay
         shelves.add(tab)
         const tabBack = new THREE.Mesh(aisleTabGeo, m.aisleTabs[bay])
         tabBack.position.set(frontX + 0.14, 2.08, postZ - 0.007)
         tabBack.rotation.y = Math.PI
+        tabBack.userData.bayIndex = bay
         shelves.add(tabBack)
+
+        const tabHit = new THREE.Mesh(aisleTabHitGeo, hitMat)
+        tabHit.position.set(frontX + 0.15, 2.08, postZ)
+        tabHit.userData.bayIndex = bay
+        shelves.add(tabHit)
       }
     } else {
       // --- 右侧专属（未刮削漫画）：无顶箱灯箱、无蓝端板、无任何标签，仅保留极简裸钢框架与基础顶梁 ---
@@ -172,8 +200,8 @@ function addWallShelves(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeo
         }
       }
     }
+    build()
   }
-  build()
 }
 
 // 哑光灰钢花盆（带卷边唇口与深色种植土）+ 多片有机弧度植物叶片
@@ -236,14 +264,24 @@ function addPlanter(root: THREE.Group, m: StoreMaterials, shadows: boolean) {
   return () => leafMat.dispose()
 }
 
-/** 01 阶梯式倾斜平铺钢架台（含底部实体排序按键台）+ 02 继续阅读立式钢架端台。 */
-export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Quality, cube: THREE.BoxGeometry) {
-  const shadows = quality !== 'low'
-  addWallShelves(root, m, cube, shadows)
+/** 01 阶梯式倾斜平铺钢架台（含底部实体排序按键台）+ 02 继续阅读/个人精选立式钢架端台。 */
+export function addShelves(
+  root: THREE.Group,
+  m: StoreMaterials,
+  quality: Quality,
+  cube: THREE.BoxGeometry,
+  setMaterialHover?: (target: HoverHighlight | null) => boolean,
+) {
+  const shadows = resolveQuality(quality) !== 'low'
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+  const extraGeos: THREE.BufferGeometry[] = []
+  addWallShelves(root, m, cube, shadows, hitMat, extraGeos)
   const disposeLeaves = addPlanter(root, m, shadows)
   const { island, featured } = store
   const tag = new THREE.PlaneGeometry(0.92, 0.155)
+  const featuredTagHitGeo = new THREE.PlaneGeometry(1.06, 0.25)
   const islandTagGeo = new THREE.PlaneGeometry(0.86, 0.118)
+  extraGeos.push(featuredTagHitGeo)
   const bevel = shadows ? 2 : 1
   const sortButtons: Array<{ mesh: THREE.Mesh; value: ExploreSort }> = []
 
@@ -271,10 +309,11 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
 
     const sign = new THREE.Mesh(islandTagGeo, m.islandTag)
     sign.position.set(0, 0.268, d / 2 + 0.01)
+    sign.userData.region = 'island'
     group.add(sign)
     build()
 
-    // 下方斜面实体切换排序控制台（拉丝铝外框 + 炭黑底槽 + 7 个圆角实体按键）
+    // 下方斜面实体切换排序控制台（拉丝铝外框 + 炭黑底槽 + 7 个圆角实体按键 + 放大隐形触控热区）
     const consoleGroup = new THREE.Group()
     consoleGroup.position.set(0, 0.132, d / 2 + 0.044)
     consoleGroup.rotation.x = -0.38
@@ -301,6 +340,8 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
     const keyH = 0.088
     const keyGeo = new RoundedBoxGeometry(keyW, keyH, 0.024, bevel, 0.005)
     const faceGeo = new THREE.PlaneGeometry(keyW - 0.008, keyH - 0.008)
+    const sortKeyHitGeo = new THREE.PlaneGeometry(keyW + gap * 0.72, keyH + 0.072)
+    extraGeos.push(sortKeyHitGeo)
 
     EXPLORE_SORT_OPTIONS.forEach((opt, i) => {
       const kx = (i - (count - 1) / 2) * (keyW + gap)
@@ -312,7 +353,10 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
       const face = new THREE.Mesh(faceGeo, m.sortKeys[i])
       face.position.set(0, 0, 0.013)
       face.userData.exploreSort = opt.value
-      cap.add(body, face)
+      const hitPad = new THREE.Mesh(sortKeyHitGeo, hitMat)
+      hitPad.position.set(0, 0, 0.016)
+      hitPad.userData.exploreSort = opt.value
+      cap.add(body, face, hitPad)
       consoleGroup.add(cap)
       sortButtons.push({ mesh: body, value: opt.value })
     })
@@ -346,7 +390,7 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
     }
   }
 
-  // --- 02 继续阅读：日系紧凑立式钢架专题端台（圆角包边、五金细节，不遮挡后墙） ---
+  // --- 02 继续阅读 / 个人精选：日系紧凑立式钢架专题端台（铭牌支持点击切换模式） ---
   {
     const { width: w, depth: d, height: h, x, z } = featured
     const group = new THREE.Group()
@@ -382,7 +426,13 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
 
     const sign = new THREE.Mesh(tag, m.featuredTag)
     sign.position.set(0, h * 0.5, d / 2 - 0.01)
+    sign.userData.featuredToggle = true
     group.add(sign)
+
+    const signHit = new THREE.Mesh(featuredTagHitGeo, hitMat)
+    signHit.position.set(0, h * 0.5, d / 2 - 0.006)
+    signHit.userData.featuredToggle = true
+    group.add(signHit)
     build()
 
     const wingGeo = new RoundedBoxGeometry(0.036, 1.48, d, bevel, 0.007)
@@ -402,12 +452,19 @@ export function addShelves(root: THREE.Group, m: StoreMaterials, quality: Qualit
   }
 
   return {
-    dispose: disposeLeaves,
+    dispose() {
+      disposeLeaves()
+      hitMat.dispose()
+      extraGeos.forEach(g => g.dispose())
+    },
     setActiveSort(sort: ExploreSort) {
       for (const { mesh, value } of sortButtons) {
         const cap = mesh.parent
         if (cap) cap.position.z = value === sort ? 0.034 : 0.022
       }
+    },
+    setHoverHighlight(target: HoverHighlight | null): boolean {
+      return setMaterialHover ? setMaterialHover(target) : false
     },
   }
 }

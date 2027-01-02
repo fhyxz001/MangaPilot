@@ -1,7 +1,14 @@
 import * as THREE from 'three'
-import type { ExploreSort, Quality, StoreFinish } from '../shelfState'
-import { EXPLORE_SORT_OPTIONS } from '../shelfState'
-import { islandWaterfall, partitionStoreBooks, store, wallShelf, type BookSlot, type DisplayRegion } from './layout'
+import { EXPLORE_SORT_OPTIONS, resolveQuality, type ExploreSort, type Quality, type StoreFinish } from '../shelfState'
+import {
+  islandWaterfall,
+  partitionStoreBooks,
+  store,
+  wallShelf,
+  type BayOptions,
+  type BookSlot,
+  type DisplayRegion,
+} from './layout'
 import type { StageMood } from '../types'
 
 function mulberry32(seed: number) {
@@ -419,35 +426,62 @@ function edgeStripMap() {
   })
 }
 
-/** 01/02 钢架展台高对比度亚克力铭牌。 */
+/** 01/02 钢架展台高对比度亚克力铭牌（独立绘制以便原地切换 02 标题）。 */
+function drawNameplate(ctx: CanvasRenderingContext2D, region: DisplayRegion, title?: string) {
+  const featured = region === 'featured'
+  const rawTitle = title?.trim() || (featured ? '继续阅读' : '漫画推荐')
+  const spacedTitle =
+    /^[\u4e00-\u9fff]{2,5}$/.test(rawTitle) ? Array.from(rawTitle).join(' ') : rawTitle
+  const subtitle = !featured
+    ? 'EXPLORE · RECOMMEND'
+    : rawTitle.includes('继续')
+      ? 'CONTINUE READING'
+      : rawTitle.includes('个人')
+        ? 'CURATED PICKS'
+        : rawTitle.includes('精选')
+          ? 'FEATURED COLLECTION'
+          : 'FEATURED SHELF'
+  ctx.clearRect(0, 0, 768, 128)
+  ctx.fillStyle = featured ? '#eec018' : '#124698'
+  ctx.fillRect(0, 0, 768, 128)
+  const shade = ctx.createLinearGradient(0, 0, 0, 128)
+  shade.addColorStop(0, 'rgba(255,255,255,0.16)')
+  shade.addColorStop(0.5, 'rgba(255,255,255,0)')
+  shade.addColorStop(1, 'rgba(0,0,0,0.24)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0, 0, 768, 128)
+  ctx.fillStyle = featured ? '#c8332c' : '#f2be16'
+  ctx.fillRect(0, 0, 18, 128)
+  ctx.fillRect(750, 0, 18, 128)
+  ctx.fillStyle = featured ? '#142d57' : '#f5c216'
+  ctx.font = 'bold 66px sans-serif'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(featured ? '02' : '01', 48, 66)
+  ctx.fillStyle = featured ? 'rgba(20,45,87,0.26)' : 'rgba(255,255,255,0.3)'
+  ctx.fillRect(156, 26, 4, 76)
+  ctx.fillStyle = featured ? '#12284e' : '#ffffff'
+  ctx.font = 'bold 48px sans-serif'
+  ctx.fillText(spacedTitle, 188, 52, 460)
+  ctx.font = 'bold 24px sans-serif'
+  ctx.fillStyle = featured ? '#9d2520' : '#ffe277'
+  ctx.fillText(subtitle, 188, 96, 480)
+}
+
 function nameplate(region: DisplayRegion) {
   return cachedPaint(`nameplate:${region}:v2`, 768, 128, ctx => {
-    const featured = region === 'featured'
-    ctx.fillStyle = featured ? '#eec018' : '#124698'
-    ctx.fillRect(0, 0, 768, 128)
-    const shade = ctx.createLinearGradient(0, 0, 0, 128)
-    shade.addColorStop(0, 'rgba(255,255,255,0.16)')
-    shade.addColorStop(0.5, 'rgba(255,255,255,0)')
-    shade.addColorStop(1, 'rgba(0,0,0,0.24)')
-    ctx.fillStyle = shade
-    ctx.fillRect(0, 0, 768, 128)
-    ctx.fillStyle = featured ? '#c8332c' : '#f2be16'
-    ctx.fillRect(0, 0, 18, 128)
-    ctx.fillRect(750, 0, 18, 128)
-    ctx.fillStyle = featured ? '#142d57' : '#f5c216'
-    ctx.font = 'bold 66px sans-serif'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(featured ? '02' : '01', 48, 66)
-    ctx.fillStyle = featured ? 'rgba(20,45,87,0.26)' : 'rgba(255,255,255,0.3)'
-    ctx.fillRect(156, 26, 4, 76)
-    ctx.fillStyle = featured ? '#12284e' : '#ffffff'
-    ctx.font = 'bold 48px sans-serif'
-    ctx.fillText(featured ? '继 续 阅 读' : '漫 画 推 荐', 188, 52, 460)
-    ctx.font = 'bold 24px sans-serif'
-    ctx.fillStyle = featured ? '#9d2520' : '#ffe277'
-    ctx.fillText(featured ? 'CONTINUE READING' : 'EXPLORE · RECOMMEND', 188, 96, 480)
+    drawNameplate(ctx, region)
   })
 }
+
+export type HoverHighlight =
+  | { kind: 'bay'; index: number }
+  | { kind: 'sort'; index: number }
+  | { kind: 'featuredToggle' }
+  | { kind: 'island' }
+  | { kind: 'featured' }
+  | { kind: 'wall' }
+  | { kind: 'standee' }
+  | { kind: 'canopyLeft' }
 
 /** 展台钢板台面贴图：保留柔和书底环境遮蔽与细腻烤漆微颗粒。 */
 function counterMap(region: DisplayRegion, resolution: number, dark: boolean) {
@@ -580,10 +614,18 @@ function drawSortKey(canvas: HTMLCanvasElement, label: string, active: boolean) 
 }
 
 /** 实体店级 PBR 材质表：粉末烤漆凹凸、拉丝铝粗糙度、砖面/灰缝反射差与左侧分区标签动态贴图。 */
-export function createMaterials(quality: Quality, mood: StageMood, slots: BookSlot[], _finish?: StoreFinish) {
+export function createMaterials(
+  quality: Quality,
+  mood: StageMood,
+  slots: BookSlot[],
+  _finish?: StoreFinish,
+  bayOptions?: BayOptions,
+  featuredTitle?: string,
+) {
   const dark = mood === 'obsidian'
-  const anisotropy = { low: 1, standard: 4, high: 8 }[quality]
-  const highBump = quality !== 'low'
+  const resolvedQuality = resolveQuality(quality)
+  const anisotropy = { low: 1, standard: 4, high: 8 }[resolvedQuality]
+  const highBump = resolvedQuality !== 'low'
 
   const floor = floorMaps(anisotropy, dark)
   const lining = backboardMaps(anisotropy)
@@ -592,7 +634,7 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
   const brushed = brushedMetalMaps(anisotropy)
   const wallBump = wallPlasterBump(anisotropy)
 
-  const resolution = { low: 384, standard: 640, high: 896 }[quality]
+  const resolution = { low: 384, standard: 640, high: 896 }[resolvedQuality]
   const island = counterMap('island', resolution, dark)
   const featured = counterMap('featured', resolution, dark)
   island.map.anisotropy = featured.map.anisotropy = anisotropy
@@ -646,6 +688,15 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
       }),
   )
   let previousSort: ExploreSort | '' = ''
+  let hoveredKey = ''
+  let hoveredTarget: HoverHighlight | null = null
+  function syncSortEmissive() {
+    EXPLORE_SORT_OPTIONS.forEach((opt, i) => {
+      const active = opt.value === previousSort
+      const hovered = hoveredTarget?.kind === 'sort' && hoveredTarget.index === i
+      sortKeyMats[i].emissiveIntensity = (active ? 0.32 : 0.05) + (hovered ? 0.16 : 0)
+    })
+  }
   function updateSortKeys(activeSort: ExploreSort) {
     if (activeSort === previousSort) return
     previousSort = activeSort
@@ -653,8 +704,8 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
       const active = opt.value === activeSort
       drawSortKey(sortKeyCanvases[i], opt.label, active)
       sortKeyMaps[i].needsUpdate = true
-      sortKeyMats[i].emissiveIntensity = active ? 0.32 : 0.05
     })
+    syncSortEmissive()
   }
   updateSortKeys('sortpoint')
   let previousLabels = ''
@@ -670,16 +721,29 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
     })
   }
 
-  function updateCatalog(next: BookSlot[]) {
-    const plan = partitionStoreBooks(next)
+  function updateCatalog(next: BookSlot[], nextBayOptions?: BayOptions) {
+    const plan = partitionStoreBooks(next, undefined, nextBayOptions)
     island.update(plan.tableSlots)
     featured.update(plan.tableSlots)
     updateLabels(plan.leftBayLabels)
   }
-  updateCatalog(slots)
+  updateCatalog(slots, bayOptions)
 
   const islandTag = nameplate('island')
-  const featuredTag = nameplate('featured')
+  const featuredTagCanvas = document.createElement('canvas')
+  featuredTagCanvas.width = 768
+  featuredTagCanvas.height = 128
+  const featuredTag = new THREE.CanvasTexture(featuredTagCanvas)
+  featuredTag.colorSpace = THREE.SRGBColorSpace
+  let previousFeaturedTitle = ''
+  function updateFeaturedLabel(title: string) {
+    const nextTitle = title.trim() || '继续阅读'
+    if (nextTitle === previousFeaturedTitle) return
+    previousFeaturedTitle = nextTitle
+    drawNameplate(featuredTagCanvas.getContext('2d')!, 'featured', nextTitle)
+    featuredTag.needsUpdate = true
+  }
+  updateFeaturedLabel(featuredTitle ?? '继续阅读')
   const canopyLeft = headerCanopy(-1)
   const edgeTextures = [edgeStripMap()]
   for (const tex of [canopyLeft, islandTag, featuredTag, ...edgeTextures]) tex.anisotropy = anisotropy
@@ -744,6 +808,9 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
       map =>
         new THREE.MeshStandardMaterial({
           map,
+          emissiveMap: map,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0,
           roughness: 0.34,
           metalness: 0.04,
           envMapIntensity: 0.58,
@@ -858,15 +925,47 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
     }),
   }
 
+  const baseBayHeader = dark ? 0.22 : 0.1
+  const baseFeaturedTag = dark ? 0.2 : 0.1
+  const baseIslandTag = dark ? 0.18 : 0.08
+  const baseCanopyLeft = dark ? 0.62 : 0.36
+
+  function hoverKey(target: HoverHighlight | null): string {
+    if (!target) return ''
+    return 'index' in target ? `${target.kind}:${target.index}` : target.kind
+  }
+
+  function setHoverHighlight(target: HoverHighlight | null): boolean {
+    const nextKey = hoverKey(target)
+    if (nextKey === hoveredKey) return false
+    hoveredKey = nextKey
+    hoveredTarget = target
+    materials.bayHeaders.forEach((mat, i) => {
+      mat.emissiveIntensity = target?.kind === 'bay' && target.index === i ? baseBayHeader + 0.18 : baseBayHeader
+    })
+    materials.aisleTabs.forEach((mat, i) => {
+      mat.emissiveIntensity = target?.kind === 'bay' && target.index === i ? 0.18 : 0
+    })
+    syncSortEmissive()
+    materials.featuredTag.emissiveIntensity =
+      target?.kind === 'featuredToggle' || target?.kind === 'featured' ? baseFeaturedTag + 0.18 : baseFeaturedTag
+    materials.islandTag.emissiveIntensity = target?.kind === 'island' ? baseIslandTag + 0.16 : baseIslandTag
+    materials.canopyLeft.emissiveIntensity = target?.kind === 'canopyLeft' ? baseCanopyLeft + 0.16 : baseCanopyLeft
+    return true
+  }
+
   return {
     materials,
     updateCatalog,
     updateSortKeys,
+    updateFeaturedLabel,
+    setHoverHighlight,
     dispose() {
       Object.values(materials).forEach(entry => {
         if (Array.isArray(entry)) entry.forEach(mat => mat.dispose())
         else entry.dispose()
       })
+      featuredTagCanvas.width = featuredTagCanvas.height = 0
       for (const map of [
         floor.map,
         floor.rough,

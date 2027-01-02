@@ -6,7 +6,15 @@ import { useShelfRuntime } from './useShelfRuntime'
 import { bookModelKey, groupBookFaces } from './bookMeshes'
 import { bookAppearance, bookmarkColor, printReadingMark } from './bookAppearance'
 import { buildBookBody, createBookProjection, JACKET_T, SPINE_LIP, type NearBookLevel } from './nearBookLod'
-import { projectShelfBook, startShelfMotion } from './shelfMotion'
+import {
+  clampArcSpread,
+  clampSensitivity,
+  isDiscreteWheelTick,
+  projectShelfBook,
+  spineDockResponse,
+  startShelfMotion,
+  tapTolerance,
+} from './shelfMotion'
 import {
   drawRealImageOnFrontCover,
   drawRealImageOnSpine,
@@ -52,6 +60,10 @@ const props = withDefaults(
     heldId?: string
     focusId?: string
     quality?: 'low' | 'standard' | 'high'
+    /** 动效开关与画质解耦：true 跳过弹簧、惯性与布局变形。 */
+    still?: boolean
+    /** 拖拽与滚轮灵敏度倍率（钳制至 0.4..2.5）。 */
+    sensitivity?: number
   }>(),
   {
     layoutMode: 'gallery',
@@ -59,6 +71,8 @@ const props = withDefaults(
     wavePreset: 'dramatic',
     paused: false,
     quality: 'standard',
+    still: false,
+    sensitivity: 1,
   },
 )
 
@@ -66,6 +80,7 @@ const emit = defineEmits<{
   (e: 'hover-change', book: ShelfBookData | null, index: number | null): void
   (e: 'select', book: ShelfBookData, index: number): void
   (e: 'center-change', book: ShelfBookData): void
+  (e: 'quick', book: ShelfBookData, coords: { x: number; y: number }): void
 }>()
 
 // 可见正面不能被逐出；仅将剩余显存预算给离开视野的最近使用贴图。
@@ -95,6 +110,18 @@ const webglSupported = ref(true)
 const hoverIndex = ref<number | null>(null)
 const spineBook = computed(() =>
   props.layoutMode === 'spine' && !props.paused && hoverIndex.value !== null ? props.books[hoverIndex.value] : null,
+)
+const spineProgressLabel = computed(() => {
+  const p = spineBook.value?.progress
+  if (typeof p !== 'number' || !Number.isFinite(p)) return ''
+  return `${Math.round(THREE.MathUtils.clamp(p, 0, 1) * 100)}%`
+})
+const thumbFailedId = ref('')
+watch(
+  () => spineBook.value?.id,
+  () => {
+    thumbFailedId.value = ''
+  },
 )
 
 function updateHover(index: number | null) {
@@ -152,6 +179,8 @@ interface SpringState {
   vry: number
   rz: number
   vrz: number
+  scale: number
+  vscale: number
 }
 
 interface BookInstance {
@@ -205,17 +234,23 @@ let lastFrameTime = 0
 let hasFrame = false
 let motion: ReturnType<typeof startShelfMotion> | undefined
 let curve = Number(props.layoutMode === 'arc')
+let arcSpread = 1
+let arcSpreadTarget = 1
 let grain = 0
 let grainOffset = 0
 let reframeHeld = false
 const blocked = computed(() => props.paused || !!props.heldId)
+const clampedSensitivity = computed(() => clampSensitivity(props.sensitivity))
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const prefersReducedMotionRef = ref(!!motionPreference?.matches)
+const motionReduced = computed(() => Boolean(props.still) || prefersReducedMotionRef.value)
 // 空闲后停止重复绘制和阴影采样，操作与异步贴图加载会重新唤醒。
 let settleTime = 0
 function scheduleFrame() {
-  if (!disposed && webglSupported.value && !blocked.value) layer?.invalidate()
+  if (!disposed && webglSupported.value && !blocked.value && !document.hidden) layer?.invalidate()
 }
 function invalidate() {
-  settleTime = prefersReducedMotion ? 0.06 : 0.85
+  settleTime = motionReduced.value ? 0.06 : 0.85
   scheduleFrame()
 }
 let disposed = false
@@ -232,26 +267,89 @@ let activeSlotForKb = 0
 // Endless horizontal scrolling state (unbounded world units)
 let scrollDist = 0
 let scrollVelocity = 0
+let snapPending = false
+let snapTargetScroll: number | null = null
+let snapTargetId = ''
 let isDragging = false
+let isScrubbing = false
 let activePointerId: number | null = null
 let dragStartX = 0
+let dragStartY = 0
 let dragStartScroll = 0
 let dragMoved = false
 let dragSamples: Array<{ x: number; t: number }> = []
 let lastWorldPerPx = 0.012
-const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-let prefersReducedMotion = !!motionPreference?.matches
+const activeTouchPointers = new Map<number, { x: number; y: number }>()
+let isPinching = false
+let wasPinching = false
+let pinchStartDist = 0
+let pinchStartSpread = 1
+
+const LONG_PRESS_MS = 500
+let longPressTimer: ReturnType<typeof setTimeout> | null = null
+let longPressTriggered = false
+let lastLongPressAt = 0
+let longPressStartX = 0
+let longPressStartY = 0
+let longPressPointerId: number | null = null
+let longPressPointerType = ''
+let longPressBook: ShelfBookData | null = null
+
+function cancelLongPress() {
+  if (longPressTimer !== null) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+  }
+  longPressPointerId = null
+  longPressBook = null
+}
+
+function resetTouchState() {
+  cancelLongPress()
+  activeTouchPointers.clear()
+  isPinching = false
+  wasPinching = false
+  pinchStartDist = 0
+  isScrubbing = false
+}
+
 function syncMotion() {
-  prefersReducedMotion = !!motionPreference?.matches
-  if (prefersReducedMotion) {
+  prefersReducedMotionRef.value = !!motionPreference?.matches
+}
+
+watch(motionReduced, reduced => {
+  if (reduced) {
     scrollVelocity = 0
+    snapPending = false
+    snapTargetScroll = null
+    snapTargetId = ''
+    arcSpread = arcSpreadTarget
     finishMotion()
     invalidate()
   }
+})
+
+function arcCabinetCurve() {
+  return THREE.MathUtils.clamp(1 / arcSpread, 0.65, 1.35)
+}
+
+function setArcSpread(next: number) {
+  const clamped = clampArcSpread(next)
+  if (Math.abs(clamped - arcSpreadTarget) < 0.0005) return
+  arcSpreadTarget = clamped
+  if (motionReduced.value) {
+    arcSpread = clamped
+    if (props.layoutMode === 'arc' && !motion) {
+      curve = arcCabinetCurve()
+      cabinet?.setCurve(curve)
+    }
+  }
+  invalidate()
 }
 
 // 书脊与正面订阅同一张原图，跨场景只共享解码结果，各自拥有套印后的贴图。
 const frontCache = new Map<BookTemplate, THREE.CanvasTexture>()
+const draftCovers = new WeakSet<THREE.CanvasTexture>()
 const subscriptions = new Map<BookTemplate, () => void>()
 const printed = new WeakSet<THREE.CanvasTexture>()
 let frontBytes = 0
@@ -262,6 +360,7 @@ function releaseCover(tpl: BookTemplate) {
   const texture = frontCache.get(tpl)
   if (!texture) return
   frontBytes -= textureSize(texture)
+  draftCovers.delete(texture)
   texture.dispose()
   frontCache.delete(tpl)
   tpl.frontFaceMat.map = null
@@ -299,14 +398,20 @@ function requestJacket(tpl: BookTemplate, priority: number) {
   })
   subscriptions.set(tpl, stop)
 }
-function useCover(tpl: BookTemplate) {
+function useCover(tpl: BookTemplate, draft = false) {
   let texture = frontCache.get(tpl)
+  if (texture && !draft && draftCovers.has(texture)) {
+    releaseCover(tpl)
+    texture = undefined
+  }
   if (texture) frontCache.delete(tpl)
   else {
-    texture = new THREE.CanvasTexture(generateFrontCoverCanvas(tpl.book, profiles[props.quality].width))
+    const width = draft ? Math.min(256, profiles[props.quality].width) : profiles[props.quality].width
+    texture = new THREE.CanvasTexture(generateFrontCoverCanvas(tpl.book, width))
     texture.colorSpace = THREE.SRGBColorSpace
-    texture.anisotropy = tpl.anisotropy
+    texture.anisotropy = draft ? 1 : tpl.anisotropy
     if (tpl.appearance.finished) printReadingMark(texture.image, tpl.book)
+    if (draft) draftCovers.add(texture)
     tpl.frontFaceMat.color.set(0xffffff)
     tpl.frontFaceMat.map = texture
     tpl.frontFaceMat.needsUpdate = true
@@ -336,16 +441,23 @@ function getWorldPerPixel(): number {
 }
 
 function getSlotPlacement(track: number, tpl: BookTemplate, mode: ShelfLayoutMode) {
-  const angle = mode === 'arc' ? track / ARC_RADIUS : 0
+  const arcR = ARC_RADIUS * arcSpread
+  const angle = mode === 'arc' ? track / arcR : 0
   const depth = mode === 'spine' ? tpl.zJitter : tpl.zJitter - 0.08
-  const radius = ARC_RADIUS - depth
-  // 展廊略加大偏转角，让白底日漫方脊与完整封面同时呈现。
-  const rotY = mode === 'spine' ? Math.PI / 2 : (mode === 'arc' ? 0.24 : 0.44) - angle + tpl.zJitter * 0.55
-  const rotZ = mode === 'spine' ? 0 : tpl.leanZ
+  const radius = arcR - depth
+  // 弧列中心册正对观众，两侧沿弧面渐进扇开；展廊略加大偏转角兼顾白底方脊与封面。
+  const centerBlend = mode === 'arc' ? THREE.MathUtils.smoothstep(Math.abs(track), 0.15, 2.2) : 1
+  const rotY =
+    mode === 'spine'
+      ? Math.PI / 2
+      : mode === 'arc'
+        ? -angle * (1 + 0.12 * centerBlend) + tpl.zJitter * 0.45 * centerBlend
+        : 0.44 + tpl.zJitter * 0.55
+  const rotZ = mode === 'spine' ? 0 : mode === 'arc' ? tpl.leanZ * centerBlend : tpl.leanZ
   return {
     x: mode === 'arc' ? Math.sin(angle) * radius : track,
     y: (Math.abs(Math.sin(rotZ)) * tpl.w) / 2,
-    z: mode === 'arc' ? ARC_RADIUS - Math.cos(angle) * radius : depth,
+    z: mode === 'arc' ? arcR - Math.cos(angle) * radius : depth,
     rotY,
     rotZ,
   }
@@ -617,7 +729,7 @@ function visibleRadius() {
   // 循环判定和可见性取目标镜头范围，不随插值跨过阈值来回增删首尾册。
   const { z, fov } = getCameraConfig(props.layoutMode)
   const half = z * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * camera.aspect
-  return (props.layoutMode === 'arc' ? Math.min(half, ARC_RADIUS * 1.2) : half) + 1.4
+  return (props.layoutMode === 'arc' ? Math.min(half, ARC_RADIUS * arcSpread * 1.2) : half) + 1.4
 }
 function trackAt(base: number) {
   return loops ? wrapSigned(base + scrollDist, ringTotalLen) : base + scrollDist
@@ -636,7 +748,7 @@ function clampTrack(dt = 0) {
   if (isDragging) return
   if (scrollDist < min || scrollDist > max) {
     const target = THREE.MathUtils.clamp(scrollDist, min, max)
-    if (prefersReducedMotion || dt <= 0) {
+    if (motionReduced.value || dt <= 0) {
       scrollDist = target
       scrollVelocity = 0
     } else {
@@ -818,6 +930,8 @@ function createBookInstance(tpl: BookTemplate): BookInstance {
       vry: 0,
       rz: 0,
       vrz: 0,
+      scale: 1,
+      vscale: 0,
     },
   }
 }
@@ -855,7 +969,7 @@ function resizeRenderer() {
 function finishMotion() {
   if (!motion) return
   motion = undefined
-  curve = Number(props.layoutMode === 'arc')
+  curve = props.layoutMode === 'arc' ? arcCabinetCurve() : 0
   cabinet?.setCurve(curve)
   for (const inst of instances) inst.lastWrapped = Infinity
   updateCameraFraming()
@@ -914,8 +1028,23 @@ function setHoveredSlot(slot: number | null) {
   updateCursorStyle()
 }
 
+function hitBookAtClient(clientX: number, clientY: number): BookInstance | null {
+  const container = containerRef.value
+  if (!container || !camera || !hitGroup || !hitTargets.length) return null
+  const rect = container.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
+  pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -(((clientY - rect.top) / rect.height) * 2 - 1))
+  raycaster.setFromCamera(pointerNdc, camera)
+  const hits = raycaster.intersectObjects(hitTargets, false)
+  if (hits.length > 0) {
+    const idx = Number(hits[0].object.userData.slotIndex)
+    if (Number.isInteger(idx) && idx >= 0 && idx < instances.length) return instances[idx]
+  }
+  return null
+}
+
 function updateRaycast() {
-  if (blocked.value || !camera || !hitGroup || !pointerInStage || isDragging) return
+  if (blocked.value || !camera || !hitGroup || !pointerInStage || (isDragging && !isScrubbing)) return
   raycaster.setFromCamera(pointerNdc, camera)
   const hits = raycaster.intersectObjects(hitTargets, false)
   if (hits.length > 0) {
@@ -929,7 +1058,7 @@ function updateRaycast() {
 }
 
 function renderLoop(now: number) {
-  if (disposed || props.paused || !renderer || !scene || !camera) return
+  if (disposed || props.paused || document.hidden || !renderer || !scene || !camera) return
   if (props.heldId && hasFrame && !reframeHeld) return drawScene()
   reframeHeld = false
 
@@ -939,14 +1068,64 @@ function renderLoop(now: number) {
   settleTime -= dt
   if (scrollVelocity) invalidate()
 
+  // Smoothly interpolate arc curvature spread
+  if (Math.abs(arcSpread - arcSpreadTarget) > 0.001) {
+    arcSpread = motionReduced.value
+      ? arcSpreadTarget
+      : THREE.MathUtils.lerp(arcSpread, arcSpreadTarget, 1 - Math.exp(-10 * dt))
+    if (Math.abs(arcSpread - arcSpreadTarget) <= 0.001) arcSpread = arcSpreadTarget
+    if (props.layoutMode === 'arc' && !motion) {
+      curve = arcCabinetCurve()
+      cabinet?.setCurve(curve)
+    }
+    invalidate()
+  }
+
   // Inertial glide for endless left-mouse drag & wheel scrolling
   if (!isDragging) {
-    scrollDist += scrollVelocity * dt
-    scrollVelocity *= Math.exp(-3.8 * dt)
-    if (Math.abs(scrollVelocity) < 0.004) scrollVelocity = 0
+    if (snapTargetScroll !== null && !motionReduced.value) {
+      scrollVelocity = 0
+      scrollDist = THREE.MathUtils.lerp(scrollDist, snapTargetScroll, 1 - Math.exp(-12 * dt))
+      if (Math.abs(snapTargetScroll - scrollDist) < 0.002) {
+        scrollDist = snapTargetScroll
+        const book = snapTargetId
+          ? instances.find(item => item.template.book.id === snapTargetId)?.template.book
+          : centerInstance()?.template.book
+        snapTargetScroll = null
+        snapTargetId = ''
+        notifyCenter(book)
+      } else {
+        invalidate()
+      }
+    } else {
+      scrollDist += scrollVelocity * dt
+      scrollVelocity *= Math.exp(-3.8 * dt)
+      if (Math.abs(scrollVelocity) < 0.004) scrollVelocity = 0
+      // Cover Flow style auto-snap to nearest book once gallery velocity slows
+      if (props.layoutMode === 'gallery' && snapPending && !motionReduced.value && instances.length) {
+        if (Math.abs(scrollVelocity) < 1.15) {
+          const nearest = centerInstance()
+          if (nearest) {
+            const targetScroll = scrollDist - trackAt(nearest.trackBase)
+            scrollVelocity = 0
+            scrollDist = THREE.MathUtils.lerp(scrollDist, targetScroll, 1 - Math.exp(-12 * dt))
+            if (Math.abs(targetScroll - scrollDist) < 0.002) {
+              scrollDist = targetScroll
+              snapPending = false
+              notifyCenter(nearest.template.book)
+            } else {
+              invalidate()
+            }
+          } else {
+            snapPending = false
+          }
+        }
+      }
+    }
   }
   clampTrack(dt)
   const mode = props.layoutMode
+  const fastScroll = Math.abs(scrollVelocity) > 3.5
   const progress = motion?.update(now, getCameraConfig(mode), scrollDist + grainOffset)
   if (progress) {
     curve = progress.curve
@@ -958,6 +1137,7 @@ function renderLoop(now: number) {
   const count = instances.length
   const radius = visibleRadius()
   const waveAmp = WAVE_MULTIPLIERS[props.wavePreset]
+  const arcR = ARC_RADIUS * arcSpread
 
   // 小书库不循环时在左右最外侧书籍旁布置哑光铜书挡，随轨道与弧度同步。
   if (bookends) {
@@ -970,12 +1150,12 @@ function renderLoop(now: number) {
         const halfSpan =
           (Math.abs(Math.cos(base.rotY)) * inst.template.w) / 2 + (Math.abs(Math.sin(base.rotY)) * inst.template.d) / 2
         const endTrack = wrapped + side * (halfSpan + 0.09)
-        const angle = mode === 'arc' ? endTrack / ARC_RADIUS : 0
-        const r = ARC_RADIUS - (mode === 'spine' ? 0 : -0.08)
+        const angle = mode === 'arc' ? endTrack / arcR : 0
+        const r = arcR - (mode === 'spine' ? 0 : -0.08)
         mesh.position.set(
           mode === 'arc' ? Math.sin(angle) * r : endTrack,
           0,
-          mode === 'arc' ? ARC_RADIUS - Math.cos(angle) * r : mode === 'spine' ? 0 : -0.08,
+          mode === 'arc' ? arcR - Math.cos(angle) * r : mode === 'spine' ? 0 : -0.08,
         )
         mesh.rotation.set(0, -angle, 0)
       }
@@ -1013,7 +1193,7 @@ function renderLoop(now: number) {
     inst.hitMesh.updateMatrixWorld()
   }
 
-  if (!motion && pointerInStage && !isDragging && Math.abs(scrollVelocity) < 4.5) {
+  if (!motion && pointerInStage && (!isDragging || isScrubbing) && Math.abs(scrollVelocity) < 4.5) {
     updateRaycast()
   }
 
@@ -1045,13 +1225,18 @@ function renderLoop(now: number) {
     let trx = moving?.rotX ?? 0
     let tryAngle = place.rotY
     let trz = place.rotZ
+    let tscale = 1
     const stiffness = 178
     const damping = 21
 
-    if (!moving && mode === 'spine') {
-      // 紧排书脊只沿竖直方向抬升，不抽出、翻面或挤动邻册。
-      if (activeIdx === i) ty += SPINE_LIFT
-    } else if (!moving && activeIdx !== null) {
+    if (!moving && mode === 'spine' && activeIdx !== null) {
+      // 紧排书脊 Dock 风格轻度局部放大，当前册沿竖直抬升，邻册温和让位保持可读与可点。
+      const delta = loops ? shortestRingDelta(i, activeIdx, count) : i - activeIdx
+      const dock = spineDockResponse(delta)
+      tscale = dock.scale
+      tx = place.x + dock.push
+      if (delta === 0) ty += SPINE_LIFT
+    } else if (!moving && mode !== 'spine' && activeIdx !== null) {
       const delta = loops ? shortestRingDelta(i, activeIdx, count) : i - activeIdx
       const distance = Math.abs(delta)
       if (!distance) {
@@ -1077,8 +1262,8 @@ function renderLoop(now: number) {
     }
 
     // 越过循环接缝时直接复位；拖动时只锁定水平轴，避免书本落后于指针。
-    const snap = jumped || prefersReducedMotion || !!progress || !!props.heldId
-    if (snap || isDragging) {
+    const snap = jumped || motionReduced.value || !!progress || !!props.heldId
+    if (snap || (isDragging && !isScrubbing)) {
       s.x = tx
       s.vx = 0
     } else {
@@ -1090,32 +1275,43 @@ function renderLoop(now: number) {
       s.rx = trx
       s.ry = tryAngle
       s.rz = trz
-      s.vy = s.vz = s.vrx = s.vry = s.vrz = 0
+      s.scale = tscale
+      s.vy = s.vz = s.vrx = s.vry = s.vrz = s.vscale = 0
     } else {
       ;[s.y, s.vy] = stepSpring(s.y, s.vy, ty, stiffness, damping, dt)
       ;[s.z, s.vz] = stepSpring(s.z, s.vz, tz, stiffness, damping, dt)
       ;[s.rx, s.vrx] = stepSpring(s.rx, s.vrx, trx, stiffness, damping, dt)
       ;[s.ry, s.vry] = stepSpring(s.ry, s.vry, tryAngle, stiffness, damping, dt)
       ;[s.rz, s.vrz] = stepSpring(s.rz, s.vrz, trz, stiffness, damping, dt)
+      ;[s.scale, s.vscale] = stepSpring(s.scale, s.vscale, tscale, stiffness, damping, dt)
     }
 
-    const x = mode === 'spine' ? place.x : s.x
+    const x = s.x
     const ry = s.ry
     inst.group.position.set(x, s.y, s.z)
     inst.group.rotation.set(s.rx, ry, s.rz)
+    inst.group.scale.setScalar(s.scale)
     const spine = mode === 'spine' && !moving
-    const level = projection.level(inst.group, tpl, spine, activeIdx === i, props.quality === 'low', inst.level)
+    const level = projection.level(
+      inst.group,
+      tpl,
+      spine,
+      activeIdx === i,
+      props.quality === 'low',
+      inst.level,
+      fastScroll && i !== activeIdx,
+    )
     showBookLevel(inst, level)
     // 转入紧排时保留尚未侧转完的封面，不因过预算而在中途变回纯色。
     if ((inView && mode !== 'spine') || (moving && frontCache.has(tpl))) {
-      useCover(tpl)
+      useCover(tpl, fastScroll && i !== activeIdx)
       visibleCovers++
     }
-    if (inView) requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
+    if (inView && (!fastScroll || i === activeIdx)) requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
 
     const lift = THREE.MathUtils.clamp(s.y / 0.2, 0, 1)
-    const angle = wrapped / ARC_RADIUS
-    const edge = SHELF_FRONT + curve * (ARC_RADIUS - SHELF_FRONT) * (1 - Math.cos(angle))
+    const shelfAngle = wrapped / ARC_RADIUS
+    const edge = SHELF_FRONT + curve * (ARC_RADIUS - SHELF_FRONT) * (1 - Math.cos(shelfAngle))
     inst.aoMesh.position.set(x, 0.003, Math.min(s.z, edge - tpl.d * 1.45))
     inst.aoMesh.rotation.set(-Math.PI / 2, 0, ry)
     const aoScaleX = moving
@@ -1123,7 +1319,7 @@ function renderLoop(now: number) {
       : mode === 'spine'
         ? Math.max(0.18, (tpl.d / tpl.w) * 1.05)
         : 1
-    inst.aoMesh.scale.set(aoScaleX, 1 + lift * 0.3, 1)
+    inst.aoMesh.scale.set(aoScaleX * s.scale, (1 + lift * 0.3) * s.scale, 1)
     const frontExtent = (Math.abs(Math.sin(ry)) * tpl.w) / 2 + tpl.d / 2
     const contact = 1 - THREE.MathUtils.smoothstep(s.z + frontExtent, edge - 0.22, edge)
     inst.aoMat.opacity = (mode === 'spine' ? 0.34 : 0.5) * (1 - lift * 0.85) * contact
@@ -1140,8 +1336,16 @@ function renderLoop(now: number) {
   }
   drawScene()
   if (props.heldId) return
-  if (motion || settleTime > 0 || scrollVelocity) scheduleFrame()
-  else {
+  if (
+    motion ||
+    settleTime > 0 ||
+    scrollVelocity ||
+    snapPending ||
+    snapTargetScroll !== null ||
+    Math.abs(arcSpread - arcSpreadTarget) > 0.001
+  ) {
+    scheduleFrame()
+  } else {
     lastFrameTime = 0
     if (!isDragging) notifyCenter(centerInstance()?.template.book)
   }
@@ -1181,23 +1385,156 @@ function showFallback() {
   releaseScene()
 }
 
+function focusInstanceSmoothly(inst: BookInstance) {
+  finishMotion()
+  pointerInStage = false
+  clearFocus()
+  activeSlotForKb = inst.slotIndex
+  scrollVelocity = 0
+  snapPending = false
+  const targetScroll = scrollDist - trackAt(inst.trackBase)
+  if (motionReduced.value) {
+    scrollDist = targetScroll
+    snapTargetScroll = null
+    snapTargetId = ''
+    notifyCenter(inst.template.book)
+  } else {
+    snapTargetScroll = targetScroll
+    snapTargetId = inst.template.book.id
+  }
+  invalidate()
+}
+
+function stepGalleryBook(dir: -1 | 1) {
+  if (!instances.length) return
+  const count = instances.length
+  const current =
+    (snapTargetId ? instances.findIndex(item => item.template.book.id === snapTargetId) : -1) >= 0
+      ? instances.findIndex(item => item.template.book.id === snapTargetId)
+      : (centerInstance()?.slotIndex ?? activeSlotForKb)
+  const nextSlot = loops ? (current + dir + count) % count : THREE.MathUtils.clamp(current + dir, 0, count - 1)
+  const nextInst = instances[nextSlot]
+  const refScroll = snapTargetScroll ?? scrollDist
+  const stepOffset = loops
+    ? wrapSigned(nextInst.trackBase + refScroll, ringTotalLen)
+    : nextInst.trackBase + refScroll
+  const targetScroll = refScroll - stepOffset
+  scrollVelocity = 0
+  snapPending = false
+  activeSlotForKb = nextSlot
+  if (motionReduced.value) {
+    scrollDist = targetScroll
+    snapTargetScroll = null
+    snapTargetId = ''
+    notifyCenter(nextInst.template.book)
+  } else {
+    snapTargetScroll = targetScroll
+    snapTargetId = nextInst.template.book.id
+  }
+  invalidate()
+}
+
+function handleContextMenu(e: MouseEvent) {
+  if (!webglSupported.value || blocked.value) return
+  if (Date.now() - lastLongPressAt < 600) {
+    e.preventDefault()
+    return
+  }
+  const hit = hitBookAtClient(e.clientX, e.clientY)
+  if (!hit) return
+  e.preventDefault()
+  emit('quick', hit.template.book, { x: e.clientX, y: e.clientY })
+}
+
 function handlePointerDown(e: PointerEvent) {
-  if (blocked.value || isDragging || !webglSupported.value || (e.button !== 0 && e.pointerType === 'mouse')) return
+  if (blocked.value || !webglSupported.value) return
+  longPressTriggered = false
+  if (e.pointerType === 'touch') {
+    activeTouchPointers.set(e.pointerId ?? 0, { x: e.clientX, y: e.clientY })
+    if (props.layoutMode === 'arc' && activeTouchPointers.size === 2) {
+      if (activePointerId !== null) {
+        try {
+          containerRef.value?.releasePointerCapture?.(activePointerId)
+        } catch {
+          // ignore if already released
+        }
+      }
+      const [p1, p2] = Array.from(activeTouchPointers.values())
+      pinchStartDist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+      pinchStartSpread = arcSpreadTarget
+      isPinching = true
+      wasPinching = true
+      isDragging = false
+      isScrubbing = false
+      activePointerId = null
+      dragMoved = false
+      dragSamples = []
+      cancelLongPress()
+      updateCursorStyle()
+      return
+    }
+  }
+  if (isDragging || isPinching || (e.button !== 0 && e.pointerType === 'mouse')) return
   handlePointerMove(e)
   isDragging = true
-  activePointerId = e.pointerId
+  isScrubbing = false
+  wasPinching = false
+  activePointerId = e.pointerId ?? 0
   dragMoved = false
   dragStartX = e.clientX
+  dragStartY = e.clientY
   dragStartScroll = scrollDist
   scrollVelocity = 0
+  snapPending = false
+  snapTargetScroll = null
+  snapTargetId = ''
   dragSamples = [{ x: e.clientX, t: performance.now() }]
   lastWorldPerPx = getWorldPerPixel()
   containerRef.value?.setPointerCapture?.(e.pointerId)
   updateCursorStyle()
+
+  if (e.pointerType === 'touch') {
+    const hit = hitBookAtClient(e.clientX, e.clientY)
+    if (hit) {
+      cancelLongPress()
+      longPressPointerId = e.pointerId ?? 0
+      longPressPointerType = e.pointerType
+      longPressStartX = e.clientX
+      longPressStartY = e.clientY
+      longPressBook = hit.template.book
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null
+        if (disposed || blocked.value || !longPressBook || isPinching || dragMoved) return
+        const book = longPressBook
+        const coords = { x: longPressStartX, y: longPressStartY }
+        longPressTriggered = true
+        lastLongPressAt = Date.now()
+        isDragging = false
+        isScrubbing = false
+        activePointerId = null
+        cancelLongPress()
+        updateCursorStyle()
+        emit('quick', book, coords)
+      }, LONG_PRESS_MS)
+    }
+  }
 }
 
 function handlePointerMove(e: PointerEvent) {
-  if (blocked.value || !webglSupported.value || (isDragging && e.pointerId !== activePointerId)) return
+  if (blocked.value || !webglSupported.value) return
+  if (e.pointerType === 'touch' && activeTouchPointers.has(e.pointerId ?? 0)) {
+    activeTouchPointers.set(e.pointerId ?? 0, { x: e.clientX, y: e.clientY })
+  }
+  if (isPinching) {
+    if (activeTouchPointers.size >= 2 && pinchStartDist > 10) {
+      const [p1, p2] = Array.from(activeTouchPointers.values())
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
+      const ratio = dist / pinchStartDist
+      setArcSpread(pinchStartSpread + (ratio - 1) * clampedSensitivity.value)
+    }
+    return
+  }
+  if (isDragging && (e.pointerId ?? 0) !== activePointerId) return
   const container = containerRef.value
   if (!container) return
   const rect = container.getBoundingClientRect()
@@ -1206,18 +1543,36 @@ function handlePointerMove(e: PointerEvent) {
   pointerNdc.set(nx, ny)
   pointerInStage = true
 
-  if (isDragging && activePointerId === e.pointerId) {
+  if (longPressPointerId === (e.pointerId ?? 0)) {
+    if (Math.hypot(e.clientX - longPressStartX, e.clientY - longPressStartY) > tapTolerance(longPressPointerType)) {
+      cancelLongPress()
+    }
+  }
+
+  if (isDragging && activePointerId === (e.pointerId ?? 0)) {
     const dx = e.clientX - dragStartX
-    if (Math.abs(dx) > 5) {
+    const dy = e.clientY - dragStartY
+    const dist = Math.hypot(dx, dy)
+    if (dist > tapTolerance(e.pointerType)) {
       if (!dragMoved) {
         finishMotion()
         dragMoved = true
-        setHoveredSlot(null)
+        if (props.layoutMode !== 'spine' || e.pointerType !== 'touch') {
+          setHoveredSlot(null)
+        }
       }
     }
     if (dragMoved) {
+      if (props.layoutMode === 'spine' && e.pointerType === 'touch') {
+        isScrubbing = true
+        updateRaycast()
+        if (Math.abs(dy) > Math.abs(dx)) {
+          dragSamples = []
+          return
+        }
+      }
       // 1:1 tactile drag locking books right beneath the cursor, with gentle elastic edge damping
-      scrollDist = applyElasticTrack(dragStartScroll + dx * lastWorldPerPx * 1.06)
+      scrollDist = applyElasticTrack(dragStartScroll + dx * lastWorldPerPx * 1.06 * clampedSensitivity.value)
       invalidate()
       const now = performance.now()
       dragSamples.push({ x: e.clientX, t: now })
@@ -1232,9 +1587,40 @@ function handlePointerMove(e: PointerEvent) {
 }
 
 function finishDrag(e: PointerEvent) {
-  if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return
-  const wasClick = !dragMoved && e.type !== 'pointercancel'
+  if (!webglSupported.value) return
+  const pid = e.pointerId ?? 0
+  if (e.pointerType === 'touch') {
+    activeTouchPointers.delete(pid)
+  }
+  if (isPinching) {
+    if (activeTouchPointers.size < 2) {
+      isPinching = false
+      pinchStartDist = 0
+    }
+    return
+  }
+  if (longPressPointerId === pid) {
+    cancelLongPress()
+  }
+  if (longPressTriggered) {
+    longPressTriggered = false
+    try {
+      containerRef.value?.releasePointerCapture?.(e.pointerId)
+    } catch {
+      // ignore if already released
+    }
+    isDragging = false
+    isScrubbing = false
+    activePointerId = null
+    dragSamples = []
+    updateCursorStyle()
+    return
+  }
+  if (!isDragging || (activePointerId !== null && pid !== activePointerId)) return
+  const wasClick = !dragMoved && e.type !== 'pointercancel' && !wasPinching
   isDragging = false
+  isScrubbing = false
+  wasPinching = false
   try {
     containerRef.value?.releasePointerCapture?.(e.pointerId)
   } catch {
@@ -1249,15 +1635,28 @@ function finishDrag(e: PointerEvent) {
       updateRaycast()
       if (hoveredSlot !== null && instances[hoveredSlot]) {
         const inst = instances[hoveredSlot]
+        if (props.layoutMode === 'arc') {
+          const center = centerInstance()
+          const wrapped = trackAt(inst.trackBase)
+          if (center !== inst && Math.abs(wrapped) > Math.max(0.28, inst.template.w * 0.35)) {
+            focusInstanceSmoothly(inst)
+            dragSamples = []
+            updateCursorStyle()
+            return
+          }
+        }
         emit('select', inst.template.book, inst.template.bookIndex)
       }
     }
-  } else if (dragSamples.length >= 2 && !prefersReducedMotion && e.type !== 'pointercancel') {
-    const first = dragSamples[0]
-    const last = dragSamples[dragSamples.length - 1]
-    const dtMs = Math.max(16, last.t - first.t)
-    const pxPerSec = ((last.x - first.x) / dtMs) * 1000
-    scrollVelocity = THREE.MathUtils.clamp(pxPerSec * lastWorldPerPx * 1.06, -24, 24)
+  } else if (dragMoved && !motionReduced.value && e.type !== 'pointercancel') {
+    if (dragSamples.length >= 2) {
+      const first = dragSamples[0]
+      const last = dragSamples[dragSamples.length - 1]
+      const dtMs = Math.max(16, last.t - first.t)
+      const pxPerSec = ((last.x - first.x) / dtMs) * 1000
+      scrollVelocity = THREE.MathUtils.clamp(pxPerSec * lastWorldPerPx * 1.06 * clampedSensitivity.value, -24, 24)
+    }
+    if (props.layoutMode === 'gallery') snapPending = true
   }
   dragSamples = []
   updateCursorStyle()
@@ -1266,23 +1665,42 @@ function finishDrag(e: PointerEvent) {
 function handlePointerLeave() {
   pointerInStage = false
   if (!isDragging) {
+    cancelLongPress()
     setHoveredSlot(null)
   }
 }
 
 function handleWheel(e: WheelEvent) {
   if (blocked.value || e.ctrlKey || isDragging) return
+  if (props.layoutMode === 'arc' && e.shiftKey) {
+    const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+    if (Math.abs(raw) < 1) return
+    e.preventDefault()
+    const step = (e.deltaMode === 1 ? raw * 18 : raw) * 0.0012 * clampedSensitivity.value
+    setArcSpread(arcSpreadTarget + step)
+    return
+  }
   const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
   if (Math.abs(delta) < 1) return
   e.preventDefault()
   if (!webglSupported.value) {
-    fallbackRow.value?.scrollBy({ left: delta })
+    fallbackRow.value?.scrollBy({ left: delta * clampedSensitivity.value })
     return
   }
   finishMotion()
   setHoveredSlot(null)
-  if (prefersReducedMotion) scrollDist -= delta * lastWorldPerPx
-  else scrollVelocity = THREE.MathUtils.clamp(scrollVelocity - delta * 0.042, -22, 22)
+  if (props.layoutMode === 'gallery' && isDiscreteWheelTick(e)) {
+    stepGalleryBook(delta > 0 ? 1 : -1)
+    return
+  }
+  snapTargetScroll = null
+  snapTargetId = ''
+  if (motionReduced.value) {
+    scrollDist -= delta * lastWorldPerPx * clampedSensitivity.value
+  } else {
+    scrollVelocity = THREE.MathUtils.clamp(scrollVelocity - delta * 0.042 * clampedSensitivity.value, -22, 22)
+    if (props.layoutMode === 'gallery') snapPending = true
+  }
   invalidate()
 }
 
@@ -1329,7 +1747,37 @@ function centerOn(id?: string) {
   activeSlotForKb = index
   scrollDist = -instances[index].trackBase
   scrollVelocity = 0
+  snapPending = false
+  snapTargetScroll = null
+  snapTargetId = ''
   invalidate()
+}
+
+function focus(id: string) {
+  centerOn(id)
+}
+
+function resetView() {
+  arcSpread = 1
+  arcSpreadTarget = 1
+  scrollVelocity = 0
+  snapPending = false
+  snapTargetScroll = null
+  snapTargetId = ''
+  isDragging = false
+  activePointerId = null
+  dragMoved = false
+  resetTouchState()
+  clearFocus()
+  if (webglSupported.value && scene && camera) {
+    finishMotion()
+    curve = props.layoutMode === 'arc' ? arcCabinetCurve() : 0
+    cabinet?.setCurve(curve)
+    updateCameraFraming()
+  }
+  const targetId = currentBook()?.id || props.books[0]?.id
+  if (targetId) centerOn(targetId)
+  else invalidate()
 }
 
 function focusStep(dir: -1 | 1) {
@@ -1357,6 +1805,9 @@ function focusStep(dir: -1 | 1) {
   const wrapped = trackAt(targetInst.trackBase)
   scrollDist -= wrapped
   scrollVelocity = 0
+  snapPending = false
+  snapTargetScroll = null
+  snapTargetId = ''
   setHoveredSlot(nextSlot)
 }
 
@@ -1390,6 +1841,55 @@ function handleKeydown(e: KeyboardEvent) {
 // 无 WebGL 时沿用同一批书衣贴图，只在首次挂载或切换布局时绘制。
 const fallbackRow = ref<HTMLElement | null>(null)
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+function onFallbackContextMenu(book: ShelfBookData, e: MouseEvent) {
+  if (blocked.value) return
+  if (Date.now() - lastLongPressAt < 600) return
+  emit('quick', book, { x: e.clientX, y: e.clientY })
+}
+function onFallbackPointerDown(book: ShelfBookData, e: PointerEvent) {
+  longPressTriggered = false
+  if (blocked.value || e.pointerType !== 'touch') return
+  cancelLongPress()
+  longPressPointerId = e.pointerId ?? 0
+  longPressPointerType = e.pointerType
+  longPressStartX = e.clientX
+  longPressStartY = e.clientY
+  longPressBook = book
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null
+    if (disposed || blocked.value || !longPressBook) return
+    const target = longPressBook
+    const coords = { x: longPressStartX, y: longPressStartY }
+    longPressTriggered = true
+    lastLongPressAt = Date.now()
+    cancelLongPress()
+    emit('quick', target, coords)
+  }, LONG_PRESS_MS)
+}
+function onFallbackPointerMove(e: PointerEvent) {
+  if (longPressPointerId !== (e.pointerId ?? 0)) return
+  if (Math.hypot(e.clientX - longPressStartX, e.clientY - longPressStartY) > tapTolerance(longPressPointerType)) {
+    cancelLongPress()
+  }
+}
+function onFallbackPointerUp(e: PointerEvent) {
+  if (longPressPointerId === (e.pointerId ?? 0)) cancelLongPress()
+}
+function onFallbackClick(book: ShelfBookData, idx: number, e: MouseEvent) {
+  if (longPressTriggered) {
+    longPressTriggered = false
+    e.preventDefault()
+    return
+  }
+  if (props.layoutMode === 'arc') {
+    const currentId = lastCenterId || props.focusId || props.books[0]?.id
+    if (book.id !== currentId) {
+      centerOn(book.id)
+      return
+    }
+  }
+  emit('select', book, idx)
+}
 function onFallbackScroll() {
   clearTimeout(fallbackTimer)
   fallbackTimer = setTimeout(() => {
@@ -1426,8 +1926,26 @@ const vPrint = {
   },
 }
 
+const vThumb = {
+  mounted(canvas: HTMLCanvasElement, { value: book }: { value: ShelfBookData }) {
+    const src = generateFrontCoverCanvas(book, 96)
+    canvas.width = src.width
+    canvas.height = src.height
+    canvas.getContext('2d')?.drawImage(src, 0, 0)
+  },
+  updated(canvas: HTMLCanvasElement, { value: book }: { value: ShelfBookData }) {
+    const src = generateFrontCoverCanvas(book, 96)
+    canvas.width = src.width
+    canvas.height = src.height
+    canvas.getContext('2d')?.drawImage(src, 0, 0)
+  },
+}
+
 watch([() => props.books, () => props.quality], ([books, quality], [prevBooks, prevQuality]) => {
   finishMotion()
+  snapPending = false
+  snapTargetScroll = null
+  snapTargetId = ''
   grainOffset = 0
   const target =
     books !== prevBooks
@@ -1454,15 +1972,19 @@ watch([() => props.books, () => props.quality], ([books, quality], [prevBooks, p
 watch(
   () => props.paused,
   paused => {
-    layer?.pause(paused)
-    if (!paused) invalidate()
+    layer?.pause(paused || document.hidden)
+    if (!paused && !document.hidden) invalidate()
     else {
       finishMotion()
       pointerInStage = false
       clearFocus()
       isDragging = false
       activePointerId = null
+      resetTouchState()
       scrollVelocity = 0
+      snapPending = false
+      snapTargetScroll = null
+      snapTargetId = ''
     }
   },
 )
@@ -1471,8 +1993,12 @@ watch(
   id => {
     pointerInStage = false
     scrollVelocity = 0
+    snapPending = false
+    snapTargetScroll = null
+    snapTargetId = ''
     isDragging = false
     activePointerId = null
+    resetTouchState()
     clearFocus()
     if (!id) {
       if (motion && camera) {
@@ -1484,6 +2010,7 @@ watch(
           props.layoutMode,
           curve,
           grain,
+          props.layoutMode === 'arc' ? arcCabinetCurve() : 0,
         )
       }
       invalidate()
@@ -1516,10 +2043,16 @@ watch(
     pointerInStage = false
     isDragging = false
     activePointerId = null
+    resetTouchState()
     clearFocus()
     scrollVelocity = 0
+    snapPending = false
+    snapTargetScroll = null
+    snapTargetId = ''
     if (webglSupported.value && scene && camera) {
-      const animate = hasFrame && !blocked.value && !prefersReducedMotion && props.quality !== 'low'
+      // 动效与画质解耦：low 画质在 still=false 时仍平滑过渡，high 画质在 still=true 时直接到位。
+      const animate = hasFrame && !blocked.value && !motionReduced.value
+      const targetCurve = mode === 'arc' ? arcCabinetCurve() : 0
       motion = animate
         ? startShelfMotion(
             camera,
@@ -1528,10 +2061,11 @@ watch(
             mode,
             curve,
             grain,
+            targetCurve,
           )
         : undefined
       if (!motion) {
-        curve = Number(mode === 'arc')
+        curve = targetCurve
         cabinet?.setCurve(curve)
         updateCameraFraming()
       }
@@ -1550,10 +2084,29 @@ watch([() => props.stageMood, () => props.finish], () => {
   buildCabinet()
 })
 
-defineExpose({ focusStep, clearFocus, currentBook, bookOrigin })
+function handleVisibilityChange() {
+  if (document.hidden) {
+    layer?.pause(true)
+    resetTouchState()
+    finishMotion()
+    isDragging = false
+    activePointerId = null
+    scrollVelocity = 0
+    snapPending = false
+    snapTargetScroll = null
+    snapTargetId = ''
+    lastFrameTime = 0
+  } else if (!props.paused) {
+    layer?.pause(false)
+    invalidate()
+  }
+}
+
+defineExpose({ focusStep, focus, clearFocus, resetView, currentBook, bookOrigin })
 
 onMounted(() => {
   motionPreference?.addEventListener?.('change', syncMotion)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   try {
     initScene()
   } catch (error) {
@@ -1565,8 +2118,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   motionPreference?.removeEventListener?.('change', syncMotion)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   disposed = true
   clearTimeout(fallbackTimer)
+  resetTouchState()
   window.removeEventListener('keydown', handleKeydown)
   releaseScene()
 })
@@ -1607,12 +2162,17 @@ function releaseScene() {
   <div
     ref="containerRef"
     class="manga-shelf-3d"
-    :class="[`manga-shelf-3d--${stageMood}`, { 'is-fallback': !webglSupported }]"
+    :class="[
+      `manga-shelf-3d--${stageMood}`,
+      `manga-shelf-3d--${layoutMode}`,
+      { 'is-fallback': !webglSupported, 'is-still': motionReduced },
+    ]"
     @pointerdown="handlePointerDown"
     @pointermove="handlePointerMove"
     @pointerup="finishDrag"
     @pointercancel="finishDrag"
     @pointerleave="handlePointerLeave"
+    @contextmenu="handleContextMenu"
     @wheel="handleWheel"
   >
     <div v-if="webglSupported" ref="host" class="manga-shelf-3d__canvas" />
@@ -1636,7 +2196,12 @@ function releaseScene() {
           @mouseleave="updateHover(null)"
           @focus="updateHover(idx)"
           @blur="updateHover(null)"
-          @click="emit('select', book, idx)"
+          @pointerdown="onFallbackPointerDown(book, $event)"
+          @pointermove="onFallbackPointerMove($event)"
+          @pointerup="onFallbackPointerUp($event)"
+          @pointercancel="onFallbackPointerUp($event)"
+          @contextmenu.prevent="onFallbackContextMenu(book, $event)"
+          @click="onFallbackClick(book, idx, $event)"
         >
           <img
             v-if="book.coverUrl && layoutMode !== 'spine'"
@@ -1662,8 +2227,23 @@ function releaseScene() {
     </div>
     <Transition name="spine-info">
       <div v-if="spineBook" class="spine-card" role="status" aria-atomic="true">
-        <span>{{ spineBook.title }}</span>
-        <small v-if="spineBook.volumeLabel">{{ spineBook.volumeLabel }}</small>
+        <img
+          v-if="spineBook.coverUrl && thumbFailedId !== spineBook.id"
+          :key="`img-${spineBook.id}`"
+          class="spine-card__thumb"
+          :src="spineBook.coverUrl"
+          :alt="spineBook.title"
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          @error="thumbFailedId = spineBook.id"
+        />
+        <canvas v-else :key="`cvs-${spineBook.id}`" v-thumb="spineBook" class="spine-card__thumb" aria-hidden="true" />
+        <div class="spine-card__meta">
+          <span>{{ spineBook.title }}</span>
+          <small v-if="spineBook.volumeLabel">{{ spineBook.volumeLabel }}</small>
+          <small v-if="spineProgressLabel" class="spine-card__progress">{{ spineProgressLabel }}</small>
+        </div>
       </div>
     </Transition>
   </div>
@@ -1681,6 +2261,11 @@ function releaseScene() {
   user-select: none;
 }
 
+.manga-shelf-3d--arc:not(.is-fallback),
+.manga-shelf-3d--spine:not(.is-fallback) {
+  touch-action: none;
+}
+
 .manga-shelf-3d__canvas {
   display: block;
   block-size: 100%;
@@ -1695,11 +2280,11 @@ function releaseScene() {
   inset-block-end: max(14cqh, calc(env(safe-area-inset-bottom) + 4.5rem));
   margin-inline: auto;
   display: flex;
-  align-items: baseline;
-  gap: 0.65rem;
+  align-items: center;
+  gap: 0.55rem;
   inline-size: fit-content;
   max-inline-size: min(32rem, 90cqw);
-  padding: 0.3rem 0.75rem;
+  padding: 0.3rem 0.7rem 0.3rem 0.35rem;
   border-radius: 0.25rem;
   background: var(--glass-strong, var(--stage-glass));
   color: var(--ink, var(--stage-ink));
@@ -1707,6 +2292,22 @@ function releaseScene() {
   line-height: 1.45;
   pointer-events: none;
   white-space: nowrap;
+
+  .spine-card__thumb {
+    flex: none;
+    inline-size: 1.4rem;
+    block-size: 2.05rem;
+    border-radius: 2px;
+    object-fit: cover;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  }
+
+  .spine-card__meta {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    min-inline-size: 0;
+  }
 
   span,
   small {
@@ -1719,6 +2320,11 @@ function releaseScene() {
     max-inline-size: 30cqw;
     color: var(--ink-muted, var(--stage-muted));
     font-variant-numeric: tabular-nums;
+  }
+
+  .spine-card__progress {
+    color: var(--ink, var(--stage-ink));
+    opacity: 0.85;
   }
 }
 
@@ -1942,6 +2548,12 @@ function releaseScene() {
 .fallback--spine .fallback-obi {
   writing-mode: vertical-rl;
   font-size: 0.6875rem;
+}
+
+.is-still .spine-info-enter-active,
+.is-still .spine-info-leave-active,
+.is-still .fallback-book {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -8,11 +8,21 @@ import {
   generateSpineCanvas,
 } from '../coverArt'
 import type { CoverCache } from '../coverCache'
-import type { Quality } from '../shelfState'
+import { resolveQuality, type Quality } from '../shelfState'
 import { createPageBlockTextures, createForeEdgeTexture } from '../shelfTextures'
 import { createBookAtlas } from './bookAtlas'
 import { jacketFinish, printJacketFinish } from './jacketFinish'
-import { partitionStoreBooks, store, wallShelf, type BookSlot, type CompanionSpine, type WallPlacement } from './layout'
+import {
+  partitionStoreBooks,
+  store,
+  wallShelf,
+  type BayOptions,
+  type BookSlot,
+  type CompanionSpine,
+  type ShelfBookMeta,
+  type ShelfVolume,
+  type WallPlacement,
+} from './layout'
 
 const resolution = {
   low: { front: 192, spine: 54, anisotropy: 1, budgetMiB: 24 },
@@ -82,83 +92,165 @@ function placeWall(mesh: ProxyMesh, slot: BookSlot, placement: WallPlacement) {
   mesh.updateMatrixWorld()
 }
 
+function spineBadgeText(vol: ShelfVolume): string {
+  const trimmed = vol.label?.trim() || ''
+  if (vol.gap) {
+    if (trimmed) return trimmed.slice(0, 4)
+    return vol.number != null && Number.isFinite(vol.number) ? `缺${String(vol.number).padStart(2, '0')}` : '缺卷'
+  }
+  if (trimmed) {
+    if (trimmed.length <= 4) return trimmed
+    if (vol.number != null && Number.isFinite(vol.number)) return String(vol.number).padStart(2, '0')
+    return trimmed.slice(0, 4)
+  }
+  return vol.number != null && Number.isFinite(vol.number) ? String(vol.number).padStart(2, '0') : '—'
+}
+
 /**
- * 将所有同系列展开的真实后续卷册（Vol.02..N）合批为单个 Mesh + 单张图集，
- * 每条书脊保留所属真实系列配色、标题与真实卷号，零多余绘制开销。
+ * 将所有同系列展开的真实后续卷册合批为图集网格：
+ * - 实卷 / 问题卷合并入 `companion-spines`（禁用卷以暗色 muted 视觉与问题点标示）。
+ * - 缺卷占位单独合并入 `companion-gaps`（半透明斜纹石板琥珀占位），两者均写入 `userData.companionSlots`。
  */
-function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], anisotropy: number) {
-  if (!companions.length) return null
-  const cols = Math.min(16, Math.max(4, Math.ceil(Math.sqrt(companions.length * 3))))
-  const rows = Math.ceil(companions.length / cols)
+function buildCompanionMesh(
+  scene: THREE.Scene,
+  items: CompanionSpine[],
+  anisotropy: number,
+  isGap: boolean,
+) {
+  if (!items.length) return null
+  const cols = Math.min(16, Math.max(4, Math.ceil(Math.sqrt(items.length * 3))))
+  const rows = Math.ceil(items.length / cols)
   const cellW = 48
   const cellH = 256
   const canvas = document.createElement('canvas')
   canvas.width = cols * cellW
   canvas.height = rows * cellH
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#eceef2'
+  ctx.fillStyle = isGap ? '#5a5044' : '#eceef2'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
   const boxes: THREE.BoxGeometry[] = []
   const paperRectX = 0
-  companions.forEach((item, idx) => {
+  items.forEach((item, idx) => {
     const col = idx % cols
     const row = Math.floor(idx / cols)
     const x = col * cellW
     const y = row * cellH
     const { book } = item.slot
-    // 书脊主色（紧扣原系列视觉识别）
-    ctx.fillStyle = book.bgPrimary || '#2d3748'
-    ctx.fillRect(x, y, cellW, cellH)
-    // 右侧极细书脊分缝高光/阴影线
-    ctx.fillStyle = '#00000028'
-    ctx.fillRect(x, y, 2, cellH)
-    ctx.fillStyle = '#ffffff30'
-    ctx.fillRect(x + cellW - 2, y, 1, cellH)
-    // 顶部系列装饰色条 + 书顶/书底真实装订微暗边
-    ctx.fillStyle = book.accent || '#f5c216'
-    ctx.fillRect(x + 2, y + 6, cellW - 4, 8)
-    const edgeShade = ctx.createLinearGradient(x, y, x, y + cellH)
-    edgeShade.addColorStop(0, 'rgba(0,0,0,0.28)')
-    edgeShade.addColorStop(0.05, 'rgba(0,0,0,0)')
-    edgeShade.addColorStop(0.95, 'rgba(0,0,0,0)')
-    edgeShade.addColorStop(1, 'rgba(0,0,0,0.34)')
-    ctx.fillStyle = edgeShade
-    ctx.fillRect(x, y, cellW, cellH)
-    // 两侧微弱弧面阴影，让紧密排布的书脊显出圆润脊背立体感
-    const roundShade = ctx.createLinearGradient(x, y, x + cellW, y)
-    roundShade.addColorStop(0, 'rgba(0,0,0,0.26)')
-    roundShade.addColorStop(0.18, 'rgba(255,255,255,0.12)')
-    roundShade.addColorStop(0.55, 'rgba(255,255,255,0)')
-    roundShade.addColorStop(1, 'rgba(0,0,0,0.3)')
-    ctx.fillStyle = roundShade
-    ctx.fillRect(x, y, cellW, cellH)
-    // 竖排书名（取前 7 字）
-    const ink = book.secondaryAccent || '#ffffff'
-    ctx.fillStyle = ink
-    ctx.font = 'bold 17px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    const chars = Array.from(book.title).slice(0, 7)
-    chars.forEach((ch, ci) => {
-      ctx.fillText(ch, x + cellW / 2, y + 32 + ci * 20, cellW - 8)
-    })
-    // 统一风格腰封（反映真实系列状态）
-    const progress = book.progress
-    const bandColor =
-      progress != null && progress > 0 && progress < 1
-        ? '#f5c21a'
-        : progress === 1
-          ? '#1e694d'
+    const vol = item.volume
+    const badge = spineBadgeText(vol)
+
+    if (isGap) {
+      // 缺卷：低饱和石板琥珀底 + 斜纹提示 + 明确「缺XX」徽章
+      ctx.fillStyle = '#4e453b'
+      ctx.fillRect(x, y, cellW, cellH)
+      ctx.strokeStyle = 'rgba(232,184,88,0.34)'
+      ctx.lineWidth = 3
+      for (let hy = -cellW; hy < cellH + cellW; hy += 18) {
+        ctx.beginPath()
+        ctx.moveTo(x, y + hy)
+        ctx.lineTo(x + cellW, y + hy - cellW * 0.72)
+        ctx.stroke()
+      }
+      ctx.strokeStyle = 'rgba(238,196,104,0.58)'
+      ctx.lineWidth = 2
+      ctx.strokeRect(x + 3, y + 3, cellW - 6, cellH - 6)
+      ctx.fillStyle = '#c89b44'
+      ctx.fillRect(x + 4, y + 8, cellW - 8, 8)
+      ctx.fillStyle = 'rgba(244,225,180,0.88)'
+      ctx.font = 'bold 16px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      Array.from('缺卷待补').forEach((ch, ci) => {
+        ctx.fillText(ch, x + cellW / 2, y + 54 + ci * 28, cellW - 8)
+      })
+      ctx.fillStyle = '#f5c21a'
+      ctx.fillRect(x + 4, y + 220, cellW - 8, 28)
+      ctx.fillStyle = '#282016'
+      ctx.font = 'bold 14px sans-serif'
+      ctx.fillText(badge, x + cellW / 2, y + 234, cellW - 10)
+    } else if (vol.disabled) {
+      // 不可用 / 异常卷：压暗去饱和底色 + 细问题色标
+      ctx.fillStyle = '#3b4048'
+      ctx.fillRect(x, y, cellW, cellH)
+      ctx.fillStyle = '#00000038'
+      ctx.fillRect(x, y, 2, cellH)
+      ctx.fillStyle = '#ffffff18'
+      ctx.fillRect(x + cellW - 2, y, 1, cellH)
+      ctx.fillStyle = '#8b6d52'
+      ctx.fillRect(x + 2, y + 6, cellW - 4, 8)
+      const roundShade = ctx.createLinearGradient(x, y, x + cellW, y)
+      roundShade.addColorStop(0, 'rgba(0,0,0,0.32)')
+      roundShade.addColorStop(0.5, 'rgba(255,255,255,0.04)')
+      roundShade.addColorStop(1, 'rgba(0,0,0,0.36)')
+      ctx.fillStyle = roundShade
+      ctx.fillRect(x, y, cellW, cellH)
+      ctx.fillStyle = '#b6beca'
+      ctx.font = 'bold 16px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      Array.from(book.title)
+        .slice(0, 7)
+        .forEach((ch, ci) => {
+          ctx.fillText(ch, x + cellW / 2, y + 32 + ci * 20, cellW - 8)
+        })
+      // 细问题警示条与徽点
+      ctx.fillStyle = '#c8684a'
+      ctx.fillRect(x + 2, y + 198, cellW - 4, 10)
+      ctx.fillStyle = '#d6d9df'
+      ctx.fillRect(x + 5, y + 222, cellW - 10, 26)
+      ctx.fillStyle = '#2d3138'
+      ctx.font = 'bold 14px sans-serif'
+      ctx.fillText(badge, x + cellW / 2, y + 235, cellW - 12)
+    } else {
+      // 正常真实卷册：保持原系列视觉识别
+      ctx.fillStyle = book.bgPrimary || '#2d3748'
+      ctx.fillRect(x, y, cellW, cellH)
+      ctx.fillStyle = '#00000028'
+      ctx.fillRect(x, y, 2, cellH)
+      ctx.fillStyle = '#ffffff30'
+      ctx.fillRect(x + cellW - 2, y, 1, cellH)
+      ctx.fillStyle = book.accent || '#f5c216'
+      ctx.fillRect(x + 2, y + 6, cellW - 4, 8)
+      const edgeShade = ctx.createLinearGradient(x, y, x, y + cellH)
+      edgeShade.addColorStop(0, 'rgba(0,0,0,0.28)')
+      edgeShade.addColorStop(0.05, 'rgba(0,0,0,0)')
+      edgeShade.addColorStop(0.95, 'rgba(0,0,0,0)')
+      edgeShade.addColorStop(1, 'rgba(0,0,0,0.34)')
+      ctx.fillStyle = edgeShade
+      ctx.fillRect(x, y, cellW, cellH)
+      const roundShade = ctx.createLinearGradient(x, y, x + cellW, y)
+      roundShade.addColorStop(0, 'rgba(0,0,0,0.26)')
+      roundShade.addColorStop(0.18, 'rgba(255,255,255,0.12)')
+      roundShade.addColorStop(0.55, 'rgba(255,255,255,0)')
+      roundShade.addColorStop(1, 'rgba(0,0,0,0.3)')
+      ctx.fillStyle = roundShade
+      ctx.fillRect(x, y, cellW, cellH)
+      const ink = book.secondaryAccent || '#ffffff'
+      ctx.fillStyle = ink
+      ctx.font = 'bold 17px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      Array.from(book.title)
+        .slice(0, 7)
+        .forEach((ch, ci) => {
+          ctx.fillText(ch, x + cellW / 2, y + 32 + ci * 20, cellW - 8)
+        })
+      const progress = vol.progress ?? book.progress
+      const finished = Boolean(vol.finished ?? (book as ShelfBookMeta).finished ?? (progress != null && progress >= 1))
+      const bandColor = finished
+        ? '#1e694d'
+        : progress != null && progress > 0 && progress < 1
+          ? '#f5c21a'
           : book.accent || '#d9ae70'
-    ctx.fillStyle = bandColor
-    ctx.fillRect(x + 1, y + 196, cellW - 2, 22)
-    // 底部真实卷号徽章（02, 03, ...）
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(x + 6, y + 224, cellW - 12, 24)
-    ctx.fillStyle = '#182230'
-    ctx.font = 'bold 16px sans-serif'
-    ctx.fillText(String(item.volume).padStart(2, '0'), x + cellW / 2, y + 236, cellW - 14)
+      ctx.fillStyle = bandColor
+      ctx.fillRect(x + 1, y + 196, cellW - 2, 22)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(x + 5, y + 223, cellW - 10, 25)
+      ctx.fillStyle = '#182230'
+      ctx.font = 'bold 15px sans-serif'
+      ctx.fillText(badge, x + cellW / 2, y + 236, cellW - 12)
+    }
 
     const box = new THREE.BoxGeometry(item.thickness, item.height, item.depth)
     box.rotateY((-item.side * Math.PI) / 2)
@@ -168,7 +260,6 @@ function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], 
     const u1 = (x + cellW - 2) / canvas.width
     const vTop = 1 - (y + 2) / canvas.height
     const vBot = 1 - (y + cellH - 2) / canvas.height
-    // +Z 为书脊朝向，其余 5 面采样纸边角落色
     for (let i = 0; i < uv.count; i++) {
       const face = Math.floor(i / 4)
       if (face === 4) {
@@ -185,12 +276,22 @@ function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], 
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = anisotropy
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.44, metalness: 0.04, envMapIntensity: 0.68 })
+  const material = isGap
+    ? new THREE.MeshStandardMaterial({
+        map,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        roughness: 0.68,
+        metalness: 0.02,
+        envMapIntensity: 0.4,
+      })
+    : new THREE.MeshStandardMaterial({ map, roughness: 0.44, metalness: 0.04, envMapIntensity: 0.68 })
   const mesh = new THREE.Mesh(geometry, material)
-  mesh.name = 'companion-spines'
-  mesh.castShadow = anisotropy > 1
+  mesh.name = isGap ? 'companion-gaps' : 'companion-spines'
+  mesh.castShadow = !isGap && anisotropy > 1
   mesh.receiveShadow = true
-  mesh.userData.companionSlots = companions
+  mesh.userData.companionSlots = items
   scene.add(mesh)
   return {
     dispose() {
@@ -199,6 +300,22 @@ function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], 
       material.dispose()
       map.dispose()
       canvas.width = canvas.height = 0
+    },
+  }
+}
+
+function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], anisotropy: number) {
+  if (!companions.length) return null
+  const solid = companions.filter(item => !item.volume.gap)
+  const gaps = companions.filter(item => Boolean(item.volume.gap))
+  const parts = [
+    buildCompanionMesh(scene, solid, anisotropy, false),
+    buildCompanionMesh(scene, gaps, anisotropy, true),
+  ].filter((part): part is NonNullable<typeof part> => part !== null)
+  if (!parts.length) return null
+  return {
+    dispose() {
+      parts.forEach(part => part.dispose())
     },
   }
 }
@@ -231,8 +348,11 @@ export function createBooks(
   invalidate: () => void,
   covers: CoverCache,
   pinIds?: ReadonlySet<string>,
+  bayOptions?: BayOptions,
+  still = false,
 ) {
-  const detail = resolution[quality]
+  const resolvedQuality = resolveQuality(quality)
+  const detail = resolution[resolvedQuality]
   const geometry = new THREE.BoxGeometry()
   // ±Y 的两个切口使用同一种纸张，合并连续的索引区间，共用一次绘制。
   geometry.clearGroups()
@@ -248,7 +368,7 @@ export function createBooks(
     return new THREE.MeshStandardMaterial({
       map: textures.map,
       color: aged ? paperColors.aged : paperColors.fresh,
-      bumpMap: quality === 'low' ? null : textures.bumpMap,
+      bumpMap: resolvedQuality === 'low' ? null : textures.bumpMap,
       bumpScale: 0.0004,
       roughness: 0.94,
     })
@@ -278,15 +398,24 @@ export function createBooks(
   }
   const plain = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.65 })
   const pickMaterial = new THREE.MeshBasicMaterial({ visible: false })
+  const cueGeo = new THREE.BoxGeometry(1, 1, 1)
+  const readingRibbonMat = new THREE.MeshStandardMaterial({ color: 0xd94e34, roughness: 0.52, metalness: 0.04 })
+  const doneRibbonMat = new THREE.MeshStandardMaterial({ color: 0x1e7a58, roughness: 0.5, metalness: 0.04 })
+  const barTrackMat = new THREE.MeshBasicMaterial({ color: 0x141c28, transparent: true, opacity: 0.46 })
+  const barFillMat = new THREE.MeshBasicMaterial({ color: 0xf2be16 })
+  const barDoneMat = new THREE.MeshBasicMaterial({ color: 0x228a62 })
   const targets: ProxyMesh[] = []
   let atlas: ReturnType<typeof createBookAtlas>
   let companionBatch: ReturnType<typeof createCompanionBatch> = null
   let disposed = false
   let exploreLoading = false
+  let isStill = still
+  let initialized = false
   let previousExploreSig = ''
+  const previousPlacementById = new Map<string, 'display' | 'wall'>()
   const motion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined
-  const skipMotion = () => quality === 'low' || !!motion?.matches
-  const arrivals = new Map<string, { start: number; delay: number }>()
+  const skipMotion = () => isStill || !!motion?.matches
+  const arrivals = new Map<string, { start: number; delay: number; kind: 'explore' | 'display' | 'wall'; side: -1 | 1 }>()
   const exploreOrder = new Map<string, number>()
   const tempPos = new THREE.Vector3()
   const tempQuat = new THREE.Quaternion()
@@ -308,6 +437,12 @@ export function createBooks(
     return { canvas, map, material }
   }
 
+  interface StatusCue {
+    ribbon: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>
+    track: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>
+    fill: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>
+  }
+
   interface Entry {
     slot: BookSlot
     key: string
@@ -320,6 +455,7 @@ export function createBooks(
     wallPlacement?: WallPlacement
     mesh: BookMesh
     wall: BookMesh
+    statusCue?: StatusCue
     realImage?: HTMLImageElement
     jacket?: {
       front: ReturnType<typeof cover>
@@ -330,6 +466,46 @@ export function createBooks(
     }
   }
   const entries = new Map<string, Entry>()
+
+  function syncStatusCue(entry: Entry, displaySlot?: BookSlot) {
+    const book = displaySlot?.book as ShelfBookMeta | undefined
+    const progress = book?.progress
+    const finished = Boolean(book?.finished || (progress != null && progress >= 1))
+    const show = Boolean(displaySlot?.region === 'featured' && (finished || (progress != null && progress > 0)))
+    if (!show || !displaySlot) {
+      if (entry.statusCue) {
+        entry.statusCue.ribbon.visible = false
+        entry.statusCue.track.visible = false
+        entry.statusCue.fill.visible = false
+      }
+      return
+    }
+    if (!entry.statusCue) {
+      const ribbon = new THREE.Mesh(cueGeo, readingRibbonMat)
+      const track = new THREE.Mesh(cueGeo, barTrackMat)
+      const fill = new THREE.Mesh(cueGeo, barFillMat)
+      ribbon.name = `ribbon:${displaySlot.book.id}`
+      track.name = `progress-track:${displaySlot.book.id}`
+      fill.name = `progress-fill:${displaySlot.book.id}`
+      ribbon.raycast = track.raycast = fill.raycast = () => {}
+      entry.mesh.add(ribbon, track, fill)
+      entry.statusCue = { ribbon, track, fill }
+    }
+    const { ribbon, track, fill } = entry.statusCue
+    const w = Math.max(0.05, displaySlot.width)
+    const h = Math.max(0.08, displaySlot.height)
+    const d = Math.max(0.008, displaySlot.depth)
+    const ratio = finished ? 1 : THREE.MathUtils.clamp(progress ?? 0, 0.04, 1)
+    ribbon.visible = track.visible = fill.visible = true
+    ribbon.material = finished ? doneRibbonMat : readingRibbonMat
+    ribbon.scale.set(0.018 / w, 0.032 / h, 0.005 / d)
+    ribbon.position.set(-0.34 + 0.68 * ratio, 0.5 + 0.007 / h, 0.5 + 0.003 / d)
+    track.scale.set(0.84, 0.006 / h, 0.003 / d)
+    track.position.set(0, -0.5 + 0.014 / h, 0.5 + 0.002 / d)
+    fill.material = finished ? barDoneMat : barFillMat
+    fill.scale.set(0.84 * ratio, 0.006 / h, 0.004 / d)
+    fill.position.set(-0.42 + 0.42 * ratio, -0.5 + 0.014 / h, 0.5 + 0.003 / d)
+  }
 
   function releaseJacket(entry: Entry) {
     const jacket = entry.jacket
@@ -355,16 +531,18 @@ export function createBooks(
     entries.delete(entry.slot.book.id)
   }
 
-  function reconcile(next: BookSlot[], pins?: ReadonlySet<string>) {
+  function reconcile(next: BookSlot[], pins?: ReadonlySet<string>, nextBayOptions?: BayOptions) {
     if (disposed) return
     atlas?.dispose()
     atlas = createBookAtlas(scene, next)
-    const plan = partitionStoreBooks(next)
+    const plan = partitionStoreBooks(next, undefined, nextBayOptions)
     companionBatch?.dispose()
     companionBatch = createCompanionBatch(scene, plan.companions, detail.anisotropy)
     const ids = new Set(next.map(slot => slot.book.id))
     for (const [id, entry] of entries) if (!ids.has(id)) remove(entry)
     targets.length = 0
+    const nextPlacementById = new Map<string, 'display' | 'wall'>()
+    let arrivingLibraryIdx = 0
     next.forEach((slot, index) => {
       const id = slot.book.id
       const displaySlot = plan.displayById.get(id)
@@ -386,7 +564,7 @@ export function createBooks(
         wallProxy.userData.wallBook = true
         mesh.raycast = upright.raycast = () => {}
         mesh.matrixAutoUpdate = upright.matrixAutoUpdate = false
-        mesh.castShadow = upright.castShadow = quality !== 'low'
+        mesh.castShadow = upright.castShadow = resolvedQuality !== 'low'
         mesh.receiveShadow = upright.receiveShadow = true
         scene.add(mesh, upright)
         entry = {
@@ -417,6 +595,7 @@ export function createBooks(
       wallProxy.visible = !!wallPlacement
       if (!displaySlot) mesh.removeFromParent()
       if (!wallPlacement) wallProxy.removeFromParent()
+      syncStatusCue(entry, displaySlot)
       if (displaySlot) {
         if (!mesh.parent) scene.add(mesh)
         mesh.userData.slot = displaySlot
@@ -430,6 +609,20 @@ export function createBooks(
         )
         mesh.updateMatrixWorld()
         targets.push(mesh)
+        nextPlacementById.set(id, 'display')
+        if (
+          initialized &&
+          !skipMotion() &&
+          !slot.book.exploreComicId &&
+          previousPlacementById.get(id) !== 'display'
+        ) {
+          arrivals.set(id, {
+            start: -1,
+            delay: Math.min(arrivingLibraryIdx++ * 18, 220),
+            kind: 'display',
+            side: -1,
+          })
+        }
       } else if (wallPlacement) {
         if (!wallProxy.parent) scene.add(wallProxy)
         // 黄金层「面陈」书需要完整封面材质（front 在 +Z 面），因此切换为 full geometry。
@@ -456,8 +649,22 @@ export function createBooks(
           }
         }
         placeWall(wallProxy, slot, wallPlacement)
+        nextPlacementById.set(id, 'wall')
+        if (initialized && !skipMotion() && previousPlacementById.get(id) !== 'wall') {
+          arrivals.set(id, {
+            start: -1,
+            delay: Math.min(arrivingLibraryIdx++ * 18, 220),
+            kind: 'wall',
+            side: wallPlacement.side,
+          })
+        }
       }
     })
+    for (const id of Array.from(arrivals.keys())) {
+      if (!ids.has(id)) arrivals.delete(id)
+    }
+    previousPlacementById.clear()
+    for (const [id, kind] of nextPlacementById) previousPlacementById.set(id, kind)
     // 记录 01 漫画推荐展台排序顺序；切换排序返回新书目时触发阶梯瀑布落位动画。
     exploreOrder.clear()
     const exploreIds = plan.island.map(slot => slot.book.id)
@@ -465,24 +672,35 @@ export function createBooks(
     const exploreSig = exploreIds.join('|')
     if (exploreSig && exploreSig !== previousExploreSig) {
       if (previousExploreSig && !skipMotion()) {
-        arrivals.clear()
         exploreIds.forEach((id, i) => {
-          arrivals.set(id, { start: -1, delay: i * 24 })
+          arrivals.set(id, { start: -1, delay: i * 24, kind: 'explore', side: -1 })
         })
       }
       previousExploreSig = exploreSig
     } else if (!exploreSig) {
       previousExploreSig = ''
-      arrivals.clear()
+      for (const [id, a] of arrivals) {
+        if (a.kind === 'explore') arrivals.delete(id)
+      }
     }
+    initialized = true
     invalidate()
   }
-  reconcile(slots, pinIds)
+  reconcile(slots, pinIds, bayOptions)
 
   function setExploreLoading(loading: boolean) {
     if (exploreLoading === loading) return
     exploreLoading = loading
     invalidate()
+  }
+
+  function setStill(nextStill: boolean) {
+    if (isStill === nextStill) return
+    isStill = nextStill
+    if (isStill && arrivals.size) {
+      arrivals.clear()
+      invalidate()
+    }
   }
 
   function makeJacket(entry: Entry, level: number) {
@@ -634,33 +852,40 @@ export function createBooks(
       const { displayProxy, wallProxy, mesh, wall, index, wallPlacement } = entry
       const id = entry.slot.book.id
       const ready = entry.jacket?.level ?? 0
-      let visualMatrix: THREE.Matrix4 | undefined
-      if (!reduced && !wallPlacement && displayProxy.visible && entry.slot.book.exploreComicId) {
+      let displayMatrix: THREE.Matrix4 | undefined
+      let wallMatrix: THREE.Matrix4 | undefined
+      if (!reduced) {
         const arrival = arrivals.get(id)
-        if (arrival) {
+        if (arrival && ((arrival.kind === 'wall' && wallProxy.visible) || (arrival.kind !== 'wall' && displayProxy.visible))) {
           if (arrival.start < 0) arrival.start = now
           const elapsed = now - arrival.start - arrival.delay
-          if (elapsed < 0) {
-            // 尚未轮到落位的书先微缩悬停在上方，营造瀑布依次发牌感。
+          const duration = arrival.kind === 'explore' ? 320 : 280
+          if (elapsed < duration) {
             animating = true
-            displayProxy.matrix.decompose(tempPos, tempQuat, tempScale)
-            tempPos.y += 0.14
-            tempScale.multiplyScalar(0.72)
-            tempMatrix.compose(tempPos, tempQuat, tempScale)
-            visualMatrix = tempMatrix
-          } else if (elapsed < 320) {
-            animating = true
-            const t = elapsed / 320
-            const ease = 1 - (1 - t) ** 3
-            displayProxy.matrix.decompose(tempPos, tempQuat, tempScale)
-            tempPos.y += (1 - ease) * 0.14
-            tempScale.multiplyScalar(0.72 + 0.28 * ease)
-            tempMatrix.compose(tempPos, tempQuat, tempScale)
-            visualMatrix = tempMatrix
+            const ease = elapsed < 0 ? 0 : 1 - (1 - elapsed / duration) ** 3
+            if (arrival.kind === 'explore') {
+              displayProxy.matrix.decompose(tempPos, tempQuat, tempScale)
+              tempPos.y += (1 - ease) * 0.14
+              tempScale.multiplyScalar(0.72 + 0.28 * ease)
+              tempMatrix.compose(tempPos, tempQuat, tempScale)
+              displayMatrix = tempMatrix
+            } else if (arrival.kind === 'display') {
+              displayProxy.matrix.decompose(tempPos, tempQuat, tempScale)
+              tempPos.y += (1 - ease) * 0.09
+              tempScale.multiplyScalar(0.88 + 0.12 * ease)
+              tempMatrix.compose(tempPos, tempQuat, tempScale)
+              displayMatrix = tempMatrix
+            } else {
+              wallProxy.matrix.decompose(tempPos, tempQuat, tempScale)
+              tempPos.x += -arrival.side * (1 - ease) * 0.09
+              tempScale.multiplyScalar(0.92 + 0.08 * ease)
+              tempMatrix.compose(tempPos, tempQuat, tempScale)
+              wallMatrix = tempMatrix
+            }
           } else {
             arrivals.delete(id)
           }
-        } else if (exploreLoading) {
+        } else if (exploreLoading && !wallPlacement && displayProxy.visible && entry.slot.book.exploreComicId) {
           animating = true
           const order = exploreOrder.get(id) ?? 0
           const wave = 0.5 + 0.5 * Math.sin(now * 0.0068 - order * 0.42)
@@ -668,13 +893,13 @@ export function createBooks(
           tempPos.y -= 0.008 + wave * 0.016
           tempScale.multiplyScalar(0.955 + (1 - wave) * 0.03)
           tempMatrix.compose(tempPos, tempQuat, tempScale)
-          visualMatrix = tempMatrix
+          displayMatrix = tempMatrix
         }
       }
-      present(displayProxy, mesh, Math.min(ready, entry.displayLevel), index, atlas.display, visualMatrix)
+      present(displayProxy, mesh, Math.min(ready, entry.displayLevel), index, atlas.display, displayMatrix)
       // 面陈钢架书使用 display 批次（含 front + spine UV），避免远景缩略图误画成纯书脊。
       const wallBatch = wallPlacement?.style === 'face' ? atlas.display : atlas.wall
-      present(wallProxy, wall, Math.min(ready, entry.wallLevel), index, wallBatch)
+      present(wallProxy, wall, Math.min(ready, entry.wallLevel), index, wallBatch, wallMatrix)
     }
     if (animating) invalidate()
     atlas.display.flush()
@@ -689,6 +914,12 @@ export function createBooks(
     companionBatch?.dispose()
     atlas.dispose()
     pickMaterial.dispose()
+    cueGeo.dispose()
+    readingRibbonMat.dispose()
+    doneRibbonMat.dispose()
+    barTrackMat.dispose()
+    barFillMat.dispose()
+    barDoneMat.dispose()
     wallGeo.dispose()
     geometry.dispose()
     cut.dispose()
@@ -705,5 +936,5 @@ export function createBooks(
     top.dispose()
   }
 
-  return { targets, update, reconcile, setExploreLoading, dispose }
+  return { targets, update, reconcile, setExploreLoading, setStill, dispose }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Quality } from '../shelfState'
+import { resolveQuality, type Quality } from '../shelfState'
 import { store, wallShelf, type BookSlot } from './layout'
 
 type Tile = [x: number, y: number, width: number, height: number]
@@ -12,7 +12,8 @@ const green = '#386254'
 
 // 所有纸品、装饰和箱体共用一张带留边的图集；不引入新的图片请求。
 function printAtlas(quality: Quality, slots: BookSlot[], pinIds: ReadonlySet<string>) {
-  const scale = { low: 0.5, standard: 1, high: 1.5 }[quality]
+  const level = resolveQuality(quality)
+  const scale = { low: 0.5, standard: 1, high: 1.5 }[level]
   const canvas = document.createElement('canvas')
   canvas.width = atlasWidth * scale
   canvas.height = atlasHeight * scale

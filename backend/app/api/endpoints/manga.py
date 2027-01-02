@@ -11,15 +11,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import time
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, case, cast, desc, func, or_, select
+from sqlalchemy import Integer, cast, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_active_superuser
@@ -67,6 +68,7 @@ from app.application.manga.metadata import (
     sync_series_comicinfo,
     write_item_comicinfo,
 )
+from app.application.manga.parser import natural_sort_key
 from app.application.manga.scanner import get_scan_status
 from app.application.manga.settings import (
     MangaSettings,
@@ -74,10 +76,30 @@ from app.application.manga.settings import (
     load_manga_settings,
     save_manga_settings,
 )
+from app.application.manga.shelf_matching import (
+    clamp_bay_index,
+    classify_bay,
+    compute_number_gaps,
+    count_gaps,
+    match_explore_candidates,
+    missing_integer_numbers,
+    parse_bay_rules,
+    parse_id_list,
+)
+from app.db.adapters import manga_reader as reader_store
 from app.db.adapters.manga import METADATA_FIELDS, duplicate_keys, recompute_duplicates, recycle_missing, remember
 from app.db.adapters.manga_search import array_contains, series_search_filter
 from app.db.models.manga import MangaHistory, MangaIngestRecord, MangaItem, MangaSeries, MangaTask
-from app.db.oper.manga import dashboard_series
+from app.db.oper.manga import (
+    all_series_for_matching,
+    dashboard_series,
+    item_series_created,
+    readable_counts,
+    series_by_ids,
+    series_item_stats,
+    series_items_for_gaps,
+    series_items_for_volumes,
+)
 from app.db.session import SessionFactory
 from app.schemas.response import Response as _SchemaResponse
 from app.startup.composition.manga import _gate, control, submit, task_status
@@ -96,9 +118,21 @@ router.include_router(manga_versions.router)
 router.include_router(manga_suwayomi.router)
 
 
-def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def _serialize_series(
+    series: MangaSeries,
+    item_stats: Optional[dict[str, Any]] = None,
+    enrichment: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """
+    序列化漫画系列对象并合并条目统计及可选书架增强字段。
+
+    :param series: 漫画系列 ORM 对象
+    :param item_stats: 卷册统计字典
+    :param enrichment: 可选的收藏、更新、缺卷、最近阅读与分区字段
+    :return: 对外返回的系列字典
+    """
     stats = item_stats or {}
-    return {
+    payload: dict[str, Any] = {
         "id": series.id,
         "title": series.title,
         "title_zh": series.title_zh,
@@ -134,6 +168,9 @@ def _serialize_series(series: MangaSeries, item_stats: Optional[dict[str, Any]] 
         "created_at": series.created_at,
         "updated_at": series.updated_at,
     }
+    if enrichment is not None:
+        payload.update(enrichment)
+    return payload
 
 
 def _serialize_item(item: MangaItem) -> dict[str, Any]:
@@ -240,6 +277,43 @@ class ScrapeAllRequest(BaseModel):
     use_ai: bool = False
 
 
+class VolumesBatchRequest(BaseModel):
+    """
+    批量查询本地系列真实卷册与缺卷信息的请求体。
+    """
+
+    ids: list[int] = Field(
+        ...,
+        max_length=100,
+        description="待查询的正整数系列编号列表，最多 100 个",
+    )
+
+
+class ExploreMatchItem(BaseModel):
+    """
+    待与本地书库比对的探索条目元数据。
+    """
+
+    comic_id: str = Field(..., min_length=1, max_length=128, description="kzz.moe 漫画唯一编号")
+    title: str = Field(..., min_length=1, max_length=512, description="探索条目主标题")
+    alt_titles: list[str] = Field(default_factory=list, max_length=32, description="探索条目别名列表")
+    authors: list[str] = Field(default_factory=list, max_length=32, description="探索条目作者列表")
+
+
+class ExploreMatchRequest(BaseModel):
+    """
+    探索条目批量本地匹配请求体。
+
+    kzz.moe 不提供 Bangumi 或 ISBN 唯一编号，本接口仅基于规范化书名、别名与作者进行保守匹配。
+    """
+
+    items: list[ExploreMatchItem] = Field(
+        ...,
+        max_length=50,
+        description="待匹配的探索条目列表，最多 50 项",
+    )
+
+
 # ==================== 设置与统计 ====================
 
 
@@ -316,6 +390,89 @@ def explore_list(
     except KzzError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return _SchemaResponse(success=True, data=data)
+
+
+@router.post("/explore/match", summary="基于元数据将探索条目保守匹配到本地书库")
+def explore_match(
+    payload: ExploreMatchRequest,
+    user: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    """
+    将 kzz.moe 探索条目与本地 ``MangaSeries`` 进行保守匹配。
+
+    由于 kzz.moe 不提供 Bangumi 或 ISBN 唯一标识，本接口仅使用规范化书名、别名与作者进行比对；
+    同名且作者无法消除歧义的候选会被跳过，绝不强行猜测。
+
+    :param payload: 最多 50 条待匹配的探索条目
+    :param user: 当前管理员用户，用于附带个人阅读进度
+    :return: 以 ``comic_id`` 为键的匹配结果字典
+    """
+    if not payload.items:
+        return _SchemaResponse(success=True, data={"matches": {}})
+    uid = getattr(user, "id", None)
+    with SessionFactory() as session:
+        local_candidates = all_series_for_matching(session)
+        matched = match_explore_candidates(
+            [item.model_dump() for item in payload.items],
+            local_candidates,
+        )
+        if not matched:
+            return _SchemaResponse(success=True, data={"matches": {}})
+        matched_ids = list({sid for sid, _ in matched.values()})
+        series_map = series_by_ids(session, matched_ids)
+        stats_map = series_item_stats(session, matched_ids)
+        gap_items_map = series_items_for_gaps(session, matched_ids)
+        prefs = reader_store.series_preferences(uid) if uid is not None else {}
+        updates = reader_store.unread_update_keys()
+        reading_summary = _series_reading_summary(session, uid, series_ids=matched_ids)
+        parsed_rules = parse_bay_rules(None)
+
+        matches: dict[str, dict[str, Any]] = {}
+        for comic_id, (sid, matched_by) in matched.items():
+            series = series_map.get(sid)
+            if series is None:
+                continue
+            gap_count = count_gaps(compute_number_gaps(gap_items_map.get(sid, [])))
+            pref = prefs.get((sid, float(series.created_at)), {})
+            latest_vol = reading_summary["latest_volume"].get(sid)
+            readable_cnt = reading_summary["readable_counts"].get(sid, 0)
+            finished_cnt = len(reading_summary["finished_items"].get(sid, ()))
+            enrichment = {
+                "favorite": bool(pref.get("favorite", False)),
+                "social_status": str(pref.get("status", "none")),
+                "has_updates": (sid, float(series.created_at)) in updates,
+                "gap_count": gap_count,
+                "last_read_at": reading_summary["last_read_at"].get(sid),
+                "bay_index": classify_bay(
+                    series.tags or [],
+                    series.title_zh or series.title or "",
+                    " ".join(x for x in (series.title, series.title_ja, series.title_en) if x),
+                    series.summary or "",
+                    rules=parsed_rules,
+                    default_bay=0,
+                ),
+            }
+            progress_info = None
+            if latest_vol is not None:
+                page = int(latest_vol["page"])
+                total = int(latest_vol["total"])
+                finished = bool(latest_vol["finished"])
+                ratio = 1.0 if finished else (round(min(1.0, max(0.0, page / total)), 4) if total > 0 else 0.0)
+                progress_info = {
+                    "page": page,
+                    "total": total,
+                    "finished": finished,
+                    "finished_count": finished_cnt,
+                    "readable_count": readable_cnt,
+                    "progress": ratio,
+                }
+            matches[comic_id] = {
+                "series": _serialize_series(series, stats_map.get(sid), enrichment),
+                "matched_by": matched_by,
+                "progress": progress_info,
+                "gap_count": gap_count,
+            }
+        return _SchemaResponse(success=True, data={"matches": matches})
 
 
 @router.get("/explore/detail/{comic_id}", summary="获取 kzz.moe 漫画详情")
@@ -507,6 +664,149 @@ def purge_missing(_: Any = Depends(get_current_active_superuser)) -> _SchemaResp
 
 # ==================== 系列管理 ====================
 
+_VALID_SHELF_FILTERS = frozenset(
+    {"", "all", "unread", "reading", "completed", "favorite", "has_updates", "has_gaps", "unscraped"}
+)
+
+
+def _series_reading_summary(
+    session: Session,
+    uid: int | None,
+    *,
+    series_ids: list[int] | set[int] | None = None,
+    need_readable_counts: bool = True,
+) -> dict[str, Any]:
+    """
+    基于全量阅读进度计算各系列的最近阅读时间、完读卷集合与可读卷总数。
+
+    :param session: 主库会话
+    :param uid: 当前用户编号；为 None 时返回空汇总
+    :param series_ids: 可选的目标系列编号集合
+    :param need_readable_counts: 是否同时查询可读卷总数
+    :return: 含 ``last_read_at``、``has_progress``、``finished_items``、``latest_volume`` 与 ``readable_counts`` 的字典
+    """
+    summary: dict[str, Any] = {
+        "last_read_at": {},
+        "has_progress": set(),
+        "finished_items": {},
+        "latest_volume": {},
+        "readable_counts": {},
+    }
+    if uid is None:
+        return summary
+    rows = reader_store.all_progress(uid)
+    if not rows:
+        if need_readable_counts and series_ids is not None:
+            summary["readable_counts"] = readable_counts(session, series_ids)
+        return summary
+    item_meta = item_series_created(session, {int(r["item"]) for r in rows}, readable_only=True)
+    target_set = set(series_ids) if series_ids is not None else None
+    for row in rows:
+        item_id = int(row["item"])
+        meta = item_meta.get(item_id)
+        if not meta or meta[1] != float(row["created"]):
+            continue
+        sid = meta[0]
+        if target_set is not None and sid not in target_set:
+            continue
+        summary["has_progress"].add(sid)
+        if sid not in summary["last_read_at"]:
+            summary["last_read_at"][sid] = float(row["updated"])
+            summary["latest_volume"][sid] = {
+                "page": int(row["page"] or 0),
+                "total": int(row["total"] or 0),
+                "finished": bool(row["finished"]),
+                "updated": float(row["updated"] or 0.0),
+            }
+        if row["finished"]:
+            summary["finished_items"].setdefault(sid, set()).add(item_id)
+    if need_readable_counts:
+        summary["readable_counts"] = readable_counts(session, series_ids)
+    return summary
+
+
+def _series_read_state(
+    sid: int,
+    reading_status: str | None,
+    social_status: str,
+    summary: dict[str, Any],
+) -> str:
+    """
+    判定系列在书架筛选中的互斥阅读状态（unread/reading/completed）。
+
+    避免将新建系列默认的 ``reading_status='reading'`` 误判为正在阅读。
+
+    :param sid: 系列编号
+    :param reading_status: 主库手动阅读状态字段
+    :param social_status: 个人书单状态字段
+    :param summary: ``_series_reading_summary`` 返回的汇总信息
+    :return: ``completed``、``reading`` 或 ``unread``
+    """
+    readable_cnt = int(summary["readable_counts"].get(sid, 0))
+    finished_cnt = len(summary["finished_items"].get(sid, ()))
+    has_prog = sid in summary["has_progress"]
+    if (readable_cnt > 0 and finished_cnt >= readable_cnt) or reading_status == "completed" or social_status == "read":
+        return "completed"
+    if has_prog:
+        return "reading"
+    return "unread"
+
+
+def _series_enrichment(
+    *,
+    sid: int,
+    created_at: float,
+    tags: list[str] | None,
+    title: str | None,
+    title_zh: str | None,
+    title_ja: str | None,
+    title_en: str | None,
+    summary: str | None,
+    gap_count: int,
+    prefs: dict[tuple[int, float], dict[str, Any]],
+    updates: set[tuple[int, float]],
+    reading_summary: dict[str, Any],
+    parsed_rules: tuple[list[str], ...],
+    default_bay: int,
+) -> dict[str, Any]:
+    """
+    组装单个系列返回给书架界面的增强字段。
+
+    :param sid: 系列编号
+    :param created_at: 系列建档时间戳
+    :param tags: 标签列表
+    :param title: 原始标题
+    :param title_zh: 中文标题
+    :param title_ja: 日文标题
+    :param title_en: 英文标题
+    :param summary: 简介
+    :param gap_count: 缺失整数卷话数
+    :param prefs: 个人偏好映射
+    :param updates: 未读更新系列键集合
+    :param reading_summary: 阅读进度汇总
+    :param parsed_rules: 解析后的 4 分区关键词规则
+    :param default_bay: 未命中时的默认分区编号
+    :return: 书架增强字段字典
+    """
+    key = (sid, float(created_at))
+    pref = prefs.get(key, {})
+    subtitle = " ".join(x for x in (title, title_ja, title_en) if x)
+    return {
+        "favorite": bool(pref.get("favorite", False)),
+        "social_status": str(pref.get("status", "none")),
+        "has_updates": key in updates,
+        "gap_count": int(gap_count),
+        "last_read_at": reading_summary["last_read_at"].get(sid),
+        "bay_index": classify_bay(
+            tags or [],
+            title_zh or title or "",
+            subtitle,
+            summary or "",
+            rules=parsed_rules,
+            default_bay=default_bay,
+        ),
+    }
+
 
 @router.get("/series", summary="分页查询漫画系列列表")
 def list_series(
@@ -535,9 +835,25 @@ def list_series(
     reading_status: Optional[str] = None,
     storage: Optional[str] = None,
     max_rating: float | None = None,
+    ids: Annotated[Optional[str], Query(max_length=4000, description="逗号分隔的正整数系列编号，最多 200 个")] = None,
+    shelf_filter: Annotated[
+        Optional[str],
+        Query(
+            alias="filter",
+            description="书架状态筛选：all/unread/reading/completed/favorite/has_updates/has_gaps/unscraped",
+        ),
+    ] = None,
+    category: Annotated[Optional[int], Query(ge=0, le=3, description="左侧已刮削分区筛选，范围 0 至 3")] = None,
+    rules: Annotated[Optional[str], Query(max_length=4000, description="JSON 数组格式的 4 分区关键词规则")] = None,
+    default_bay: Annotated[int, Query(ge=0, le=3, description="未命中分区关键词时的默认分区，范围 0 至 3")] = 0,
+    with_facets: Annotated[bool, Query(description="是否返回基础筛选集上的分区与状态计数")] = False,
 ) -> _SchemaResponse[dict[str, Any]]:
     """
-    组合筛选书架系列，按非缺失文件汇总数量和大小。
+    组合筛选书架系列，按非缺失文件汇总数量和大小，并附带阅读、收藏、更新与缺卷信息。
+
+    当 ``with_facets=True`` 时，在 ``category`` 与 ``filter`` 之前的基础筛选集上计算分面统计；
+    其中 ``bays`` 与 ``category`` 仅覆盖已刮削系列（``metadata_source`` 或 ``metadata_updated_at`` 非空），
+    未刮削系列计入 ``unscraped``，与三维展厅左右墙分区一致。
 
     :param q: 书名、简介、别名、作者、社团或标签关键词
     :param status: 连载状态，all 表示不限
@@ -560,15 +876,38 @@ def list_series(
     :param added_days: 最近有新条目入库的天数窗口
     :param no_cover: 仅显示未设置封面的系列
     :param collapse_versions: 分组内只展示默认阅读版本
-    :param sort: 最近阅读、最近更新、最新收录、标题、年份、评分或容量
+    :param sort: 排序字段，支持 updated_at/created_at/title/year/rating/size/last_read/favorite_at/random
     :param page: 页码，从 1 开始
     :param count: 每页系列数
     :param user: 当前管理员用户
-    :return: 当前页的系列、文件统计及匹配总数
+    :param ids: 可选的逗号分隔正整数系列编号列表，最多 200 个
+    :param shelf_filter: 可选状态筛选
+    :param category: 可选分区筛选（0..3）
+    :param rules: 可选自定义 4 分区关键词 JSON 数组字符串
+    :param default_bay: 未命中规则时的默认分区（0..3）
+    :param with_facets: 是否在响应中附带 ``facets`` 统计
+    :return: 当前页的系列、文件统计、匹配总数与可选分面统计
+    :raises HTTPException: 年份/容量/评分区间或新增筛选参数无效
     """
+    parsed_ids: list[int] | None = None
+    if ids is not None:
+        try:
+            parsed_ids = parse_id_list(ids, max_count=200)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    active_filter = (shelf_filter or "all").strip().lower()
+    if active_filter not in _VALID_SHELF_FILTERS:
+        raise HTTPException(status_code=422, detail="不支持的筛选条件")
+    if category is not None and not 0 <= category <= 3:
+        raise HTTPException(status_code=422, detail="分区编号须在 0 至 3 之间")
+    safe_default_bay = clamp_bay_index(default_bay)
+    parsed_rules = parse_bay_rules(rules)
+
     session = SessionFactory()
     try:
         stmt = select(MangaSeries)
+        if parsed_ids is not None:
+            stmt = stmt.where(MangaSeries.id.in_(parsed_ids))
         if collapse_versions:
             from app.startup.composition.manga_rules import hidden_version_ids
 
@@ -641,85 +980,386 @@ def list_series(
             stmt = stmt.where(select(MangaItem.id).where(
                 MangaItem.series_id == MangaSeries.id, *active, *filters).exists())
         # 容量针对整部系列，而不是符合格式等筛选条件的部分卷册。
+        size_col = None
         if min_mb is not None or max_mb is not None or sort == "size":
             sizes = (select(MangaItem.series_id, func.sum(MangaItem.file_size).label("bytes"))
                      .where(*active).group_by(MangaItem.series_id).subquery())
             stmt = stmt.outerjoin(sizes, MangaSeries.id == sizes.c.series_id)
-            size = func.coalesce(sizes.c.bytes, 0)
+            size_col = func.coalesce(sizes.c.bytes, 0)
             if min_mb is not None:
-                stmt = stmt.where(size >= min_mb * 1048576)
+                stmt = stmt.where(size_col >= min_mb * 1048576)
             if max_mb is not None:
-                stmt = stmt.where(size <= max_mb * 1048576)
-        total = session.scalar(stmt.with_only_columns(func.count(MangaSeries.id))) or 0
-        recent = MangaSeries.updated_at.desc()
-        order = {"title": (func.lower(MangaSeries.title),),
-                 "rating": (MangaSeries.rating.desc().nullslast(), recent),
-                 "year": (MangaSeries.year.desc().nullslast(), recent)}.get(sort, (recent,))
-        if sort == "size":
-            order = (size.desc(), recent)
-        elif sort == "created_at":
-            order = (MangaSeries.created_at.desc(),)
-        elif sort == "last_read":
-            from app.db.adapters import manga_reader as reader_store
+                stmt = stmt.where(size_col <= max_mb * 1048576)
 
-            uid = getattr(user, "id", None)
-            last_read_map: dict[int, float] = {}
-            if uid is not None:
-                rows = reader_store.recent(uid)
-                item_ids = [row["item"] for row in rows]
-                if item_ids:
-                    item_series = {
-                        item_id: (sid, created)
-                        for item_id, sid, created in session.execute(
-                            select(MangaItem.id, MangaItem.series_id, MangaItem.created_at).where(
-                                MangaItem.id.in_(item_ids), MangaItem.series_id.is_not(None)
-                            )
-                        )
-                    }
-                    for row in rows:
-                        meta = item_series.get(row["item"])
-                        if meta and meta[1] == row["created"] and meta[0] not in last_read_map:
-                            last_read_map[meta[0]] = float(row["updated"])
-            if last_read_map:
-                read_ts = case(
-                    *[(MangaSeries.id == sid, ts) for sid, ts in last_read_map.items()],
-                    else_=-1.0,
+        uid = getattr(user, "id", None)
+        needs_python_pipeline = (
+            with_facets
+            or active_filter not in ("", "all")
+            or category is not None
+            or sort in ("favorite_at", "last_read")
+        )
+
+        if not needs_python_pipeline:
+            total = session.scalar(stmt.with_only_columns(func.count(MangaSeries.id))) or 0
+            recent = MangaSeries.updated_at.desc()
+            order = {"title": (func.lower(MangaSeries.title),),
+                     "rating": (MangaSeries.rating.desc().nullslast(), recent),
+                     "year": (MangaSeries.year.desc().nullslast(), recent)}.get(sort, (recent,))
+            if sort == "size" and size_col is not None:
+                order = (size_col.desc(), recent)
+            elif sort == "created_at":
+                order = (MangaSeries.created_at.desc(),)
+            elif sort == "random":
+                order = (func.random(),)
+            page_rows = list(
+                session.scalars(
+                    stmt.order_by(*order, MangaSeries.id.desc()).offset((page - 1) * count).limit(count)
                 )
-                order = (read_ts.desc(), recent)
-            else:
-                order = (recent,)
-        page_rows = list(session.scalars(stmt.order_by(*order, MangaSeries.id.desc()).offset((page - 1) * count).limit(count)))
-        totals = (
-            select(
-                MangaItem.series_id,
-                func.count().filter(MangaItem.missing.is_(False)).label("item_count"),
-                func.count().filter(
-                    MangaItem.missing.is_(False), MangaItem.is_corrupt.is_(True)
-                ).label("corrupt_count"),
-                func.count().filter(
-                    MangaItem.missing.is_(False), MangaItem.is_duplicate.is_(True)
-                ).label("duplicate_count"),
-                func.coalesce(
-                    func.sum(MangaItem.file_size).filter(MangaItem.missing.is_(False)), 0
-                ).label("total_size"),
-                func.count().filter(MangaItem.availability == "archived_115").label("archived_count"),
             )
-            .where(MangaItem.removed_at.is_(None), MangaItem.series_id.in_([row.id for row in page_rows]))
-            .group_by(MangaItem.series_id)
-        )
-        stats_map = {row["series_id"]: dict(row) for row in session.execute(totals).mappings()}
+            page_ids = [row.id for row in page_rows]
+            stats_map = series_item_stats(session, page_ids)
+            gap_items_map = series_items_for_gaps(session, page_ids)
+            prefs = reader_store.series_preferences(uid) if uid is not None else {}
+            updates = reader_store.unread_update_keys()
+            reading_summary = _series_reading_summary(
+                session, uid, series_ids=page_ids, need_readable_counts=False
+            )
+            items = [
+                _serialize_series(
+                    r,
+                    stats_map.get(r.id),
+                    _series_enrichment(
+                        sid=r.id,
+                        created_at=float(r.created_at),
+                        tags=r.tags,
+                        title=r.title,
+                        title_zh=r.title_zh,
+                        title_ja=r.title_ja,
+                        title_en=r.title_en,
+                        summary=r.summary,
+                        gap_count=count_gaps(compute_number_gaps(gap_items_map.get(r.id, []))),
+                        prefs=prefs,
+                        updates=updates,
+                        reading_summary=reading_summary,
+                        parsed_rules=parsed_rules,
+                        default_bay=safe_default_bay,
+                    ),
+                )
+                for r in page_rows
+            ]
+            return _SchemaResponse(
+                success=True,
+                data={"items": items, "total": total, "page": page, "count": count},
+            )
 
-        return _SchemaResponse(
-            success=True,
-            data={
-                "items": [_serialize_series(r, stats_map.get(r.id)) for r in page_rows],
-                "total": total,
-                "page": page,
-                "count": count,
-            },
+        proj_cols: list[Any] = [
+            MangaSeries.id,
+            MangaSeries.title,
+            MangaSeries.title_zh,
+            MangaSeries.title_ja,
+            MangaSeries.title_en,
+            MangaSeries.tags,
+            MangaSeries.summary,
+            MangaSeries.metadata_source,
+            MangaSeries.metadata_updated_at,
+            MangaSeries.reading_status,
+            MangaSeries.rating,
+            MangaSeries.year,
+            MangaSeries.created_at,
+            MangaSeries.updated_at,
+        ]
+        if size_col is not None:
+            proj_cols.append(size_col.label("size_bytes"))
+        base_rows = list(session.execute(stmt.with_only_columns(*proj_cols)).mappings())
+        base_ids = [int(row["id"]) for row in base_rows]
+        prefs = reader_store.series_preferences(uid) if uid is not None else {}
+        updates = reader_store.unread_update_keys()
+        need_gaps = with_facets or active_filter == "has_gaps"
+        gap_items_map = series_items_for_gaps(session, base_ids) if need_gaps else {}
+        reading_summary = _series_reading_summary(
+            session,
+            uid,
+            series_ids=base_ids,
+            need_readable_counts=with_facets or active_filter in ("unread", "reading", "completed"),
         )
+
+        facets = {
+            "bays": [0, 0, 0, 0],
+            "unscraped": 0,
+            "reading": 0,
+            "completed": 0,
+            "unread": 0,
+            "favorite": 0,
+            "has_updates": 0,
+            "has_gaps": 0,
+        }
+        candidates: list[dict[str, Any]] = []
+        for row in base_rows:
+            sid = int(row["id"])
+            created_at = float(row["created_at"])
+            key = (sid, created_at)
+            pref = prefs.get(key, {})
+            is_fav = bool(pref.get("favorite", False))
+            fav_at = float(pref["updated"]) if is_fav else -1.0
+            social_status = str(pref.get("status", "none"))
+            has_upd = key in updates
+            is_scraped = bool(row["metadata_source"] or row["metadata_updated_at"])
+            gap_cnt = count_gaps(compute_number_gaps(gap_items_map.get(sid, []))) if need_gaps else 0
+            bay = classify_bay(
+                row["tags"] or [],
+                row["title_zh"] or row["title"] or "",
+                " ".join(x for x in (row["title"], row["title_ja"], row["title_en"]) if x),
+                row["summary"] or "",
+                rules=parsed_rules,
+                default_bay=safe_default_bay,
+            )
+            read_state = _series_read_state(sid, row["reading_status"], social_status, reading_summary)
+
+            if is_scraped:
+                facets["bays"][bay] += 1
+            else:
+                facets["unscraped"] += 1
+            if read_state in ("reading", "completed", "unread"):
+                facets[read_state] += 1
+            if is_fav:
+                facets["favorite"] += 1
+            if has_upd:
+                facets["has_updates"] += 1
+            if gap_cnt > 0:
+                facets["has_gaps"] += 1
+
+            if category is not None and (not is_scraped or bay != category):
+                continue
+            if active_filter == "unscraped" and is_scraped:
+                continue
+            if active_filter in ("unread", "reading", "completed") and read_state != active_filter:
+                continue
+            if active_filter == "favorite" and not is_fav:
+                continue
+            if active_filter == "has_updates" and not has_upd:
+                continue
+            if active_filter == "has_gaps" and gap_cnt <= 0:
+                continue
+
+            candidates.append(
+                {
+                    "id": sid,
+                    "title": row["title"] or "",
+                    "rating": row["rating"],
+                    "year": row["year"],
+                    "size_bytes": int(row.get("size_bytes", 0) or 0),
+                    "created_at": created_at,
+                    "updated_at": float(row["updated_at"]),
+                    "last_read_at": reading_summary["last_read_at"].get(sid),
+                    "favorite_at": fav_at,
+                    "gap_count": gap_cnt,
+                    "favorite": is_fav,
+                    "social_status": social_status,
+                    "has_updates": has_upd,
+                    "bay_index": bay,
+                }
+            )
+
+        if sort == "title":
+            candidates.sort(key=lambda r: (str(r["title"]).lower(), -r["id"]))
+        elif sort == "rating":
+            candidates.sort(key=lambda r: (r["rating"] is None, -(float(r["rating"]) if r["rating"] is not None else 0.0), -r["updated_at"], -r["id"]))
+        elif sort == "year":
+            candidates.sort(key=lambda r: (r["year"] is None, -(int(r["year"]) if r["year"] is not None else 0), -r["updated_at"], -r["id"]))
+        elif sort == "size":
+            candidates.sort(key=lambda r: (-r["size_bytes"], -r["updated_at"], -r["id"]))
+        elif sort == "created_at":
+            candidates.sort(key=lambda r: (-r["created_at"], -r["id"]))
+        elif sort == "last_read":
+            candidates.sort(
+                key=lambda r: (
+                    -(float(r["last_read_at"]) if r["last_read_at"] is not None else -1.0),
+                    -r["updated_at"],
+                    -r["id"],
+                )
+            )
+        elif sort == "favorite_at":
+            candidates.sort(key=lambda r: (-r["favorite_at"], -r["updated_at"], -r["id"]))
+        elif sort == "random":
+            random.shuffle(candidates)
+        else:
+            candidates.sort(key=lambda r: (-r["updated_at"], -r["id"]))
+
+        total = len(candidates)
+        offset = (page - 1) * count
+        page_candidates = candidates[offset : offset + count]
+        page_ids = [r["id"] for r in page_candidates]
+        series_map = series_by_ids(session, page_ids)
+        stats_map = series_item_stats(session, page_ids)
+        if not need_gaps:
+            gap_items_map = series_items_for_gaps(session, page_ids)
+        items = []
+        for entry in page_candidates:
+            sid = entry["id"]
+            row = series_map.get(sid)
+            if row is None:
+                continue
+            gap_cnt = (
+                entry["gap_count"]
+                if need_gaps
+                else count_gaps(compute_number_gaps(gap_items_map.get(sid, [])))
+            )
+            enrichment = {
+                "favorite": entry["favorite"],
+                "social_status": entry["social_status"],
+                "has_updates": entry["has_updates"],
+                "gap_count": gap_cnt,
+                "last_read_at": entry["last_read_at"],
+                "bay_index": entry["bay_index"],
+            }
+            items.append(_serialize_series(row, stats_map.get(sid), enrichment))
+
+        data: dict[str, Any] = {
+            "items": items,
+            "total": total,
+            "page": page,
+            "count": count,
+        }
+        if with_facets:
+            data["facets"] = facets
+        return _SchemaResponse(success=True, data=data)
     finally:
         session.close()
+
+
+@router.post("/series/volumes-batch", summary="批量获取系列真实卷册清单及缺卷占位")
+def series_volumes_batch(
+    payload: VolumesBatchRequest,
+    user: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    """
+    批量返回指定系列的真实 ``MangaItem`` 卷册、阅读进度及区间内的整数缺卷/缺话占位。
+
+    仅从 1 检查至已收录最大正整数编号，绝不推测或构造超出 ``max(owned)`` 的尾卷。
+
+    :param payload: 包含最多 100 个正整数系列编号的请求体
+    :param user: 当前管理员用户，用于匹配个人阅读进度
+    :return: 按系列编号字符串组织的卷册清单与缺失数量
+    :raises HTTPException: 存在非正整数或越界编号
+    """
+    deduped_ids: list[int] = []
+    seen_ids: set[int] = set()
+    for sid in payload.ids:
+        if sid < 1 or sid > 2**63 - 1:
+            raise HTTPException(status_code=422, detail="系列编号必须为有效的正整数")
+        if sid not in seen_ids:
+            seen_ids.add(sid)
+            deduped_ids.append(sid)
+    if not deduped_ids:
+        return _SchemaResponse(success=True, data={"items": {}})
+
+    uid = getattr(user, "id", None)
+    with SessionFactory() as session:
+        grouped_items = series_items_for_volumes(session, deduped_ids)
+        all_item_ids = [item.id for items in grouped_items.values() for item in items]
+        progress_map: dict[tuple[int, float], dict[str, Any]] = {}
+        if uid is not None and all_item_ids:
+            for row in reader_store.progress_for_items(uid, all_item_ids):
+                key = (int(row["item"]), float(row["created"]))
+                if key not in progress_map:
+                    progress_map[key] = {
+                        "page": int(row["page"] or 0),
+                        "total": int(row["total"] or 0),
+                        "finished": bool(row["finished"]),
+                    }
+
+        result_items: dict[str, dict[str, Any]] = {}
+        for sid in deduped_ids:
+            items = grouped_items.get(sid)
+            if not items:
+                continue
+            item_dicts = [
+                {
+                    "volume_no": item.volume_no,
+                    "chapter_no": item.chapter_no,
+                    "missing": bool(item.missing),
+                    "removed_at": item.removed_at,
+                }
+                for item in items
+            ]
+            gaps = compute_number_gaps(item_dicts)
+            gap_count = count_gaps(gaps)
+
+            volumes: list[dict[str, Any]] = []
+            has_pos_int_volume = any(
+                item.volume_no is not None and item.volume_no > 0 and float(item.volume_no).is_integer()
+                for item in items
+            )
+            for item in items:
+                issue: Optional[str] = None
+                if item.is_corrupt:
+                    issue = "损坏"
+                elif item.availability == "archived_115":
+                    issue = "云归档"
+                elif item.availability != "available":
+                    issue = "待核验"
+                number = item.volume_no if item.volume_no is not None else item.chapter_no
+                entry: dict[str, Any] = {
+                    "id": item.id,
+                    "label": item.number_label or item.title or item.file_name,
+                    "number": number,
+                    "kind": item.kind,
+                    "gap": False,
+                    "disabled": issue is not None,
+                }
+                if issue is not None:
+                    entry["issue"] = issue
+                prog = progress_map.get((item.id, float(item.created_at)))
+                if prog is not None:
+                    page = prog["page"]
+                    total = prog["total"]
+                    finished = prog["finished"]
+                    entry["page"] = page
+                    entry["total"] = total
+                    entry["finished"] = finished
+                    entry["progress"] = (
+                        1.0 if finished else (round(min(1.0, max(0.0, page / total)), 4) if total > 0 else 0.0)
+                    )
+                volumes.append(entry)
+
+            for num in missing_integer_numbers(item_dicts, "volume_no"):
+                volumes.append(
+                    {
+                        "id": -num,
+                        "label": f"第 {num} 卷",
+                        "number": float(num),
+                        "kind": "volume",
+                        "gap": True,
+                        "disabled": True,
+                        "issue": "缺卷",
+                    }
+                )
+            if not has_pos_int_volume:
+                for num in missing_integer_numbers(item_dicts, "chapter_no"):
+                    volumes.append(
+                        {
+                            "id": -num,
+                            "label": f"第 {num} 话",
+                            "number": float(num),
+                            "kind": "chapter",
+                            "gap": True,
+                            "disabled": True,
+                            "issue": "缺话",
+                        }
+                    )
+
+            kind_rank = {"volume": 0, "chapter": 1, "oneshot": 2}
+            volumes.sort(
+                key=lambda v: (
+                    kind_rank.get(str(v["kind"]), 3),
+                    float(v["number"]) if v["number"] is not None else float("inf"),
+                    1 if v["gap"] else 0,
+                    natural_sort_key(str(v["label"])),
+                )
+            )
+            result_items[str(sid)] = {"volumes": volumes, "gap_count": gap_count}
+
+    return _SchemaResponse(success=True, data={"items": result_items})
 
 
 @router.get("/series/{series_id}", summary="获取系列详情与卷/话列表")
@@ -1231,19 +1871,21 @@ def api_ingest_records(
 def _number_gaps(items: list[MangaItem]) -> dict[str, list[str]]:
     """
     按卷和话分别从 1 检查至已收录最大整数编号，番外小数不填洞，不推测未发行尾卷。
+
+    :param items: 系列下的 ``MangaItem`` 列表
+    :return: 键为 ``volumes`` 和 ``chapters`` 的缺号区间文本字典
     """
-    result = {}
-    for label, field in (("volumes", "volume_no"), ("chapters", "chapter_no")):
-        numbers = {int(n) for item in items if not item.missing and (n := getattr(item, field)) is not None
-                   and n > 0 and float(n).is_integer()}
-        previous = 0
-        gaps = []
-        for number in sorted(numbers):
-            if number > previous + 1:
-                gaps.append(str(previous + 1) if number == previous + 2 else f"{previous + 1}–{number - 1}")
-            previous = number
-        result[label] = gaps
-    return result
+    return compute_number_gaps(
+        [
+            {
+                "volume_no": item.volume_no,
+                "chapter_no": item.chapter_no,
+                "missing": bool(item.missing),
+                "removed_at": item.removed_at,
+            }
+            for item in items
+        ]
+    )
 
 
 class BindRequest(BaseModel):

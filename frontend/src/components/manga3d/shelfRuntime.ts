@@ -1,6 +1,6 @@
 import { WebGLRenderer, NoToneMapping, PCFShadowMap, SRGBColorSpace } from 'three'
 import { createCoverCache } from './coverCache'
-import type { Quality } from './shelfState'
+import { resolveQuality, type Quality } from './shelfState'
 
 /** 一次只让挂在主画布上的场景持有调度权。场景独占其模型，但不销毁共享上下文。 */
 interface Layer {
@@ -74,6 +74,7 @@ export function createShelfRuntime() {
   }
   function attach(host: HTMLElement, layer: Layer, quality: Quality, suspended = false) {
     if (unavailable) return
+    const resolved = resolveQuality(quality)
     if (!renderer) {
       const canvas = document.createElement('canvas')
       canvas.style.cssText = 'display:block;width:100%;height:100%'
@@ -81,7 +82,7 @@ export function createShelfRuntime() {
         const context = canvas.getContext('webgl2', {
           antialias: true,
           alpha: false,
-          powerPreference: quality === 'low' ? 'low-power' : 'default',
+          powerPreference: resolved === 'low' ? 'low-power' : 'default',
         })
         if (!context) throw new Error('WebGL2 unavailable')
         renderer = new WebGLRenderer({ canvas, context })
@@ -94,13 +95,13 @@ export function createShelfRuntime() {
     if (active) detach()
     active = layer
     paused = suspended
-    covers.setQuality(quality)
+    covers.setQuality(resolved)
     covers.setPaused(paused || document.hidden)
     // 归还到统一基线，避免书店的静态阴影和近景的色调映射污染对方。
     renderer.outputColorSpace = SRGBColorSpace
     renderer.toneMapping = NoToneMapping
     renderer.toneMappingExposure = 1
-    renderer.shadowMap.enabled = quality !== 'low'
+    renderer.shadowMap.enabled = resolved !== 'low'
     renderer.shadowMap.type = PCFShadowMap
     renderer.shadowMap.autoUpdate = true
     renderer.shadowMap.needsUpdate = true
@@ -114,7 +115,7 @@ export function createShelfRuntime() {
     let width = 0
     let height = 0
     let ratio = 0
-    let profile = quality
+    let profile = resolved
     // 仅改变绘制缓冲区，CSS 尺寸、投影和拾取坐标不随降采样抖动。
     function resolution(moving: boolean) {
       if (active !== layer || !renderer || !width || !height || unavailable || paused || document.hidden) return
@@ -151,7 +152,7 @@ export function createShelfRuntime() {
         if (width !== w || height !== h) ratio = 0
         width = w
         height = h
-        profile = quality
+        profile = resolveQuality(quality)
         resolution(false)
         schedule(layer)
       },

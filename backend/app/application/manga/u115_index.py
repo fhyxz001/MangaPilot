@@ -8,7 +8,7 @@ import random
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +24,7 @@ from app.application.manga.parser import (
 )
 from app.application.manga.progress import TaskInterrupted, checkpoint
 from app.application.manga.settings import MangaSettings, U115MangaDir, get_manga_config_dir, load_manga_settings
+from app.application.manga.shelf_matching import clamp_bay_index, classify_bay, parse_bay_rules
 from app.application.manga.u115_cover import cached_cover_url, cover_path
 from app.application.storage import StorageHelper
 from app.chain.storage import StorageChain
@@ -254,6 +255,95 @@ def _serialize_series_row(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def _latest_progress_by_book(progress_rows: Sequence[Mapping[str, Any]] | None) -> dict[int, dict[str, Any]]:
+    """
+    从进度记录中提取 115 条目（``created == 0.0``）的最新阅读状态。
+
+    :param progress_rows: 由接口层传入的负值用户进度记录，按更新时间倒序排列
+    :return: 以 ``book_id`` 为键的最新进度映射
+    """
+    result: dict[int, dict[str, Any]] = {}
+    if not progress_rows:
+        return result
+    for row in progress_rows:
+        if float(row["created"]) != 0.0:
+            continue
+        book_id = int(row["item"])
+        if book_id in result:
+            continue
+        page = int(row["page"] or 0)
+        total = int(row["total"] or 0)
+        finished = bool(row["finished"])
+        ratio = 1.0 if finished else (round(min(1.0, max(0.0, page / total)), 4) if total > 0 else 0.0)
+        result[book_id] = {
+            "page": page,
+            "total": total,
+            "finished": finished,
+            "updated": float(row["updated"] or 0.0),
+            "progress": ratio,
+        }
+    return result
+
+
+def _series_reading_meta(
+    db: sqlite3.Connection,
+    scope: str,
+    series_ids: Sequence[int],
+    progress_by_book: Mapping[int, Mapping[str, Any]],
+) -> dict[int, dict[str, Any]]:
+    """
+    将 115 条目进度汇总到系列维度，计算完读状态与最近阅读时间。
+
+    :param db: 本地 115 索引连接
+    :param scope: 账号隔离标识
+    :param series_ids: 待汇总的系列编号列表
+    :param progress_by_book: 以 ``book_id`` 为键的最新进度映射
+    :return: 以 ``series_id`` 为键的阅读汇总信息
+    """
+    if not series_ids:
+        return {}
+    items_by_series: dict[int, list[int]] = {}
+    rows = db.execute(
+        "SELECT series_id, book_id FROM index_items WHERE scope=? AND series_id IN (SELECT value FROM json_each(?))",
+        (scope, json.dumps([int(sid) for sid in series_ids])),
+    ).fetchall()
+    for row in rows:
+        items_by_series.setdefault(int(row["series_id"]), []).append(int(row["book_id"]))
+    meta: dict[int, dict[str, Any]] = {}
+    for sid in series_ids:
+        book_ids = items_by_series.get(int(sid), [])
+        readable_count = len(book_ids)
+        finished_count = 0
+        latest_updated: float | None = None
+        latest_progress: float | None = None
+        has_progress = False
+        for bid in book_ids:
+            entry = progress_by_book.get(bid)
+            if not entry:
+                continue
+            has_progress = True
+            if entry["finished"]:
+                finished_count += 1
+            updated = float(entry["updated"])
+            if latest_updated is None or updated > latest_updated:
+                latest_updated = updated
+                latest_progress = float(entry["progress"])
+        if readable_count > 0 and finished_count >= readable_count:
+            read_state = "completed"
+        elif has_progress:
+            read_state = "reading"
+        else:
+            read_state = "unread"
+        meta[int(sid)] = {
+            "read_state": read_state,
+            "finished_count": finished_count,
+            "readable_count": readable_count,
+            "last_read_at": latest_updated,
+            "progress": latest_progress,
+        }
+    return meta
+
+
 def list_indexed_series(
     scope: str,
     *,
@@ -262,10 +352,42 @@ def list_indexed_series(
     sort: str = "updated_at",
     page: int = 1,
     count: int = 24,
+    ids: list[int] | None = None,
+    shelf_filter: str | None = None,
+    category: int | None = None,
+    rules: str | None = None,
+    default_bay: int = 0,
+    with_facets: bool = False,
+    progress_rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """从本地 SQLite 索引分页查询 115 漫画系列，绝不触发网盘请求。"""
+    """
+    从本地 SQLite 索引分页查询 115 漫画系列，绝不触发网盘请求。
+
+    支持按编号列表、阅读状态、未刮削（无缓存封面）、自定义分区规则筛选以及分面统计。
+
+    :param scope: 账号隔离标识
+    :param q: 书名、目录名、作者或路径关键词
+    :param root_cid: 根目录编号过滤
+    :param sort: 排序键（updated_at/title/size/books/indexed_at/last_read/random）
+    :param page: 页码，从 1 开始
+    :param count: 每页条数，1 至 100
+    :param ids: 可选的索引系列编号列表
+    :param shelf_filter: 筛选状态（all/unread/reading/completed/unscraped）
+    :param category: 可选分区筛选（0..3）
+    :param rules: JSON 数组格式的 4 分区关键词规则
+    :param default_bay: 未命中关键词时的默认分区（0..3）
+    :param with_facets: 为 True 时在基础筛选集上返回各分区与状态计数
+    :param progress_rows: 可选的 115 负值用户进度记录，用于阅读状态筛选和排序
+    :return: 分页系列列表、总数与可选分面统计
+    """
+    safe_page = max(1, int(page))
+    safe_count = max(1, min(100, int(count)))
     if not scope:
-        return {"items": [], "total": 0, "page": page, "count": count}
+        payload: dict[str, Any] = {"items": [], "total": 0, "page": safe_page, "count": safe_count}
+        if with_facets:
+            payload["facets"] = {"bays": [0, 0, 0, 0], "unscraped": 0, "reading": 0, "completed": 0, "unread": 0}
+        return payload
+
     clauses = ["scope=?"]
     params: list[Any] = [scope]
     keyword = q.strip()
@@ -277,6 +399,15 @@ def list_indexed_series(
     if root:
         clauses.append("root_cid=?")
         params.append(root)
+    if ids is not None:
+        if not ids:
+            payload = {"items": [], "total": 0, "page": safe_page, "count": safe_count}
+            if with_facets:
+                payload["facets"] = {"bays": [0, 0, 0, 0], "unscraped": 0, "reading": 0, "completed": 0, "unread": 0}
+            return payload
+        clauses.append("id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps([int(sid) for sid in ids]))
+
     where = " AND ".join(clauses)
     order_map = {
         "updated_at": "updated_at DESC, id DESC",
@@ -284,22 +415,277 @@ def list_indexed_series(
         "size": "total_size DESC, id DESC",
         "books": "book_count DESC, id DESC",
         "indexed_at": "indexed_at DESC, id DESC",
+        "random": "RANDOM()",
     }
-    order = order_map.get(sort, order_map["updated_at"])
-    safe_page = max(1, int(page))
-    safe_count = max(1, min(100, int(count)))
+    parsed_rules = parse_bay_rules(rules)
+    safe_default_bay = clamp_bay_index(default_bay)
+    active_filter = (shelf_filter or "all").strip().lower()
+    needs_full_eval = (
+        with_facets
+        or active_filter not in ("", "all")
+        or category is not None
+        or sort == "last_read"
+    )
+    progress_by_book = _latest_progress_by_book(progress_rows)
     offset = (safe_page - 1) * safe_count
+
     with _store() as db:
-        total = int(db.execute(f"SELECT COUNT(*) FROM index_series WHERE {where}", params).fetchone()[0])
-        rows = db.execute(
-            f"SELECT * FROM index_series WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
-            [*params, safe_count, offset],
-        ).fetchall()
-    return {
-        "items": [_serialize_series_row(row) for row in rows],
-        "total": total,
+        if not needs_full_eval:
+            total = int(db.execute(f"SELECT COUNT(*) FROM index_series WHERE {where}", params).fetchone()[0])
+            order = order_map.get(sort, order_map["updated_at"])
+            rows = db.execute(
+                f"SELECT * FROM index_series WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                [*params, safe_count, offset],
+            ).fetchall()
+            serialized = [_serialize_series_row(row) for row in rows]
+            read_meta = _series_reading_meta(db, scope, [item["id"] for item in serialized], progress_by_book)
+            for item in serialized:
+                meta = read_meta.get(item["id"], {})
+                item["bay_index"] = classify_bay(
+                    item["tags"],
+                    item["title"],
+                    item["raw_name"],
+                    item["path"],
+                    rules=parsed_rules,
+                    default_bay=safe_default_bay,
+                )
+                item["last_read_at"] = meta.get("last_read_at")
+                item["finished_count"] = int(meta.get("finished_count", 0))
+                item["progress"] = meta.get("progress")
+            return {"items": serialized, "total": total, "page": safe_page, "count": safe_count}
+
+        all_rows = db.execute(f"SELECT * FROM index_series WHERE {where}", params).fetchall()
+        all_items = [_serialize_series_row(row) for row in all_rows]
+        read_meta = _series_reading_meta(db, scope, [item["id"] for item in all_items], progress_by_book)
+
+    bays = [0, 0, 0, 0]
+    unscraped_count = 0
+    state_counts = {"reading": 0, "completed": 0, "unread": 0}
+    filtered: list[dict[str, Any]] = []
+    for item in all_items:
+        bay = classify_bay(
+            item["tags"],
+            item["title"],
+            item["raw_name"],
+            item["path"],
+            rules=parsed_rules,
+            default_bay=safe_default_bay,
+        )
+        meta = read_meta.get(item["id"], {})
+        read_state = str(meta.get("read_state", "unread"))
+        is_unscraped = not bool(item["cover_url"])
+        item["bay_index"] = bay
+        item["last_read_at"] = meta.get("last_read_at")
+        item["finished_count"] = int(meta.get("finished_count", 0))
+        item["progress"] = meta.get("progress")
+
+        bays[bay] += 1
+        if is_unscraped:
+            unscraped_count += 1
+        if read_state in state_counts:
+            state_counts[read_state] += 1
+
+        if category is not None and bay != category:
+            continue
+        if active_filter == "unscraped" and not is_unscraped:
+            continue
+        if active_filter in ("unread", "reading", "completed") and read_state != active_filter:
+            continue
+        filtered.append(item)
+
+    if sort == "title":
+        filtered.sort(key=lambda r: (str(r["title"]).lower(), r["id"]))
+    elif sort == "size":
+        filtered.sort(key=lambda r: (-int(r["total_size"]), -int(r["id"])))
+    elif sort == "books":
+        filtered.sort(key=lambda r: (-int(r["book_count"]), -int(r["id"])))
+    elif sort == "indexed_at":
+        filtered.sort(key=lambda r: (-float(r["indexed_at"]), -int(r["id"])))
+    elif sort == "last_read":
+        filtered.sort(
+            key=lambda r: (
+                -(float(r["last_read_at"]) if r["last_read_at"] is not None else -1.0),
+                -float(r["updated_at"]),
+                -int(r["id"]),
+            )
+        )
+    elif sort == "random":
+        random.shuffle(filtered)
+    else:
+        filtered.sort(key=lambda r: (-float(r["updated_at"]), -int(r["id"])))
+
+    result: dict[str, Any] = {
+        "items": filtered[offset : offset + safe_count],
+        "total": len(filtered),
         "page": safe_page,
         "count": safe_count,
+    }
+    if with_facets:
+        result["facets"] = {
+            "bays": bays,
+            "unscraped": unscraped_count,
+            "reading": state_counts["reading"],
+            "completed": state_counts["completed"],
+            "unread": state_counts["unread"],
+        }
+    return result
+
+
+def get_indexed_recent(
+    scope: str,
+    progress_rows: Sequence[Mapping[str, Any]],
+    *,
+    limit: int = 24,
+) -> list[dict[str, Any]]:
+    """
+    将 115 负值用户的阅读进度与本地索引关联，返回最近阅读的 115 系列列表。
+
+    仅返回确实存在 ``created == 0.0`` 阅读记录的系列；未读完的系列优先排列，同组内按最近阅读时间倒序。
+    若最新阅读卷已完读且后续存在未完读卷，则在 ``next_item_id`` 与 ``next_title`` 中返回下一卷。
+
+    :param scope: 账号隔离标识
+    :param progress_rows: 负值用户全部进度记录，按更新时间倒序
+    :param limit: 返回条数上限，默认 24，限制在 1 至 50
+    :return: 最近阅读的 115 系列记录列表
+    """
+    if not scope or not progress_rows:
+        return []
+    safe_limit = max(1, min(50, int(limit)))
+    progress_by_book = _latest_progress_by_book(progress_rows)
+    if not progress_by_book:
+        return []
+    with _store() as db:
+        matched_rows = db.execute(
+            "SELECT DISTINCT series_id FROM index_items WHERE scope=? AND book_id IN (SELECT value FROM json_each(?))",
+            (scope, json.dumps(list(progress_by_book.keys()))),
+        ).fetchall()
+        series_ids = [int(r["series_id"]) for r in matched_rows]
+        if not series_ids:
+            return []
+        series_rows = db.execute(
+            "SELECT * FROM index_series WHERE scope=? AND id IN (SELECT value FROM json_each(?))",
+            (scope, json.dumps(series_ids)),
+        ).fetchall()
+        series_map = {int(r["id"]): _serialize_series_row(r) for r in series_rows}
+        item_rows = db.execute(
+            """SELECT * FROM index_items WHERE scope=? AND series_id IN (SELECT value FROM json_each(?))
+               ORDER BY series_id ASC, sort_order ASC, id ASC""",
+            (scope, json.dumps(series_ids)),
+        ).fetchall()
+
+    items_by_series: dict[int, list[sqlite3.Row]] = {}
+    for row in item_rows:
+        items_by_series.setdefault(int(row["series_id"]), []).append(row)
+
+    unfinished: list[dict[str, Any]] = []
+    finished_with_next: list[dict[str, Any]] = []
+    for sid, items in items_by_series.items():
+        series = series_map.get(sid)
+        if not series:
+            continue
+        latest_item: sqlite3.Row | None = None
+        latest_prog: dict[str, Any] | None = None
+        finished_ids: set[int] = set()
+        for item in items:
+            bid = int(item["book_id"])
+            prog = progress_by_book.get(bid)
+            if not prog:
+                continue
+            if prog["finished"]:
+                finished_ids.add(bid)
+            if latest_prog is None or prog["updated"] > latest_prog["updated"]:
+                latest_prog = prog
+                latest_item = item
+        if latest_item is None or latest_prog is None:
+            continue
+        next_item: sqlite3.Row | None = None
+        latest_idx = next(
+            (idx for idx, it in enumerate(items) if int(it["book_id"]) == int(latest_item["book_id"])),
+            -1,
+        )
+        if latest_idx >= 0:
+            for candidate in items[latest_idx + 1 :]:
+                if int(candidate["book_id"]) not in finished_ids:
+                    next_item = candidate
+                    break
+        entry = {
+            "id": sid,
+            "series_id": sid,
+            "series": series["title"],
+            "book_id": int(latest_item["book_id"]),
+            "cid": str(latest_item["parent_cid"]),
+            "title": str(latest_item["title"] or latest_item["name"]),
+            "cover_url": series["cover_url"],
+            "page": int(latest_prog["page"]),
+            "total": int(latest_prog["total"]),
+            "finished": bool(latest_prog["finished"]),
+            "progress": float(latest_prog["progress"]),
+            "updated": float(latest_prog["updated"]),
+            "finished_count": len(finished_ids),
+            "readable_count": len(items),
+            "next_item_id": int(next_item["book_id"]) if next_item is not None else None,
+            "next_title": str(next_item["title"] or next_item["name"]) if next_item is not None else None,
+        }
+        if not latest_prog["finished"]:
+            unfinished.append(entry)
+        elif next_item is not None:
+            finished_with_next.append(entry)
+
+    unfinished.sort(key=lambda r: (-float(r["updated"]), -int(r["series_id"])))
+    finished_with_next.sort(key=lambda r: (-float(r["updated"]), -int(r["series_id"])))
+    return [*unfinished, *finished_with_next][:safe_limit]
+
+
+def get_indexed_volumes_batch(
+    scope: str,
+    series_ids: list[int],
+    progress_rows: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """
+    批量返回 115 索引系列的真实卷册清单及对应阅读进度。
+
+    仅输出真实存在于 ``index_items`` 的条目，绝不凭空生成缺卷占位条目。
+
+    :param scope: 账号隔离标识
+    :param series_ids: 目标索引系列编号列表
+    :param progress_rows: 可选的负值用户进度记录
+    :return: 以系列编号字符串为键的卷册映射
+    """
+    if not scope or not series_ids:
+        return {}
+    progress_by_book = _latest_progress_by_book(progress_rows)
+    with _store() as db:
+        rows = db.execute(
+            """SELECT * FROM index_items WHERE scope=? AND series_id IN (SELECT value FROM json_each(?))
+               ORDER BY series_id ASC, sort_order ASC, id ASC""",
+            (scope, json.dumps([int(sid) for sid in series_ids])),
+        ).fetchall()
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        sid = int(row["series_id"])
+        bid = int(row["book_id"])
+        entry: dict[str, Any] = {
+            "id": bid,
+            "file_id": str(row["file_id"]),
+            "cid": str(row["parent_cid"]),
+            "label": str(row["title"] or row["name"]),
+            "name": str(row["name"]),
+            "kind": str(row["kind"]),
+            "size": int(row["size"]),
+            "gap": False,
+            "disabled": False,
+        }
+        prog = progress_by_book.get(bid)
+        if prog:
+            entry["page"] = int(prog["page"])
+            entry["total"] = int(prog["total"])
+            entry["finished"] = bool(prog["finished"])
+            entry["progress"] = float(prog["progress"])
+        grouped.setdefault(sid, []).append(entry)
+    return {
+        str(sid): {"volumes": grouped.get(int(sid), []), "gap_count": 0}
+        for sid in series_ids
+        if int(sid) in grouped
     }
 
 

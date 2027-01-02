@@ -52,7 +52,10 @@ export function createBookProjection() {
       active: boolean,
       low: boolean,
       previous?: NearBookLevel,
+      fastScroll = false,
     ): NearBookLevel {
+      // 高速惯性滚动期间暂时切至轻量书体，减速落稳后再升档为清晰细节。
+      if (fastScroll) return 'simple'
       // 书架父组恒为单位矩阵，使用本帧的局部姿态，不依赖上一帧渲染留下的 matrixWorld。
       group.updateMatrix()
       mvp.multiplyMatrices(view, group.matrix)

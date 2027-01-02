@@ -8,13 +8,27 @@ import {
   MANGA_STATUS_LABELS,
   type ExploreComicDetail,
   type MangaSeries,
+  type MetadataCandidate,
 } from '@/api/manga'
 import { mangaU115Api, type U115IndexSeries } from '@/api/mangaU115'
 import { readerApi, type ReaderBook, type ReaderSource } from '@/api/mangaReader'
 import { useUserStore } from '@/stores'
 import { buildUserPermissionContext, hasItemPermission, PERMISSION_FEATURE } from '@/utils/permission'
 import { bookAppearance } from './bookAppearance'
-import { cloudVolumes, localVolumes, readingRoute, resumeVolume, type PreviewVolume } from './bookPreview'
+import {
+  buildMatchedShelfBook,
+  cloudVolumes,
+  formatCollectionPosition,
+  localVolumes,
+  matchSelectedVolume,
+  readingRoute,
+  resumeVolume,
+  selectedVolumeActionLabel,
+  sortMetadataCandidates,
+  type PreviewShelfBook,
+  type PreviewShelfVolume,
+  type PreviewVolume,
+} from './bookPreview'
 import { bookFlight } from './bookFlight'
 import type { BookOrigin } from './sceneHandoff'
 import type { CoverCache } from './coverCache'
@@ -44,6 +58,11 @@ const props = defineProps<{
   fromSpine?: boolean
   covers?: CoverCache
   still?: boolean
+  collectionLabel?: string
+  position?: number
+  count?: number
+  initialAction?: 'read' | 'volumes' | 'poster' | 'match' | 'trial'
+  matchedBayLabel?: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -52,14 +71,29 @@ const emit = defineEmits<{
   pin: []
   'wall-updated': []
   'search-author': [author: string]
+  'metadata-changed': [book: ShelfBookData]
+  'locate-category': [bayIndex: number]
 }>()
+
 const user = useUserStore()
+const permContext = computed(() => buildUserPermissionContext(user.superUser, user.permissions))
 const canSearch = computed(() =>
-  hasItemPermission(
-    { permission: 'search', feature: PERMISSION_FEATURE.SEARCH_RESOURCE },
-    buildUserPermissionContext(user.superUser, user.permissions),
-  ),
+  hasItemPermission({ permission: 'search', feature: PERMISSION_FEATURE.SEARCH_RESOURCE }, permContext.value),
 )
+const canEditMetadata = computed(() => hasItemPermission({ permission: 'manage' }, permContext.value))
+
+const rawBook = computed(() => props.book as PreviewShelfBook)
+const isExplore = computed(() => Boolean(props.book.exploreComicId))
+const localMatch = computed(() => (isExplore.value ? rawBook.value.localMatch ?? null : null))
+const isMatchedExplore = computed(() => Boolean(isExplore.value && localMatch.value))
+const targetBook = computed<PreviewShelfBook>(() => (localMatch.value as PreviewShelfBook | null) ?? rawBook.value)
+const selectedVolumeProp = computed<PreviewShelfVolume | null>(() => rawBook.value.selectedVolume ?? null)
+const targetIsLocal = computed(() => !targetBook.value.exploreComicId && (targetBook.value.source ?? 'local') === 'local')
+const targetIsCloud = computed(() => targetBook.value.source === '115')
+const targetIsDoujin = computed(() => targetBook.value.source === 'doujin')
+const hasReadableSource = computed(() => !isExplore.value || isMatchedExplore.value)
+const isLocal = computed(() => targetIsLocal.value)
+
 const volumes = shallowRef<PreviewVolume[]>([])
 const localSeries = shallowRef<MangaSeries | null>(null)
 const cloudSeries = shallowRef<U115IndexSeries | null>(null)
@@ -69,15 +103,58 @@ const gaps = ref<string[]>([])
 const loading = ref(false)
 const problem = ref('')
 const actionNotice = ref('')
+const matchNotice = ref('')
+const matchedLocalFlag = ref(false)
 const posterBusy = ref(false)
-const isLocal = computed(() => props.book.source === 'local')
-const isExplore = computed(() => Boolean(props.book.exploreComicId))
-const isUnread = computed(() => isUnreadBook(props.book))
+const expanded = ref(false)
+const summaryExpanded = ref(false)
+const moreOpen = ref(false)
+const moreWrap = ref<HTMLElement>()
+
+const isUnscrapedLocal = computed(
+  () => targetIsLocal.value && targetBook.value.scraped === false && !matchedLocalFlag.value,
+)
+const isUnscrapedDoujin = computed(() => targetIsDoujin.value && targetBook.value.scraped === false)
+const matchedByLabel = computed(() => rawBook.value.matchedBy?.trim() || '')
+const bayIndex = computed(() => (typeof rawBook.value.bayIndex === 'number' ? rawBook.value.bayIndex : undefined))
+
+const isUnread = computed(() => isUnreadBook(targetBook.value))
 const obiPalette = computed(() => getObiPalette(props.book))
 const app = computed(() => bookAppearance(props.book))
 const primary = computed(() => resumeVolume(volumes.value, latest.value))
-const expanded = ref(false)
-const summaryExpanded = ref(false)
+
+const matchedSelectedVolume = computed(() => matchSelectedVolume(volumes.value, selectedVolumeProp.value))
+const selectedVolumeIsGap = computed(() => Boolean(selectedVolumeProp.value?.gap))
+const selectedVolumeIsDisabled = computed(() =>
+  Boolean(
+    selectedVolumeProp.value &&
+      !selectedVolumeIsGap.value &&
+      (selectedVolumeProp.value.disabled || matchedSelectedVolume.value?.disabled),
+  ),
+)
+const selectedVolumeIssue = computed(() => {
+  if (!selectedVolumeProp.value) return ''
+  return selectedVolumeProp.value.issue || matchedSelectedVolume.value?.issue || matchedSelectedVolume.value?.note || '暂不可读'
+})
+const hasReadableSelectedVolume = computed(
+  () =>
+    Boolean(
+      selectedVolumeProp.value &&
+        !selectedVolumeIsGap.value &&
+        !selectedVolumeIsDisabled.value &&
+        matchedSelectedVolume.value &&
+        !matchedSelectedVolume.value.disabled,
+    ),
+)
+const effectiveReadVolume = computed<PreviewVolume | undefined>(() =>
+  hasReadableSelectedVolume.value ? matchedSelectedVolume.value : primary.value.volume,
+)
+
+const collectionPositionLabel = computed(() =>
+  formatCollectionPosition(props.collectionLabel, props.position, props.count),
+)
+const canStep = computed(() => props.count === undefined || props.count > 1)
+const stepDir = ref<-1 | 1>(1)
 
 function formatDate(ts?: number | null) {
   if (!ts || !Number.isFinite(ts)) return ''
@@ -144,8 +221,9 @@ const displayAuthors = computed(() => {
 })
 
 function canClickAuthor(author: string) {
-  return !isExplore.value && author !== '未知作者' && author !== '115 云书架'
+  return (!isExplore.value || isMatchedExplore.value) && author !== '未知作者' && author !== '115 云书架'
 }
+const firstClickableAuthor = computed(() => displayAuthors.value.find(canClickAuthor) ?? '')
 
 const displayRating = computed(() => {
   const raw = exploreDetail.value?.score ?? localSeries.value?.rating ?? props.book.rating
@@ -179,7 +257,7 @@ const primaryFacts = computed(() => {
   if (year) rows.push({ label: '年份', value: String(year) })
   const updated =
     formatDate(localSeries.value?.updated_at || cloudSeries.value?.updated_at) ||
-    (isExplore.value && props.book.publisher.startsWith('更新 ') ? props.book.publisher.slice(3).trim() : '')
+    (isExplore.value && props.book.publisher?.startsWith('更新 ') ? props.book.publisher.slice(3).trim() : '')
   if (updated) rows.push({ label: '更新', value: updated })
   return rows
 })
@@ -189,8 +267,8 @@ const secondaryFacts = computed(() => {
   const publisher =
     localSeries.value?.publisher ||
     (!isExplore.value &&
-    props.book.source !== '115' &&
-    props.book.source !== 'doujin' &&
+    targetBook.value.source !== '115' &&
+    targetBook.value.source !== 'doujin' &&
     props.book.publisher !== 'MangaPilot Library'
       ? props.book.publisher
       : '')
@@ -199,19 +277,20 @@ const secondaryFacts = computed(() => {
   if (localSeries.value?.metadata_source && localSeries.value.metadata_source !== localSeries.value.publisher) {
     rows.push({ label: '来源', value: localSeries.value.metadata_source })
   }
-  const volumeText = isExplore.value
-    ? exploreDetail.value?.volumes?.length
-      ? `${exploreDetail.value.volumes.length} 卷`
-      : ''
-    : localSeries.value
-      ? !localSeries.value.item_count && localSeries.value.archived_count
-        ? `已归档 ${localSeries.value.archived_count}`
-        : `${localSeries.value.item_count} 卷/话`
-      : cloudSeries.value
-        ? cloudSeries.value.picture_count > 0 && cloudSeries.value.book_count === 1
-          ? `${cloudSeries.value.picture_count} 页`
-          : `${cloudSeries.value.book_count} 卷/话`
-        : props.book.volumeLabel
+  const volumeText =
+    isExplore.value && !isMatchedExplore.value
+      ? exploreDetail.value?.volumes?.length
+        ? `${exploreDetail.value.volumes.length} 卷`
+        : ''
+      : localSeries.value
+        ? !localSeries.value.item_count && localSeries.value.archived_count
+          ? `已归档 ${localSeries.value.archived_count}`
+          : `${localSeries.value.item_count} 卷/话`
+        : cloudSeries.value
+          ? cloudSeries.value.picture_count > 0 && cloudSeries.value.book_count === 1
+            ? `${cloudSeries.value.picture_count} 页`
+            : `${cloudSeries.value.book_count} 卷/话`
+          : targetBook.value.volumeLabel
   if (volumeText) rows.push({ label: '卷数', value: volumeText })
   const bytes = localSeries.value?.total_size || cloudSeries.value?.total_size || 0
   if (bytes > 0) rows.push({ label: '容量', value: formatBytes(bytes) })
@@ -246,7 +325,10 @@ const cleanSummary = computed(() => {
     ''
   ).trim()
   if (!raw || raw === props.book.title || raw === displayTitle.value) return ''
-  if (props.book.source === '115' && (raw === cloudSeries.value?.path || raw === '来自本地 115 索引，点击即可直接在线阅读。')) {
+  if (
+    targetBook.value.source === '115' &&
+    (raw === cloudSeries.value?.path || raw === '来自本地 115 索引，点击即可直接在线阅读。')
+  ) {
     return ''
   }
   return raw
@@ -260,8 +342,9 @@ const collectionPct = computed(() =>
   totalCollectionCount.value > 0 ? Math.round((ownedCount.value / totalCollectionCount.value) * 100) : 0,
 )
 const showCollectionOverview = computed(
-  () => !isExplore.value && props.book.source !== 'doujin' && totalCollectionCount.value > 0,
+  () => hasReadableSource.value && !targetIsDoujin.value && totalCollectionCount.value > 0,
 )
+
 const list = ref<HTMLElement>()
 const dialog = ref<HTMLElement>()
 const model = ref<HTMLElement>()
@@ -279,6 +362,117 @@ const trialMax = computed(() => Math.min(5, trialBook.value?.total ?? 0))
 const trialUrl = computed(() =>
   trialBook.value ? readerApi.page(trialBook.value, trialPage.value, trialSource.value) : '',
 )
+
+// 内联元数据匹配状态（本地未刮削 / 重新刮削）
+const matchOpen = ref(false)
+const matchQuery = ref('')
+const matchLoading = ref(false)
+const matchError = ref('')
+const matchSourceErrors = ref<Record<string, string>>({})
+const matchCandidates = shallowRef<MetadataCandidate[]>([])
+const matchingKey = ref('')
+let matchGeneration = 0
+let matchController: AbortController | undefined
+
+const primaryReadLabel = computed(() => {
+  const base = primary.value.label
+  const vol = primary.value.volume
+  if (isMatchedExplore.value && base === '继续阅读' && vol?.title) return `继续阅读 · ${vol.title}`
+  return base
+})
+
+const selectedActionLabel = computed(() => {
+  if (!matchedSelectedVolume.value) return ''
+  return selectedVolumeActionLabel(
+    matchedSelectedVolume.value,
+    selectedVolumeProp.value?.label || matchedSelectedVolume.value.title,
+  )
+})
+
+const primaryAction = computed<{
+  kind: 'search-explore' | 'open-explore' | 'search-gap' | 'read-selected' | 'match' | 'read' | 'cloud-shelf' | 'none'
+  label: string
+  icon: 'search' | 'external' | 'play' | 'check' | 'cloud'
+  volume?: PreviewVolume
+  keyword?: string
+}>(() => {
+  if (isExplore.value && !isMatchedExplore.value) {
+    if (canSearch.value) {
+      return { kind: 'search-explore', label: '搜索资源', icon: 'search', keyword: displayTitle.value }
+    }
+    return { kind: 'open-explore', label: '打开探索页', icon: 'external' }
+  }
+  if (selectedVolumeIsGap.value && selectedVolumeProp.value) {
+    if (canSearch.value) {
+      return {
+        kind: 'search-gap',
+        label: `搜索 ${selectedVolumeProp.value.label}`,
+        icon: 'search',
+        keyword: `${displayTitle.value} ${selectedVolumeProp.value.label}`,
+      }
+    }
+    if (primary.value.volume) {
+      return { kind: 'read', label: primaryReadLabel.value, icon: 'play', volume: primary.value.volume }
+    }
+    return { kind: 'none', label: '', icon: 'search' }
+  }
+  if (hasReadableSelectedVolume.value && matchedSelectedVolume.value) {
+    return {
+      kind: 'read-selected',
+      label: selectedActionLabel.value,
+      icon: 'play',
+      volume: matchedSelectedVolume.value,
+    }
+  }
+  if (!isExplore.value && isUnscrapedLocal.value && canEditMetadata.value && !selectedVolumeIsDisabled.value) {
+    return { kind: 'match', label: '匹配漫画信息', icon: 'search' }
+  }
+  if (primary.value.volume) {
+    return { kind: 'read', label: primaryReadLabel.value, icon: 'play', volume: primary.value.volume }
+  }
+  if (selectedVolumeIsDisabled.value && selectedVolumeProp.value && canSearch.value) {
+    return {
+      kind: 'search-gap',
+      label: `搜索 ${selectedVolumeProp.value.label}`,
+      icon: 'search',
+      keyword: `${displayTitle.value} ${selectedVolumeProp.value.label}`,
+    }
+  }
+  if (targetIsCloud.value) {
+    return { kind: 'cloud-shelf', label: '打开云书架', icon: 'cloud' }
+  }
+  return { kind: 'none', label: '', icon: 'play' }
+})
+
+function runPrimaryAction() {
+  const action = primaryAction.value
+  if (action.kind === 'search-explore' || action.kind === 'search-gap') {
+    emit('navigate', { path: '/resource', query: { keyword: action.keyword || displayTitle.value } })
+  } else if (action.kind === 'open-explore') {
+    if (props.book.exploreComicId) {
+      emit('navigate', { path: '/explore/detail', query: { id: props.book.exploreComicId } })
+    }
+  } else if (action.kind === 'match') {
+    void openMatchPanel()
+  } else if ((action.kind === 'read-selected' || action.kind === 'read') && action.volume) {
+    read(action.volume)
+  } else if (action.kind === 'cloud-shelf') {
+    emit('navigate', { path: '/manga/115' })
+  }
+}
+
+const hasSecondaryRow = computed(() => {
+  if (isExplore.value && !isMatchedExplore.value) return true
+  return (
+    Boolean(effectiveReadVolume.value) ||
+    (!targetIsDoujin.value && volumes.value.length > 0) ||
+    isLocal.value ||
+    isMatchedExplore.value ||
+    hasOverflowItems.value
+  )
+})
+
+const hasOverflowItems = computed(() => true)
 
 let flight: ReturnType<typeof bookFlight>
 const returning = ref(false)
@@ -302,7 +496,56 @@ function moveBook(origin?: BookOrigin, done?: () => void) {
   flight.play(returning.value, done)
   return true
 }
-defineExpose({ putBack: (origin: BookOrigin, done: () => void) => moveBook(origin, done) })
+
+function abortMatch() {
+  matchGeneration++
+  matchController?.abort()
+  matchController = undefined
+}
+
+function back(): boolean {
+  if (matchOpen.value) {
+    matchOpen.value = false
+    abortMatch()
+    return true
+  }
+  if (moreOpen.value) {
+    moreOpen.value = false
+    return true
+  }
+  if (trialOpen.value) {
+    trialOpen.value = false
+    return true
+  }
+  if (expanded.value) {
+    expanded.value = false
+    return true
+  }
+  return false
+}
+
+function handleBack() {
+  if (!back()) emit('close')
+}
+
+function stepBook(dir: -1 | 1) {
+  if (!canStep.value) return
+  stepDir.value = dir
+  emit('step', dir)
+}
+
+function turnTrial(dir: -1 | 1): boolean {
+  if (!trialOpen.value) return false
+  const next = trialPage.value + dir
+  if (next >= 1 && next <= trialMax.value) trialPage.value = next
+  return true
+}
+
+defineExpose({
+  putBack: (origin: BookOrigin, done: () => void) => moveBook(origin, done),
+  back,
+  turnTrial,
+})
 
 type InspectView = 'front' | 'back' | 'spine' | 'edges'
 const REST_TURN = 18
@@ -317,6 +560,10 @@ const tiltY = ref(0)
 const zoom = ref(1)
 const frontOpen = ref(false)
 const dragging = ref(false)
+const transitionName = computed(() =>
+  props.still || reducedMotion ? '' : stepDir.value > 0 ? 'book-swap-next' : 'book-swap-prev',
+)
+
 let settleTimer: ReturnType<typeof setTimeout> | undefined
 function clearSettle() {
   if (settleTimer !== undefined) {
@@ -338,12 +585,26 @@ function scheduleEntrySettle(delay: number) {
     if (!dragging.value && !frontOpen.value) turn.value = REST_TURN
   }, delay)
 }
+
+function onOutsidePointerDown(event: PointerEvent) {
+  if (!moreOpen.value) return
+  const target = event.target as Node | null
+  if (target && moreWrap.value?.contains(target)) return
+  moreOpen.value = false
+}
+
+watch(moreOpen, open => {
+  if (typeof document === 'undefined') return
+  if (open) document.addEventListener('pointerdown', onOutsidePointerDown, true)
+  else document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+})
+
 onMounted(() => {
   const flew = moveBook(props.origin)
   scheduleEntrySettle(flew ? 310 : 80)
 })
 
-const cloudKey = computed(() => `mp-3d-last:${user.userName}:${props.book.id}`)
+const cloudKey = computed(() => `mp-3d-last:${user.userName}:${targetBook.value.id}`)
 const rad = computed(() => ((turn.value + tiltY.value) * Math.PI) / 180)
 const shadowScaleX = computed(() => (0.62 + Math.abs(Math.cos(rad.value)) * 0.42) * zoom.value)
 const shadowOpacity = computed(() => Math.min(0.46, 0.28 + (zoom.value - 0.75) * 0.16))
@@ -378,23 +639,52 @@ const bookStyle = computed(() => {
 })
 
 let generation = 0
-let dragOrigin = 0
+let consumedInitialActionFor = ''
+let pointerActive = false
+let pointerCaptured = false
+let pointerDownId: number | null = null
+let pointerDownZone: string | null = null
+let dragOriginX = 0
+let dragOriginY = 0
 let dragAngle = 0
+let didDrag = false
+
 function startTurn(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
   clearSettle()
   flight?.stop()
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  dragging.value = true
-  tiltX.value = 0
-  tiltY.value = 0
-  activeView.value = null
-  dragOrigin = event.clientX
+  pointerActive = true
+  pointerCaptured = false
+  pointerDownId = event.pointerId
+  didDrag = false
+  dragOriginX = event.clientX
+  dragOriginY = event.clientY
   dragAngle = turn.value
+  const target = event.target as HTMLElement | null
+  pointerDownZone = target?.closest<HTMLElement>('[data-zone]')?.dataset.zone ?? null
 }
+
 function onStageMove(event: PointerEvent) {
-  if (dragging.value && event.isPrimary) {
-    turn.value = dragAngle + (event.clientX - dragOrigin) * 0.85
+  if (pointerActive && event.isPrimary && event.pointerId === pointerDownId) {
+    const dx = event.clientX - dragOriginX
+    const dy = event.clientY - dragOriginY
+    if (!didDrag && Math.hypot(dx, dy) >= 5) {
+      didDrag = true
+      dragging.value = true
+      tiltX.value = 0
+      tiltY.value = 0
+      activeView.value = null
+      const stage = event.currentTarget as HTMLElement
+      try {
+        stage.setPointerCapture(event.pointerId)
+        pointerCaptured = true
+      } catch {
+        pointerCaptured = false
+      }
+    }
+    if (didDrag) {
+      turn.value = dragAngle + dx * 0.85
+    }
     return
   }
   if (event.pointerType !== 'mouse' || frontOpen.value || props.still || returning.value || reducedMotion) return
@@ -405,6 +695,54 @@ function onStageMove(event: PointerEvent) {
   tiltY.value = Math.max(-5.5, Math.min(5.5, nx * 11))
   tiltX.value = Math.max(-4.5, Math.min(4.5, -ny * 9))
 }
+
+function endTurn(event: PointerEvent) {
+  if (!pointerActive || event.pointerId !== pointerDownId) return
+  const wasDrag = didDrag
+  const zone = pointerDownZone
+  pointerActive = false
+  pointerDownId = null
+  pointerDownZone = null
+  dragging.value = false
+  if (pointerCaptured) {
+    try {
+      ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    } catch {
+      /* 忽略已释放指针 */
+    }
+    pointerCaptured = false
+  }
+  if (!wasDrag && zone) {
+    handleZoneClick(zone)
+  }
+}
+
+function cancelTurn() {
+  pointerActive = false
+  pointerCaptured = false
+  pointerDownId = null
+  pointerDownZone = null
+  dragging.value = false
+}
+
+function handleZoneClick(zone: string) {
+  if (zone === 'ribbon') {
+    if (effectiveReadVolume.value && !effectiveReadVolume.value.disabled) {
+      read(effectiveReadVolume.value)
+    }
+  } else if (zone === 'front') {
+    toggleCover()
+  } else if (zone === 'endpaper') {
+    if (frontOpen.value && effectiveReadVolume.value && !effectiveReadVolume.value.disabled) {
+      void openTrial()
+    }
+  } else if (zone === 'spine') {
+    inspectView('spine')
+  } else if (zone === 'back') {
+    inspectView('back')
+  }
+}
+
 function resetTilt() {
   tiltX.value = 0
   tiltY.value = 0
@@ -445,6 +783,50 @@ function toggleCover() {
     turn.value = REST_TURN
     activeView.value = 'front'
   }
+}
+
+// 触控手势：非 3D 舞台下拉关闭/收起，信息面板左右滑动切换书目
+let touchStartX = 0
+let touchStartY = 0
+let touchInStage = false
+let touchInScrollable = false
+let touchInInfo = false
+let touchActive = false
+
+function onTouchStart(event: TouchEvent) {
+  if (event.touches.length !== 1) {
+    touchActive = false
+    return
+  }
+  const target = event.target as HTMLElement | null
+  touchStartX = event.touches[0].clientX
+  touchStartY = event.touches[0].clientY
+  touchInStage = Boolean(target?.closest('.stage'))
+  touchInInfo = Boolean(target?.closest('section'))
+  touchInScrollable = Boolean(target?.closest('.volumes, .gaps, .match-panel, .trial-stage, input, textarea'))
+  touchActive = true
+}
+
+function onTouchEnd(event: TouchEvent) {
+  if (!touchActive || !event.changedTouches.length) return
+  touchActive = false
+  const dx = event.changedTouches[0].clientX - touchStartX
+  const dy = event.changedTouches[0].clientY - touchStartY
+  if (touchInStage || touchInScrollable) return
+  if (dy > 80 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+    const scroller = dialog.value
+    if (!scroller || scroller.scrollTop <= 2) {
+      handleBack()
+    }
+    return
+  }
+  if (touchInInfo && canStep.value && Math.abs(dx) > 72 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    stepBook(dx < 0 ? 1 : -1)
+  }
+}
+
+function onTouchCancel() {
+  touchActive = false
 }
 
 const unsubscribe = new WeakMap<HTMLElement, () => void>()
@@ -496,7 +878,8 @@ const vObi = {
 
 function read(volume: PreviewVolume) {
   if (volume.disabled || !volume.id || loading.value) return
-  if (props.book.source === '115') {
+  const target = targetBook.value
+  if (target.source === '115') {
     if (!volume.cid) return
     try {
       sessionStorage.setItem(cloudKey.value, `${volume.cid}:${volume.id}`)
@@ -504,22 +887,25 @@ function read(volume: PreviewVolume) {
       /* 隐私模式不阻止阅读 */
     }
   }
-  emit('navigate', readingRoute(props.book, volume))
+  emit('navigate', readingRoute(target, volume))
 }
 
 async function openTrial() {
-  const volume = primary.value.volume
+  const volume = effectiveReadVolume.value
   if (!volume || volume.disabled || !volume.id) return
+  moreOpen.value = false
+  matchOpen.value = false
   trialVolume.value = volume
   trialOpen.value = true
   trialLoading.value = true
   trialError.value = ''
   trialPage.value = 1
   trialBook.value = undefined
+  const target = targetBook.value
   const source: ReaderSource | undefined =
-    props.book.source === '115'
+    target.source === '115'
       ? { source: '115', cid: volume.cid }
-      : props.book.source === 'doujin'
+      : target.source === 'doujin'
         ? { source: 'doujin' }
         : undefined
   trialSource.value = source
@@ -530,7 +916,7 @@ async function openTrial() {
     if (!data.total) trialError.value = '暂无可试读页面。'
     else trialBook.value = data
   } catch {
-    if (token === generation) trialError.value = '试读加载失败，请直接进入完整阅读器重试。'
+    if (token === generation && trialOpen.value) trialError.value = '试读加载失败，请直接进入完整阅读器重试。'
   } finally {
     if (token === generation) trialLoading.value = false
   }
@@ -540,52 +926,231 @@ function onTrialKey(event: KeyboardEvent) {
   if (!trialOpen.value) return
   if (event.key === 'ArrowLeft') {
     event.stopPropagation()
-    if (trialPage.value > 1) trialPage.value--
+    turnTrial(-1)
   } else if (event.key === 'ArrowRight') {
     event.stopPropagation()
-    if (trialPage.value < trialMax.value) trialPage.value++
+    turnTrial(1)
+  }
+}
+
+async function openMatchPanel() {
+  if (!targetIsLocal.value || !canEditMetadata.value) return
+  moreOpen.value = false
+  trialOpen.value = false
+  matchOpen.value = true
+  matchError.value = ''
+  matchSourceErrors.value = {}
+  matchQuery.value = (localSeries.value?.title || targetBook.value.title || props.book.title || '').trim()
+  if (matchQuery.value) {
+    await searchMetadataCandidates()
+  }
+}
+
+async function searchMetadataCandidates() {
+  if (!targetIsLocal.value || !canEditMetadata.value) return
+  const q = matchQuery.value.trim()
+  if (!q) {
+    matchError.value = '请输入书名关键词'
+    return
+  }
+  abortMatch()
+  const bookToken = generation
+  const reqToken = matchGeneration
+  const controller = new AbortController()
+  matchController = controller
+  matchLoading.value = true
+  matchError.value = ''
+  matchSourceErrors.value = {}
+  try {
+    const res = await mangaApi.searchMetadata(q, 8, controller.signal)
+    if (controller.signal.aborted || bookToken !== generation || reqToken !== matchGeneration || !matchOpen.value) {
+      return
+    }
+    matchCandidates.value = sortMetadataCandidates(res.candidates ?? [])
+    matchSourceErrors.value = res.errors ?? {}
+    if (!matchCandidates.value.length) {
+      matchError.value = '未找到匹配候选，可尝试缩短关键词重新搜索。'
+    }
+  } catch (error) {
+    if (controller.signal.aborted || bookToken !== generation || reqToken !== matchGeneration || !matchOpen.value) {
+      return
+    }
+    matchError.value = error instanceof Error ? error.message : '搜索元数据失败，请重试。'
+  } finally {
+    if (reqToken === matchGeneration) {
+      matchLoading.value = false
+      if (matchController === controller) matchController = undefined
+    }
+  }
+}
+
+async function applyMetadataCandidate(candidate: MetadataCandidate) {
+  if (!targetIsLocal.value || !canEditMetadata.value || matchingKey.value) return
+  const seriesId = targetBook.value.seriesId
+  if (!seriesId) return
+  abortMatch()
+  const bookToken = generation
+  const reqToken = matchGeneration
+  const key = `${candidate.source}:${candidate.id}`
+  matchingKey.value = key
+  matchError.value = ''
+  try {
+    await mangaApi.matchSeriesMetadata(seriesId, { source: candidate.source, id: candidate.id }, true, true)
+    if (bookToken !== generation || reqToken !== matchGeneration) return
+    const [detail, progress] = await Promise.all([
+      mangaApi.getSeriesDetail(seriesId),
+      readerApi.progress([seriesId]).catch(() => null),
+    ])
+    if (bookToken !== generation) return
+    if (detail.series) localSeries.value = detail.series
+    const seriesProgress = progress?.[seriesId]
+    volumes.value = localVolumes(detail.items ?? [], seriesProgress)
+    latest.value = seriesProgress?.latest.id
+    gaps.value = [
+      ...(detail.gaps?.volumes || []).map(v => `第${v}卷`),
+      ...(detail.gaps?.chapters || []).map(v => `第${v}话`),
+    ]
+    matchedLocalFlag.value = true
+    const updatedBook = detail.series ? buildMatchedShelfBook(targetBook.value, detail.series) : targetBook.value
+    emit('metadata-changed', updatedBook)
+    matchOpen.value = false
+    matchNotice.value = '已完成匹配'
+  } catch (error) {
+    if (bookToken !== generation) return
+    matchError.value = error instanceof Error ? error.message : '匹配失败，请重试。'
+  } finally {
+    if (matchingKey.value === key) matchingKey.value = ''
   }
 }
 
 async function makePoster() {
   if (posterBusy.value) return
+  moreOpen.value = false
   posterBusy.value = true
   actionNotice.value = ''
+  const token = generation
   try {
     const source = frontCanvas.value ?? generateFrontCoverCanvas(props.book)
     const result = await addCoverPosterToWall(source)
+    if (token !== generation) return
     actionNotice.value = result.message
     if (result.ok) emit('wall-updated')
   } catch {
     try {
       const fallback = generateFrontCoverCanvas(props.book)
       const result = await addCoverPosterToWall(fallback)
+      if (token !== generation) return
       actionNotice.value = result.message
       if (result.ok) emit('wall-updated')
     } catch {
-      actionNotice.value = '海报制作失败，请检查浏览器存储权限。'
+      if (token === generation) actionNotice.value = '海报制作失败，请检查浏览器存储权限。'
     }
   } finally {
-    posterBusy.value = false
+    if (token === generation) posterBusy.value = false
   }
 }
 
-async function selectVolumes() {
-  expanded.value = !expanded.value
+async function selectVolumes(forceOpen?: boolean) {
+  moreOpen.value = false
+  expanded.value = typeof forceOpen === 'boolean' ? forceOpen : !expanded.value
   if (!expanded.value) return
   await nextTick()
   const current = list.value?.querySelector<HTMLElement>('[aria-current=true]')
   current?.focus({ preventScroll: true })
-  current?.scrollIntoView({ block: 'nearest' })
+  current?.scrollIntoView?.({ block: 'nearest' })
 }
+
+function searchGapsFromMenu() {
+  moreOpen.value = false
+  if (!gaps.value.length || !canSearch.value) return
+  emit('navigate', { path: '/resource', query: { keyword: `${displayTitle.value} ${gaps.value[0]}` } })
+}
+
+function searchAuthorFromMenu() {
+  moreOpen.value = false
+  if (firstClickableAuthor.value) emit('search-author', firstClickableAuthor.value)
+}
+
+function togglePinFromMenu() {
+  moreOpen.value = false
+  emit('pin')
+}
+
+function openDetailFromMenu() {
+  moreOpen.value = false
+  if (isLocal.value) emit('navigate', { path: '/manga/detail', query: { id: targetBook.value.seriesId } })
+}
+
+function openDoujinEditFromMenu() {
+  moreOpen.value = false
+  emit('navigate', { path: '/manga/doujin' })
+}
+
+async function loadLocalLibrary(book: PreviewShelfBook, token: number) {
+  if (book.source === 'doujin') {
+    if (book.doujinId) {
+      volumes.value = [{ id: book.doujinId, title: book.title, note: book.volumeLabel, finished: book.progress === 1 }]
+      if (book.progress) latest.value = book.doujinId
+    }
+    return
+  }
+  if (book.source === '115') {
+    let previous: string | null = null
+    try {
+      previous = sessionStorage.getItem(`mp-3d-last:${user.userName}:${book.id}`)
+    } catch {
+      /* 使用首卷 */
+    }
+    const data = await mangaU115Api.getIndexSeriesDetail(book.seriesId)
+    if (generation !== token) return
+    cloudSeries.value = data.series ?? null
+    volumes.value = cloudVolumes(data.items, previous)
+    latest.value = volumes.value.find(v => `${v.cid}:${v.id}` === previous)?.id
+    return
+  }
+  const [detail, progress] = await Promise.all([
+    mangaApi.getSeriesDetail(book.seriesId),
+    readerApi.progress([book.seriesId]).catch(() => null),
+  ])
+  if (generation !== token) return
+  localSeries.value = detail.series ?? null
+  const series = progress?.[book.seriesId]
+  volumes.value = localVolumes(detail.items, series)
+  latest.value = series?.latest.id
+  gaps.value = [
+    ...(detail.gaps?.volumes || []).map(v => `第${v}卷`),
+    ...(detail.gaps?.chapters || []).map(v => `第${v}话`),
+  ]
+  if (!progress) problem.value = '读取进度失败，可重试或手动选卷。'
+}
+
+async function runInitialAction(bookId: string) {
+  if (!props.initialAction || consumedInitialActionFor === bookId) return
+  consumedInitialActionFor = bookId
+  const action = props.initialAction
+  if (action === 'volumes') {
+    if (!targetIsDoujin.value && volumes.value.length) await selectVolumes(true)
+  } else if (action === 'trial') {
+    if (effectiveReadVolume.value) await openTrial()
+  } else if (action === 'match') {
+    if (targetIsLocal.value && canEditMetadata.value) await openMatchPanel()
+  } else if (action === 'poster') {
+    await makePoster()
+  } else if (action === 'read' && !props.instant) {
+    if (!problem.value && effectiveReadVolume.value) read(effectiveReadVolume.value)
+  }
+}
+
 async function load() {
   const id = ++generation
-  const book = props.book
+  const book = rawBook.value
+  const match = book.exploreComicId ? (book.localMatch as PreviewShelfBook | undefined) : undefined
   loading.value = true
   problem.value = ''
   actionNotice.value = ''
   trialOpen.value = false
   trialBook.value = undefined
+  moreOpen.value = false
   latest.value = undefined
   gaps.value = []
   volumes.value = []
@@ -593,46 +1158,19 @@ async function load() {
   cloudSeries.value = null
   exploreDetail.value = null
   try {
-    if (book.exploreComicId) {
+    if (book.exploreComicId && match) {
+      const [detail] = await Promise.all([
+        exploreApi.detail(book.exploreComicId).catch(() => null),
+        loadLocalLibrary(match, id),
+      ])
+      if (generation !== id) return
+      exploreDetail.value = detail
+    } else if (book.exploreComicId) {
       const detail = await exploreApi.detail(book.exploreComicId).catch(() => null)
       if (generation !== id) return
       exploreDetail.value = detail
-      return
-    }
-    if (book.source === 'doujin') {
-      if (book.doujinId) {
-        volumes.value = [
-          { id: book.doujinId, title: book.title, note: book.volumeLabel, finished: book.progress === 1 },
-        ]
-        if (book.progress) latest.value = book.doujinId
-      }
-    } else if (book.source === '115') {
-      let previous: string | null = null
-      try {
-        previous = sessionStorage.getItem(cloudKey.value)
-      } catch {
-        /* 使用首卷 */
-      }
-      const data = await mangaU115Api.getIndexSeriesDetail(book.seriesId)
-      if (generation !== id) return
-      cloudSeries.value = data.series ?? null
-      volumes.value = cloudVolumes(data.items, previous)
-      latest.value = volumes.value.find(v => `${v.cid}:${v.id}` === previous)?.id
     } else {
-      const [detail, progress] = await Promise.all([
-        mangaApi.getSeriesDetail(book.seriesId),
-        readerApi.progress([book.seriesId]).catch(() => null),
-      ])
-      if (generation !== id) return
-      localSeries.value = detail.series ?? null
-      const series = progress?.[book.seriesId]
-      volumes.value = localVolumes(detail.items, series)
-      latest.value = series?.latest.id
-      gaps.value = [
-        ...(detail.gaps?.volumes || []).map(v => `第${v}卷`),
-        ...(detail.gaps?.chapters || []).map(v => `第${v}话`),
-      ]
-      if (!progress) problem.value = '读取进度失败，可重试或手动选卷。'
+      await loadLocalLibrary(book, id)
     }
   } catch {
     if (generation !== id) return
@@ -640,14 +1178,32 @@ async function load() {
   } finally {
     if (generation === id) loading.value = false
   }
-  if (props.instant && !problem.value && primary.value.volume) read(primary.value.volume)
+  if (generation !== id) return
+  if (props.instant && !problem.value && hasReadableSource.value && effectiveReadVolume.value) {
+    read(effectiveReadVolume.value)
+    return
+  }
+  await runInitialAction(book.id)
 }
+
 watch(
   () => props.book.id,
   () => {
+    abortMatch()
     dragging.value = false
+    cancelTurn()
     expanded.value = false
     summaryExpanded.value = false
+    moreOpen.value = false
+    matchOpen.value = false
+    matchError.value = ''
+    matchSourceErrors.value = {}
+    matchCandidates.value = []
+    matchingKey.value = ''
+    matchNotice.value = ''
+    matchedLocalFlag.value = false
+    posterBusy.value = false
+    consumedInitialActionFor = ''
     if (dialog.value) {
       frontOpen.value = false
       zoom.value = 1
@@ -660,10 +1216,15 @@ watch(
   },
   { immediate: true },
 )
+
 onBeforeUnmount(() => {
   clearSettle()
+  abortMatch()
   flight?.stop()
   generation++
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+  }
 })
 </script>
 
@@ -677,7 +1238,7 @@ onBeforeUnmount(() => {
     aria-modal="true"
     :aria-label="book.title"
     tabindex="-1"
-    @click.self="emit('close')"
+    @click.self="handleBack"
     @keydown="onTrialKey"
     @wheel.stop
   >
@@ -686,405 +1247,572 @@ onBeforeUnmount(() => {
       <span>加载中…</span>
       <button @click="emit('close')">取消</button>
     </div>
-    <div v-else :key="book.id" class="sheet">
+    <div
+      v-else
+      class="sheet"
+      @touchstart.passive="onTouchStart"
+      @touchend.passive="onTouchEnd"
+      @touchcancel.passive="onTouchCancel"
+    >
       <div class="sheet-paper" aria-hidden="true" />
       <header>
-        <button class="nav-btn" @click="emit('close')">
+        <button class="nav-btn" @click="handleBack">
           <ShelfIcon name="back" :size="16" />
-          <span>返回</span>
+          <span>放回书架</span>
         </button>
-        <button v-if="!isExplore" class="pin" :aria-pressed="pinned" @click="emit('pin')">
-          <ShelfIcon :name="pinned ? 'starFilled' : 'star'" :size="15" />
-          <span>{{ pinned ? '取消置顶' : '置顶精选' }}</span>
-        </button>
-        <button class="icon-btn" aria-label="上一本" @click="emit('step', -1)">
-          <ShelfIcon name="chevronLeft" :size="18" />
-        </button>
-        <button class="icon-btn" aria-label="下一本" @click="emit('step', 1)">
-          <ShelfIcon name="chevronRight" :size="18" />
-        </button>
+
+        <span v-if="collectionPositionLabel" class="header-pos num">{{ collectionPositionLabel }}</span>
+
+        <div class="header-right">
+          <button
+            v-if="!isExplore"
+            class="icon-btn pin-icon"
+            :aria-label="pinned ? '取消置顶' : '置顶精选'"
+            :aria-pressed="pinned"
+            :title="pinned ? '取消置顶' : '置顶精选'"
+            @click="emit('pin')"
+          >
+            <ShelfIcon :name="pinned ? 'starFilled' : 'star'" :size="16" />
+          </button>
+          <button class="icon-btn" aria-label="上一本" :disabled="!canStep" @click="stepBook(-1)">
+            <ShelfIcon name="chevronLeft" :size="18" />
+          </button>
+          <button class="icon-btn" aria-label="下一本" :disabled="!canStep" @click="stepBook(1)">
+            <ShelfIcon name="chevronRight" :size="18" />
+          </button>
+        </div>
       </header>
 
-      <!-- 试读前几页（平铺在弹窗内，不套内层重边框卡片） -->
-      <div v-if="trialOpen" class="trial-panel">
-        <div class="trial-bar">
-          <button class="ctrl-btn" @click="trialOpen = false">
-            <ShelfIcon name="back" :size="14" />
-            <span>返回</span>
-          </button>
-          <span class="trial-hint">试读不记录进度</span>
-          <button v-if="trialVolume" class="read compact-read" @click="read(trialVolume)">开始阅读</button>
-        </div>
-        <div class="trial-stage">
-          <div v-if="trialLoading" class="trial-skeleton" role="status" aria-label="加载试读页" />
-          <p v-else-if="trialError" class="problem-note" role="alert">
-            <span class="state-badge error">异常</span>
-            <span>{{ trialError }}</span>
-          </p>
-          <img
-            v-else-if="trialUrl"
-            :key="trialUrl"
-            :src="trialUrl"
-            :alt="`${book.title} 第 ${trialPage} 页试读`"
-            class="trial-img"
-            @error="trialError = '图片加载失败'"
-          />
-        </div>
-        <div v-if="trialMax > 0" class="trial-pager">
-          <button class="ctrl-btn" :disabled="trialPage <= 1" @click="trialPage--">上一页</button>
-          <span class="num muted">{{ trialPage }} / {{ trialMax }}</span>
-          <button class="ctrl-btn" :disabled="trialPage >= trialMax" @click="trialPage++">下一页</button>
-        </div>
-      </div>
-
-      <div v-else class="content">
-        <div class="display">
-          <div
-            class="stage"
-            :class="{ dragging }"
-            aria-hidden="true"
-            @pointerdown="startTurn"
-            @pointermove="onStageMove"
-            @pointerleave="resetTilt"
-            @lostpointercapture="dragging = false"
-            @wheel.prevent="scale($event.deltaY < 0 ? 0.1 : -0.1)"
-            @dblclick="resetView"
-          >
-            <div class="backlight-halo" />
-            <div
-              class="floor-shadow"
-              :class="{ 'is-floating': isFloating }"
-              :style="{ transform: `scaleX(${shadowScaleX})`, opacity: shadowOpacity }"
-            />
-            <div
-              ref="model"
-              class="model"
-              :class="{
-                'is-floating': isFloating,
-                'is-open': frontOpen,
-                'has-spot-uv': app.spotUv,
-                'has-shrink-seam': app.shrinkSeam,
-                'has-foil': app.foilTitle,
-                'has-holo': app.holoFoil,
-                'has-spine-crease': app.spineCrease,
-                'has-flap-corner': app.jacketFlapCorner,
-                'is-hardcover': app.overhang > 0,
-                'is-boxset': app.bundleCount > 1,
-                'is-slipcase': app.hasSlipcase,
-              }"
-              :style="bookStyle"
-            >
-              <!-- 翻开封面后露出的扉页与衬纸 -->
-              <div v-jacket="'endpaper'" class="face endpaper" />
-              <!-- 铰链式前封面与内折口（点击「翻开封面」绕书脊旋转） -->
-              <div class="front-leaf">
-                <div v-jacket="'front'" class="face front">
+      <Transition :name="transitionName" mode="out-in">
+        <div :key="book.id" class="sheet-body">
+          <!-- 内联元数据匹配面板（保留书目预览上下文，匹配完成后原地刷新） -->
+          <div v-if="matchOpen" class="match-panel">
+            <div class="match-bar">
+              <button class="ctrl-btn" @click="back()">
+                <ShelfIcon name="back" :size="14" />
+                <span>返回详情</span>
+              </button>
+              <span class="match-heading">匹配漫画信息 · {{ displayTitle }}</span>
+            </div>
+            <form class="match-search" @submit.prevent="searchMetadataCandidates">
+              <input
+                v-model="matchQuery"
+                type="search"
+                class="match-input"
+                placeholder="输入漫画标题或别名搜索"
+                aria-label="元数据搜索关键词"
+              />
+              <button type="submit" class="read compact-read" :disabled="matchLoading">
+                <ShelfIcon name="search" :size="13" />
+                <span>{{ matchLoading ? '搜索中…' : '搜索' }}</span>
+              </button>
+            </form>
+            <p v-if="matchError" class="problem-note match-error" role="alert">
+              <span class="state-badge warn">提示</span>
+              <span>{{ matchError }}</span>
+            </p>
+            <p v-if="Object.keys(matchSourceErrors).length" class="match-source-errors">
+              部分来源暂不可用：{{ Object.keys(matchSourceErrors).join('、') }}
+            </p>
+            <div v-if="matchLoading" class="match-skeleton" role="status" aria-label="搜索元数据候选中">
+              <div v-for="idx in 3" :key="idx" class="sk-candidate" />
+            </div>
+            <div v-else-if="matchCandidates.length" class="match-list">
+              <button
+                v-for="cand in matchCandidates"
+                :key="`${cand.source}:${cand.id}`"
+                type="button"
+                class="match-row"
+                :disabled="Boolean(matchingKey)"
+                @click="applyMetadataCandidate(cand)"
+              >
+                <div class="match-thumb">
                   <img
-                    v-if="book.coverUrl && !covers"
-                    alt=""
-                    :src="book.coverUrl"
-                    draggable="false"
-                    @error="($event.target as HTMLImageElement).hidden = true"
+                    v-if="cand.cover_url || cand.remote_cover_url"
+                    :src="cand.cover_url || cand.remote_cover_url || ''"
+                    :alt="cand.title_zh || cand.title"
+                    loading="lazy"
                   />
-                  <span v-if="book.progress && book.progress < 1" class="preview-ribbon" />
+                  <span v-else class="match-thumb-empty">无图</span>
                 </div>
-                <div class="face inner-cover">
-                  <div class="flap-card">
-                    <strong>{{ app.bindingLabel }}</strong>
-                    <span>{{ book.publisher }}</span>
-                    <p>{{ book.summary || book.title }}</p>
+                <div class="match-meta">
+                  <div class="match-title-line">
+                    <strong>{{ cand.title_zh || cand.title }}</strong>
+                    <span class="state-badge neutral">{{ cand.source }}</span>
+                    <span v-if="cand.year" class="muted num">{{ cand.year }}</span>
                   </div>
+                  <p v-if="cand.authors?.length" class="muted match-sub">{{ cand.authors.join(' / ') }}</p>
+                  <p v-else-if="cand.title_ja || cand.title_en" class="muted match-sub">
+                    {{ cand.title_ja || cand.title_en }}
+                  </p>
                 </div>
-              </div>
-              <div v-jacket="'back'" class="face back" />
-              <div v-jacket="'spine'" class="face spine" />
-              <div class="face pages" />
-              <div class="face pages-top" :class="{ headband: app.hasHeadband }" />
-              <div class="face pages-bottom" :class="{ headband: app.hasHeadband }" />
-              <!-- 未读新书底部立体环绕腰封（帯），浮于护封外 1.5px -->
-              <template v-if="isUnread && app.hasObi">
-                <div v-obi="'front'" class="obi-band obi-front" />
-                <div v-obi="'back'" class="obi-band obi-back" />
-                <div v-obi="'spine'" class="obi-band obi-spine" />
-                <div class="obi-band obi-pages" :style="{ background: obiPalette.bg }" />
-              </template>
+                <span class="match-apply">{{ matchingKey === `${cand.source}:${cand.id}` ? '匹配中…' : '选择' }}</span>
+              </button>
             </div>
           </div>
 
-          <!-- 3D 视角快捷控制（保留拖动旋转与滚轮缩放） -->
-          <div class="controls" role="group" aria-label="视角控制">
-            <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'front'" @click="inspectView('front')">
-              封面
-            </button>
-            <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'spine'" @click="inspectView('spine')">
-              书脊
-            </button>
-            <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'back'" @click="inspectView('back')">
-              封底
-            </button>
-            <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'edges'" @click="inspectView('edges')">
-              侧边
-            </button>
-            <span class="ctrl-sep" aria-hidden="true" />
-            <button class="ctrl-btn" :aria-pressed="frontOpen" @click="toggleCover">
-              {{ frontOpen ? '合上' : '翻阅' }}
-            </button>
-            <span class="ctrl-sep" aria-hidden="true" />
-            <button class="icon-btn sm" aria-label="缩小" @click="scale(-0.15)">
-              <ShelfIcon name="minus" :size="15" />
-            </button>
-            <button class="icon-btn sm" aria-label="放大" @click="scale(0.15)">
-              <ShelfIcon name="plus" :size="15" />
-            </button>
+          <!-- 试读前几页（平铺在弹窗内，不套内层重边框卡片） -->
+          <div v-else-if="trialOpen" class="trial-panel">
+            <div class="trial-bar">
+              <button class="ctrl-btn" @click="trialOpen = false">
+                <ShelfIcon name="back" :size="14" />
+                <span>返回</span>
+              </button>
+              <span class="trial-hint">试读不记录进度</span>
+              <button v-if="trialVolume" class="read compact-read" @click="read(trialVolume)">开始阅读</button>
+            </div>
+            <div class="trial-stage">
+              <div v-if="trialLoading" class="trial-skeleton" role="status" aria-label="加载试读页" />
+              <p v-else-if="trialError" class="problem-note" role="alert">
+                <span class="state-badge error">异常</span>
+                <span>{{ trialError }}</span>
+              </p>
+              <img
+                v-else-if="trialUrl"
+                :key="trialUrl"
+                :src="trialUrl"
+                :alt="`${displayTitle} 第 ${trialPage} 页试读`"
+                class="trial-img"
+                @error="trialError = '图片加载失败'"
+              />
+            </div>
+            <div v-if="trialMax > 0" class="trial-pager">
+              <button class="ctrl-btn" :disabled="trialPage <= 1" @click="turnTrial(-1)">上一页</button>
+              <span class="num muted">{{ trialPage }} / {{ trialMax }}</span>
+              <button class="ctrl-btn" :disabled="trialPage >= trialMax" @click="turnTrial(1)">下一页</button>
+            </div>
           </div>
-        </div>
 
-        <section>
-          <!-- 头部：标题/别名/作者 + 右侧评分（参照成熟漫画详情页信息结构，仅展示真实字段） -->
-          <div class="hero-row">
-            <div class="hero-main">
-              <h2>{{ displayTitle }}</h2>
-              <p v-if="altTitles.length" class="alt-titles">{{ altTitles.join('　') }}</p>
-              <div v-if="displayAuthors.length" class="author-row">
-                <span class="fact-label">作者：</span>
-                <template v-for="(author, idx) in displayAuthors" :key="`${author}-${idx}`">
-                  <span v-if="idx > 0" class="author-sep" aria-hidden="true"> / </span>
-                  <button
-                    v-if="canClickAuthor(author)"
-                    type="button"
-                    class="author-link"
-                    @click="emit('search-author', author)"
+          <div v-else class="content">
+            <div class="display">
+              <div
+                class="stage"
+                :class="{ dragging }"
+                aria-hidden="true"
+                @pointerdown="startTurn"
+                @pointermove="onStageMove"
+                @pointerup="endTurn"
+                @pointercancel="cancelTurn"
+                @pointerleave="resetTilt"
+                @lostpointercapture="cancelTurn"
+                @wheel.prevent="scale($event.deltaY < 0 ? 0.1 : -0.1)"
+                @dblclick="resetView"
+              >
+                <div class="backlight-halo" />
+                <div
+                  class="floor-shadow"
+                  :class="{ 'is-floating': isFloating }"
+                  :style="{ transform: `scaleX(${shadowScaleX})`, opacity: shadowOpacity }"
+                />
+                <div
+                  ref="model"
+                  class="model"
+                  :class="{
+                    'is-floating': isFloating,
+                    'is-open': frontOpen,
+                    'has-spot-uv': app.spotUv,
+                    'has-shrink-seam': app.shrinkSeam,
+                    'has-foil': app.foilTitle,
+                    'has-holo': app.holoFoil,
+                    'has-spine-crease': app.spineCrease,
+                    'has-flap-corner': app.jacketFlapCorner,
+                    'is-hardcover': app.overhang > 0,
+                    'is-boxset': app.bundleCount > 1,
+                    'is-slipcase': app.hasSlipcase,
+                  }"
+                  :style="bookStyle"
+                >
+                  <!-- 翻开封面后露出的扉页与衬纸（点击进入试读） -->
+                  <div v-jacket="'endpaper'" class="face endpaper" data-zone="endpaper" />
+                  <!-- 铰链式前封面与内折口（点击绕书脊翻开，点击书签直接阅读） -->
+                  <div class="front-leaf">
+                    <div v-jacket="'front'" class="face front" data-zone="front">
+                      <img
+                        v-if="book.coverUrl && !covers"
+                        alt=""
+                        :src="book.coverUrl"
+                        draggable="false"
+                        @error="($event.target as HTMLImageElement).hidden = true"
+                      />
+                      <span v-if="targetBook.progress && targetBook.progress < 1" class="preview-ribbon" data-zone="ribbon" />
+                    </div>
+                    <div class="face inner-cover">
+                      <div class="flap-card">
+                        <strong>{{ app.bindingLabel }}</strong>
+                        <span>{{ book.publisher }}</span>
+                        <p>{{ book.summary || book.title }}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div v-jacket="'back'" class="face back" data-zone="back" />
+                  <div v-jacket="'spine'" class="face spine" data-zone="spine" />
+                  <div class="face pages" />
+                  <div class="face pages-top" :class="{ headband: app.hasHeadband }" />
+                  <div class="face pages-bottom" :class="{ headband: app.hasHeadband }" />
+                  <!-- 未读新书底部立体环绕腰封（帯），浮于护封外 1.5px -->
+                  <template v-if="isUnread && app.hasObi">
+                    <div v-obi="'front'" class="obi-band obi-front" />
+                    <div v-obi="'back'" class="obi-band obi-back" />
+                    <div v-obi="'spine'" class="obi-band obi-spine" />
+                    <div class="obi-band obi-pages" :style="{ background: obiPalette.bg }" />
+                  </template>
+                </div>
+              </div>
+
+              <!-- 3D 视角快捷控制（保留拖动旋转、热区直击与滚轮缩放） -->
+              <div class="controls" role="group" aria-label="视角控制">
+                <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'front'" @click="inspectView('front')">
+                  封面
+                </button>
+                <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'spine'" @click="inspectView('spine')">
+                  书脊
+                </button>
+                <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'back'" @click="inspectView('back')">
+                  封底
+                </button>
+                <button class="ctrl-btn" :aria-pressed="!frontOpen && activeView === 'edges'" @click="inspectView('edges')">
+                  侧边
+                </button>
+                <span class="ctrl-sep" aria-hidden="true" />
+                <button class="ctrl-btn" :aria-pressed="frontOpen" @click="toggleCover">
+                  {{ frontOpen ? '合上' : '翻阅' }}
+                </button>
+                <span class="ctrl-sep" aria-hidden="true" />
+                <button class="icon-btn sm" aria-label="缩小" @click="scale(-0.15)">
+                  <ShelfIcon name="minus" :size="15" />
+                </button>
+                <button class="icon-btn sm" aria-label="放大" @click="scale(0.15)">
+                  <ShelfIcon name="plus" :size="15" />
+                </button>
+              </div>
+            </div>
+
+            <section>
+              <!-- 头部：标题/入库标识/别名/作者 + 右侧评分 -->
+              <div class="hero-row">
+                <div class="hero-main">
+                  <div v-if="isMatchedExplore" class="match-state-row">
+                    <span class="state-badge owned">已入库</span>
+                    <span v-if="matchedByLabel" class="muted match-by">{{ matchedByLabel }}</span>
+                  </div>
+                  <h2>{{ displayTitle }}</h2>
+                  <p v-if="altTitles.length" class="alt-titles">{{ altTitles.join('　') }}</p>
+                  <div v-if="displayAuthors.length" class="author-row">
+                    <span class="fact-label">作者：</span>
+                    <template v-for="(author, idx) in displayAuthors" :key="`${author}-${idx}`">
+                      <span v-if="idx > 0" class="author-sep" aria-hidden="true"> / </span>
+                      <button
+                        v-if="canClickAuthor(author)"
+                        type="button"
+                        class="author-link"
+                        @click="emit('search-author', author)"
+                      >
+                        {{ author }}
+                      </button>
+                      <span v-else>{{ author }}</span>
+                    </template>
+                  </div>
+                </div>
+                <div v-if="displayRating != null" class="score-panel" :aria-label="`评分 ${formattedRating} / 10`">
+                  <div class="score-num num">
+                    <strong>{{ formattedRating }}</strong>
+                    <span>分</span>
+                  </div>
+                  <div class="score-stars" aria-hidden="true">
+                    <span class="stars-bg">★★★★★</span>
+                    <span class="stars-fg" :style="{ width: `${starFillPct}%` }">★★★★★</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 结构化详情字段：状态 / 地区 / 语言 / 年份 / 更新 / 出版社 / 社团 / 卷数 / 容量 / 分类 -->
+              <div v-if="primaryFacts.length || secondaryFacts.length || displayCategories.length" class="detail-facts">
+                <div v-if="primaryFacts.length" class="fact-row">
+                  <span v-for="fact in primaryFacts" :key="fact.label" class="fact-item">
+                    <span class="fact-label">{{ fact.label }}：</span>
+                    <span class="fact-val num">{{ fact.value }}</span>
+                  </span>
+                </div>
+                <div v-if="secondaryFacts.length" class="fact-row">
+                  <span v-for="fact in secondaryFacts" :key="fact.label" class="fact-item">
+                    <span class="fact-label">{{ fact.label }}：</span>
+                    <span class="fact-val num">{{ fact.value }}</span>
+                  </span>
+                </div>
+                <div v-if="displayCategories.length" class="category-row">
+                  <span class="fact-label">分类：</span>
+                  <span class="category-list">
+                    <span v-for="cat in displayCategories" :key="cat" class="category-item">{{ cat }}</span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- 作品详情介绍（核心着重展示区） -->
+              <div class="intro-block">
+                <span class="intro-label">作品简介</span>
+                <div v-if="loading && isExplore && !cleanSummary" class="intro-skeleton" aria-hidden="true">
+                  <div class="sk-line full" />
+                  <div class="sk-line full" />
+                  <div class="sk-line med" />
+                </div>
+                <template v-else-if="cleanSummary">
+                  <p
+                    class="summary"
+                    :class="{ 'is-expanded': summaryExpanded && !expanded, 'is-compact': expanded }"
                   >
-                    {{ author }}
+                    {{ cleanSummary }}
+                  </p>
+                  <button
+                    v-if="summaryIsLong && !expanded"
+                    type="button"
+                    class="summary-toggle"
+                    :aria-expanded="summaryExpanded"
+                    @click="summaryExpanded = !summaryExpanded"
+                  >
+                    {{ summaryExpanded ? '收起' : '展开全文' }}
                   </button>
-                  <span v-else>{{ author }}</span>
+                </template>
+                <p v-else class="summary-empty">暂无作品简介</p>
+              </div>
+
+              <div class="slot-area">
+                <!-- 与真实结构等高的骨架屏，避免加载后跳动 -->
+                <div v-if="loading" class="loading-skeleton" role="status" aria-label="加载中">
+                  <div v-if="hasReadableSource && !targetIsDoujin" class="sk-overview">
+                    <div class="sk-line short" />
+                    <div class="sk-bar" />
+                  </div>
+                  <div class="sk-actions">
+                    <div class="sk-btn primary" />
+                  </div>
+                  <div class="sk-actions sm">
+                    <div class="sk-btn wide" />
+                    <div v-if="isLocal" class="sk-btn" />
+                  </div>
+                </div>
+                <template v-else>
+                  <p v-if="problem" class="problem-note" role="alert">
+                    <span class="state-badge error">失败</span>
+                    <span>{{ problem }}</span>
+                    <button class="ghost-inline" @click="load">重试</button>
+                  </p>
+                  <p v-else-if="hasReadableSource && !primary.volume" class="problem-note">
+                    <span class="state-badge warn">空</span>
+                    <span>没有可读文件</span>
+                  </p>
+
+                  <!-- 书脊点击传入的缺卷或异常卷提示 -->
+                  <p v-if="selectedVolumeIsGap && selectedVolumeProp" class="problem-note callout-note" role="status">
+                    <span class="state-badge warn">缺卷</span>
+                    <span>{{ selectedVolumeProp.label }} 尚未入库</span>
+                  </p>
+                  <p v-else-if="selectedVolumeIsDisabled && selectedVolumeProp" class="problem-note callout-note" role="alert">
+                    <span class="state-badge error">异常</span>
+                    <span>{{ selectedVolumeProp.label }} · {{ selectedVolumeIssue }}</span>
+                  </p>
+
+                  <!-- 未刮削提示 -->
+                  <p v-if="!isExplore && (isUnscrapedLocal || isUnscrapedDoujin)" class="subtle-prompt" role="status">
+                    尚未匹配漫画元数据
+                  </p>
+
+                  <!-- 匹配完成确认与可选定位 -->
+                  <div v-if="matchNotice" class="match-notice" role="status">
+                    <ShelfIcon name="check" :size="14" />
+                    <span>{{ matchNotice }}</span>
+                    <span v-if="matchedBayLabel" class="muted">· {{ matchedBayLabel }}</span>
+                    <button
+                      v-if="bayIndex !== undefined"
+                      type="button"
+                      class="ghost-inline"
+                      @click="emit('locate-category', bayIndex)"
+                    >
+                      查看位置
+                    </button>
+                  </div>
+
+                  <!-- 卷册收藏概览（100% 真实数据，无嵌套重边框，整行点击展开卷册列表） -->
+                  <button
+                    v-if="showCollectionOverview"
+                    type="button"
+                    class="collection-overview"
+                    :aria-expanded="expanded"
+                    @click="selectVolumes()"
+                  >
+                    <div class="ov-top">
+                      <span class="ov-label">卷册收藏</span>
+                      <span class="ov-count num">
+                        <strong>{{ ownedCount }}</strong>
+                        <span class="ov-total"> / {{ totalCollectionCount }}</span>
+                      </span>
+                      <span v-if="missingCount" class="state-badge warn">缺 {{ missingCount }}</span>
+                      <span v-else-if="unavailableCount" class="state-badge warn">异常 {{ unavailableCount }}</span>
+                      <span class="ov-pct num">{{ collectionPct }}%</span>
+                      <span class="ov-action">{{ expanded ? '收起' : '查看全部' }}</span>
+                    </div>
+                    <div class="ov-track" aria-hidden="true">
+                      <span :style="{ width: `${collectionPct}%` }" />
+                    </div>
+                  </button>
+
+                  <!-- 阅读进度（仅在有真实阅读卷/进度时展示） -->
+                  <div v-if="hasReadableSource && effectiveReadVolume && (latest || targetBook.progress)" class="reading-status">
+                    <span class="position">{{ effectiveReadVolume.title }} · {{ effectiveReadVolume.note }}</span>
+                    <div
+                      v-if="targetBook.progress"
+                      class="progress-wrap"
+                      :aria-label="`已读 ${Math.round(targetBook.progress * 100)}%`"
+                    >
+                      <div class="progress-track">
+                        <span :style="{ width: `${Math.round(targetBook.progress * 100)}%` }" />
+                      </div>
+                      <span class="progress-pct num">{{ Math.round(targetBook.progress * 100) }}%</span>
+                    </div>
+                  </div>
+
+                  <!-- 单一明确主操作 -->
+                  <div v-if="primaryAction.kind !== 'none'" class="actions actions-primary">
+                    <button class="read" @click="runPrimaryAction">
+                      <ShelfIcon :name="primaryAction.icon" :size="13" />
+                      <span>{{ primaryAction.label }}</span>
+                    </button>
+                  </div>
+
+                  <!-- 次操作行 + 更多溢出菜单 -->
+                  <div v-if="hasSecondaryRow" class="actions actions-secondary">
+                    <button
+                      v-if="primaryAction.kind === 'match' && primary.volume"
+                      class="ghost-btn"
+                      @click="read(primary.volume)"
+                    >
+                      直接阅读
+                    </button>
+                    <button
+                      v-if="hasReadableSource && effectiveReadVolume"
+                      class="ghost-btn"
+                      @click="openTrial"
+                    >
+                      试读
+                    </button>
+                    <button
+                      v-if="hasReadableSource && !targetIsDoujin && volumes.length"
+                      class="ghost-btn"
+                      :aria-expanded="expanded"
+                      @click="selectVolumes()"
+                    >
+                      {{ expanded ? '收起卷册' : '全部卷册' }}
+                    </button>
+                    <button
+                      v-if="isLocal"
+                      class="ghost-btn"
+                      @click="emit('navigate', { path: '/manga/detail', query: { id: targetBook.seriesId } })"
+                    >
+                      详情
+                    </button>
+                    <button
+                      v-if="isExplore && book.exploreComicId && (isMatchedExplore || canSearch)"
+                      class="ghost-btn"
+                      @click="emit('navigate', { path: '/explore/detail', query: { id: book.exploreComicId } })"
+                    >
+                      探索详情
+                    </button>
+                    <button
+                      v-if="isMatchedExplore && gaps.length && canSearch"
+                      class="ghost-btn"
+                      @click="searchGapsFromMenu"
+                    >
+                      搜索缺卷
+                    </button>
+
+                    <div v-if="hasOverflowItems" ref="moreWrap" class="more-wrap">
+                      <button
+                        type="button"
+                        class="ghost-btn more-btn"
+                        aria-label="更多操作"
+                        aria-haspopup="menu"
+                        :aria-expanded="moreOpen"
+                        @click="moreOpen = !moreOpen"
+                      >
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                          <circle cx="5.5" cy="12" r="1.75" />
+                          <circle cx="12" cy="12" r="1.75" />
+                          <circle cx="18.5" cy="12" r="1.75" />
+                        </svg>
+                      </button>
+                      <div v-if="moreOpen" class="more-menu" role="menu">
+                        <button v-if="!isExplore" type="button" role="menuitem" @click="togglePinFromMenu">
+                          {{ pinned ? '取消置顶' : '置顶精选' }}
+                        </button>
+                        <button type="button" role="menuitem" :disabled="posterBusy" @click="makePoster">
+                          {{ posterBusy ? '处理中…' : '设为墙面海报' }}
+                        </button>
+                        <button v-if="firstClickableAuthor" type="button" role="menuitem" @click="searchAuthorFromMenu">
+                          查看作者其他作品
+                        </button>
+                        <button v-if="gaps.length && canSearch" type="button" role="menuitem" @click="searchGapsFromMenu">
+                          搜索缺失卷册
+                        </button>
+                        <button
+                          v-if="targetIsLocal && canEditMetadata"
+                          type="button"
+                          role="menuitem"
+                          @click="openMatchPanel"
+                        >
+                          {{ targetBook.scraped === false && !matchedLocalFlag ? '匹配漫画信息' : '重新刮削' }}
+                        </button>
+                        <button
+                          v-if="targetIsDoujin && canEditMetadata"
+                          type="button"
+                          role="menuitem"
+                          @click="openDoujinEditFromMenu"
+                        >
+                          编辑同人志元数据
+                        </button>
+                        <button v-if="targetIsLocal" type="button" role="menuitem" @click="openDetailFromMenu">
+                          打开完整详情页
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p v-if="actionNotice" class="action-notice" role="status">{{ actionNotice }}</p>
+
+                  <!-- 内嵌卷册与缺卷展开区（不套弹窗、无彩色左边框、整行可点） -->
+                  <div v-if="expanded" ref="list" class="volume-drawer">
+                    <div v-if="gaps.length" class="gaps">
+                      <span class="state-badge warn">缺 {{ gaps.length }}</span>
+                      <template v-if="canSearch">
+                        <button
+                          v-for="gap in gaps"
+                          :key="gap"
+                          class="gap-row"
+                          @click="emit('navigate', { path: '/resource', query: { keyword: `${targetBook.title} ${gap}` } })"
+                        >
+                          <span>{{ gap }}</span>
+                          <small>去搜索</small>
+                        </button>
+                      </template>
+                      <span v-else class="muted">{{ gaps.join('、') }}</span>
+                    </div>
+                    <div v-if="volumes.length" class="volumes">
+                      <button
+                        v-for="v in volumes"
+                        :key="`${v.cid}:${v.id}`"
+                        :aria-current="effectiveReadVolume === v"
+                        :disabled="v.disabled"
+                        @click="read(v)"
+                      >
+                        <span class="vol-title">{{ v.title }}</span>
+                        <small class="num">{{ v.note }}</small>
+                      </button>
+                    </div>
+                  </div>
                 </template>
               </div>
-            </div>
-            <div v-if="displayRating != null" class="score-panel" :aria-label="`评分 ${formattedRating} / 10`">
-              <div class="score-num num">
-                <strong>{{ formattedRating }}</strong>
-                <span>分</span>
-              </div>
-              <div class="score-stars" aria-hidden="true">
-                <span class="stars-bg">★★★★★</span>
-                <span class="stars-fg" :style="{ width: `${starFillPct}%` }">★★★★★</span>
-              </div>
-            </div>
+            </section>
           </div>
-
-          <!-- 结构化详情字段：状态 / 地区 / 语言 / 年份 / 更新 / 出版社 / 社团 / 卷数 / 容量 / 分类 -->
-          <div v-if="primaryFacts.length || secondaryFacts.length || displayCategories.length" class="detail-facts">
-            <div v-if="primaryFacts.length" class="fact-row">
-              <span v-for="fact in primaryFacts" :key="fact.label" class="fact-item">
-                <span class="fact-label">{{ fact.label }}：</span>
-                <span class="fact-val num">{{ fact.value }}</span>
-              </span>
-            </div>
-            <div v-if="secondaryFacts.length" class="fact-row">
-              <span v-for="fact in secondaryFacts" :key="fact.label" class="fact-item">
-                <span class="fact-label">{{ fact.label }}：</span>
-                <span class="fact-val num">{{ fact.value }}</span>
-              </span>
-            </div>
-            <div v-if="displayCategories.length" class="category-row">
-              <span class="fact-label">分类：</span>
-              <span class="category-list">
-                <span v-for="cat in displayCategories" :key="cat" class="category-item">{{ cat }}</span>
-              </span>
-            </div>
-          </div>
-
-          <!-- 作品详情介绍（核心着重展示区） -->
-          <div class="intro-block">
-            <span class="intro-label">作品简介</span>
-            <div v-if="loading && isExplore && !cleanSummary" class="intro-skeleton" aria-hidden="true">
-              <div class="sk-line full" />
-              <div class="sk-line full" />
-              <div class="sk-line med" />
-            </div>
-            <template v-else-if="cleanSummary">
-              <p
-                class="summary"
-                :class="{ 'is-expanded': summaryExpanded && !expanded, 'is-compact': expanded }"
-              >
-                {{ cleanSummary }}
-              </p>
-              <button
-                v-if="summaryIsLong && !expanded"
-                type="button"
-                class="summary-toggle"
-                :aria-expanded="summaryExpanded"
-                @click="summaryExpanded = !summaryExpanded"
-              >
-                {{ summaryExpanded ? '收起' : '展开全文' }}
-              </button>
-            </template>
-            <p v-else class="summary-empty">暂无作品简介</p>
-          </div>
-
-          <div class="slot-area">
-            <!-- 与真实收藏概览、主操作行、次操作行等高对齐的骨架屏，避免加载后跳动 -->
-            <div v-if="loading" class="loading-skeleton" role="status" aria-label="加载中">
-              <div v-if="!isExplore && book.source !== 'doujin'" class="sk-overview">
-                <div class="sk-line short" />
-                <div class="sk-bar" />
-              </div>
-              <div class="sk-actions">
-                <div class="sk-btn primary" />
-                <div class="sk-btn" />
-              </div>
-              <div class="sk-actions sm">
-                <div class="sk-btn wide" />
-                <div v-if="isLocal" class="sk-btn" />
-              </div>
-            </div>
-            <template v-else>
-              <p v-if="problem" class="problem-note" role="alert">
-                <span class="state-badge error">失败</span>
-                <span>{{ problem }}</span>
-                <button class="ghost-inline" @click="load">重试</button>
-              </p>
-              <p v-else-if="!isExplore && !primary.volume" class="problem-note">
-                <span class="state-badge warn">空</span>
-                <span>没有可读文件</span>
-              </p>
-
-              <!-- 卷册收藏概览（100% 真实数据，无嵌套重边框，整行点击展开卷册列表） -->
-              <button
-                v-if="showCollectionOverview"
-                type="button"
-                class="collection-overview"
-                :aria-expanded="expanded"
-                @click="selectVolumes"
-              >
-                <div class="ov-top">
-                  <span class="ov-label">卷册收藏</span>
-                  <span class="ov-count num">
-                    <strong>{{ ownedCount }}</strong>
-                    <span class="ov-total"> / {{ totalCollectionCount }}</span>
-                  </span>
-                  <span v-if="missingCount" class="state-badge warn">缺 {{ missingCount }}</span>
-                  <span v-else-if="unavailableCount" class="state-badge warn">异常 {{ unavailableCount }}</span>
-                  <span class="ov-pct num">{{ collectionPct }}%</span>
-                  <span class="ov-action">{{ expanded ? '收起' : '查看全部' }}</span>
-                </div>
-                <div class="ov-track" aria-hidden="true">
-                  <span :style="{ width: `${collectionPct}%` }" />
-                </div>
-              </button>
-
-              <!-- 阅读进度（仅在有真实阅读卷/进度时展示） -->
-              <div v-if="!isExplore && primary.volume && (latest || book.progress)" class="reading-status">
-                <span class="position">{{ primary.volume.title }} · {{ primary.volume.note }}</span>
-                <div
-                  v-if="book.progress"
-                  class="progress-wrap"
-                  :aria-label="`已读 ${Math.round(book.progress * 100)}%`"
-                >
-                  <div class="progress-track">
-                    <span :style="{ width: `${Math.round(book.progress * 100)}%` }" />
-                  </div>
-                  <span class="progress-pct num">{{ Math.round(book.progress * 100) }}%</span>
-                </div>
-              </div>
-
-              <!-- 主要操作：阅读 / 试读 / 探索推荐快捷搜索 -->
-              <div class="actions actions-primary">
-                <button
-                  v-if="isExplore && book.exploreComicId"
-                  class="read"
-                  @click="emit('navigate', { path: '/explore/detail', query: { id: book.exploreComicId } })"
-                >
-                  <ShelfIcon name="external" :size="13" />
-                  <span>打开探索页</span>
-                </button>
-                <button
-                  v-if="isExplore && canSearch"
-                  class="secondary"
-                  @click="emit('navigate', { path: '/resource', query: { keyword: displayTitle } })"
-                >
-                  <ShelfIcon name="search" :size="13" />
-                  <span>去搜索</span>
-                </button>
-                <button v-if="!isExplore && primary.volume" class="read" @click="read(primary.volume)">
-                  <ShelfIcon name="play" :size="13" />
-                  <span>{{ primary.label }}</span>
-                </button>
-                <button v-if="!isExplore && primary.volume" class="secondary" @click="openTrial">试读</button>
-                <button
-                  v-if="book.source === '115' && !primary.volume"
-                  class="secondary"
-                  @click="emit('navigate', { path: '/manga/115' })"
-                >
-                  打开云书架
-                </button>
-              </div>
-
-              <!-- 内容浏览操作 -->
-              <div
-                v-if="(!isExplore && book.source !== 'doujin' && volumes.length) || isLocal"
-                class="actions actions-secondary"
-              >
-                <button
-                  v-if="!isExplore && book.source !== 'doujin' && volumes.length"
-                  class="ghost-btn"
-                  :aria-expanded="expanded"
-                  @click="selectVolumes"
-                >
-                  {{ expanded ? '收起卷册' : `全部 ${volumes.length} 卷` }}
-                </button>
-                <button
-                  v-if="isLocal"
-                  class="ghost-btn"
-                  @click="emit('navigate', { path: '/manga/detail', query: { id: book.seriesId } })"
-                >
-                  详情
-                </button>
-              </div>
-
-              <!-- 书架操作（弱化与阅读操作分离） -->
-              <div class="actions-shelf">
-                <button class="shelf-btn" :disabled="posterBusy" @click="makePoster">
-                  {{ posterBusy ? '处理中…' : '设为墙面海报' }}
-                </button>
-                <span v-if="actionNotice" class="action-notice" role="status">{{ actionNotice }}</span>
-              </div>
-
-              <!-- 内嵌卷册与缺卷展开区（不套弹窗、无彩色左边框、整行可点） -->
-              <div v-if="expanded" ref="list" class="volume-drawer">
-                <div v-if="gaps.length" class="gaps">
-                  <span class="state-badge warn">缺 {{ gaps.length }}</span>
-                  <template v-if="canSearch">
-                    <button
-                      v-for="gap in gaps"
-                      :key="gap"
-                      class="gap-row"
-                      @click="emit('navigate', { path: '/resource', query: { keyword: `${book.title} ${gap}` } })"
-                    >
-                      <span>{{ gap }}</span>
-                      <small>去搜索</small>
-                    </button>
-                  </template>
-                  <span v-else class="muted">{{ gaps.join('、') }}</span>
-                </div>
-                <div v-if="volumes.length" class="volumes">
-                  <button
-                    v-for="v in volumes"
-                    :key="`${v.cid}:${v.id}`"
-                    :aria-current="primary.volume === v"
-                    :disabled="v.disabled"
-                    @click="read(v)"
-                  >
-                    <span class="vol-title">{{ v.title }}</span>
-                    <small class="num">{{ v.note }}</small>
-                  </button>
-                </div>
-              </div>
-            </template>
-          </div>
-        </section>
-      </div>
+        </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -1098,6 +1826,7 @@ onBeforeUnmount(() => {
   --tone-ink: #111720;
   --sheet: rgba(27, 36, 48, 0.94);
   --sheet-top: rgba(36, 46, 59, 0.96);
+  --menu-bg: #1e2835;
   --stage-glow: rgba(242, 189, 39, 0.09);
   --stage-cool: rgba(74, 108, 158, 0.18);
   --soft: rgba(36, 46, 59, 0.85);
@@ -1126,6 +1855,7 @@ onBeforeUnmount(() => {
   --tone-ink: #fcfdff;
   --sheet: rgba(247, 249, 252, 0.94);
   --sheet-top: rgba(255, 255, 255, 0.96);
+  --menu-bg: #ffffff;
   --stage-glow: rgba(245, 194, 22, 0.12);
   --stage-cool: rgba(19, 71, 154, 0.08);
   --soft: rgba(18, 28, 45, 0.055);
@@ -1170,6 +1900,12 @@ onBeforeUnmount(() => {
   border-radius: 28px;
 }
 
+.sheet-body {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+}
+
 .sheet-paper {
   position: absolute;
   inset: 0;
@@ -1188,6 +1924,27 @@ onBeforeUnmount(() => {
     inset 0 -1px 0 rgba(0, 0, 0, 0.18),
     0 32px 90px rgba(0, 0, 0, 0.52);
   animation: sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.book-swap-next-enter-active,
+.book-swap-next-leave-active,
+.book-swap-prev-enter-active,
+.book-swap-prev-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.book-swap-next-enter-from,
+.book-swap-prev-leave-to {
+  opacity: 0;
+  transform: translateX(18px);
+}
+
+.book-swap-next-leave-to,
+.book-swap-prev-enter-from {
+  opacity: 0;
+  transform: translateX(-18px);
 }
 
 @keyframes scrim-in {
@@ -1238,7 +1995,9 @@ header,
 .actions,
 .controls,
 .trial-bar,
-.trial-pager {
+.trial-pager,
+.match-bar,
+.header-right {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1246,9 +2005,32 @@ header,
 }
 
 header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   padding: 0.78rem 1.15rem;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.02);
+}
+
+header > .nav-btn {
+  justify-self: start;
+}
+
+.header-pos {
+  grid-column: 2;
+  justify-self: center;
+  font-size: var(--mp-text-caption, 0.8125rem);
+  color: var(--muted);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.header-right {
+  grid-column: 3;
+  justify-self: end;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
 }
 
 button {
@@ -1275,7 +2057,7 @@ button {
 }
 
 .nav-btn {
-  padding-inline: 0.78rem 0.9rem;
+  padding-inline: 0.72rem 0.92rem;
   background: var(--soft);
   border-color: var(--line);
 }
@@ -1293,6 +2075,16 @@ button {
   min-block-size: 1.9rem;
   background: transparent;
   border-color: transparent;
+}
+
+.pin-icon {
+  color: var(--muted);
+}
+
+.pin-icon[aria-pressed='true'] {
+  background: var(--tone-soft);
+  border-color: var(--tone);
+  color: var(--tone);
 }
 
 button:hover:not(:disabled),
@@ -1313,26 +2105,6 @@ button:focus-visible {
 button:disabled {
   opacity: 0.38;
   cursor: not-allowed;
-}
-
-.pin {
-  margin-inline-start: auto;
-  color: var(--tone);
-  border-color: rgba(242, 189, 39, 0.28);
-  background: rgba(242, 189, 39, 0.06);
-  padding-inline: 0.9rem;
-}
-
-.pin:hover:not(:disabled) {
-  background: var(--tone-soft);
-  border-color: var(--tone);
-}
-
-.pin[aria-pressed='true'],
-.secondary[aria-pressed='true'] {
-  background: var(--tone-soft);
-  border-color: var(--tone);
-  color: var(--tone);
 }
 
 .content {
@@ -1453,6 +2225,26 @@ button:disabled {
   background: var(--edge-color, #d8c3a4);
 }
 
+.face.front,
+.face.spine,
+.face.back {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.model.is-open .face.front {
+  pointer-events: none;
+}
+
+.model.is-open .face.endpaper {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.dragging .face {
+  cursor: grabbing;
+}
+
 .face :deep(canvas),
 .face img {
   position: absolute;
@@ -1460,6 +2252,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
 }
 
 /* 可绕书脊翻开的前封面铰链 */
@@ -1539,6 +2332,7 @@ button:disabled {
   content: '';
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background:
     linear-gradient(
       90deg,
@@ -1572,6 +2366,7 @@ button:disabled {
   position: absolute;
   inset: 0;
   z-index: 2;
+  pointer-events: none;
   background: linear-gradient(
     125deg,
     rgba(255, 118, 210, 0.22),
@@ -1610,12 +2405,14 @@ button:disabled {
   position: absolute;
   inset-block-start: -1px;
   inset-inline-end: 20%;
-  inline-size: 10px;
-  block-size: 28px;
+  inline-size: 12px;
+  block-size: 32px;
   background: linear-gradient(90deg, #9d322c, #c44a42 48%, #a2342e);
   border-radius: 0 0 1px 1px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
-  z-index: 3;
+  z-index: 4;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .back {
@@ -1633,6 +2430,7 @@ button:disabled {
   content: '';
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 16%,
@@ -1649,6 +2447,7 @@ button:disabled {
   content: '';
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background: repeating-linear-gradient(
     90deg,
     transparent 0 32%,
@@ -1820,6 +2619,17 @@ section {
 
 .hero-main {
   min-width: 0;
+}
+
+.match-state-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.match-by {
+  font-size: var(--mp-text-caption, 0.78rem);
 }
 
 h2 {
@@ -2081,7 +2891,8 @@ small,
 .sk-line,
 .sk-bar,
 .sk-btn,
-.trial-skeleton {
+.trial-skeleton,
+.sk-candidate {
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.05) 75%);
   background-size: 200% 100%;
@@ -2131,6 +2942,11 @@ small,
 
 .sk-btn.wide {
   width: 6.8rem;
+}
+
+.sk-candidate {
+  width: 100%;
+  height: 4.5rem;
 }
 
 .trial-skeleton {
@@ -2235,12 +3051,29 @@ small,
   font-weight: 500;
 }
 
+.subtle-prompt {
+  margin: 0 0 0.75rem;
+  font-size: var(--mp-text-caption, 0.82rem);
+  color: var(--muted);
+}
+
+.match-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.85rem;
+  font-size: var(--mp-text-caption, 0.84rem);
+  color: var(--tone);
+}
+
 .action-notice {
+  margin: 0.6rem 0 0;
   font-size: var(--mp-text-caption, 0.8rem);
   color: var(--tone);
 }
 
-/* 标签仅留给异常状态 */
+/* 状态徽章 */
 .state-badge {
   display: inline-flex;
   align-items: center;
@@ -2262,13 +3095,32 @@ small,
   background: rgba(242, 189, 39, 0.18);
 }
 
+.state-badge.owned {
+  color: #9be4b7;
+  background: rgba(56, 161, 105, 0.22);
+}
+
+.light .state-badge.owned {
+  color: #166534;
+  background: rgba(22, 101, 52, 0.12);
+}
+
+.state-badge.neutral {
+  color: var(--muted);
+  background: var(--soft);
+}
+
 .problem-note {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 0 0 0.9rem;
+  margin: 0 0 0.85rem;
   font-size: var(--mp-text-subbody, 0.875rem);
   color: var(--ink);
+}
+
+.callout-note {
+  font-weight: 500;
 }
 
 .ghost-inline {
@@ -2329,19 +3181,6 @@ small,
   filter: brightness(1.06);
 }
 
-.actions .secondary {
-  background: var(--soft);
-  border: 1px solid var(--line);
-  min-block-size: 2.62rem;
-  padding-inline: 1.18rem;
-  font-weight: 500;
-}
-
-.actions .secondary:hover:not(:disabled) {
-  background: var(--soft-hover);
-  border-color: var(--line-strong);
-}
-
 .actions .ghost-btn {
   background: transparent;
   border: 1px solid var(--line);
@@ -2356,28 +3195,43 @@ small,
   border-color: var(--line-strong);
 }
 
-.actions-shelf {
+.more-wrap {
+  position: relative;
+}
+
+.actions .more-btn {
+  padding-inline: 0.62rem;
+  min-inline-size: 2.25rem;
+}
+
+.more-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 0.4rem);
+  inset-inline-start: 0;
+  z-index: 20;
+  min-inline-size: 11.5rem;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-top: 0.85rem;
+  flex-direction: column;
+  padding: 0.35rem;
+  border-radius: 14px;
+  background: var(--menu-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
-.shelf-btn {
-  min-block-size: 1.95rem;
-  padding-inline: 0.25rem;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: var(--mp-text-caption, 0.8125rem);
+.more-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 9px;
+  min-block-size: 2.2rem;
+  padding-inline: 0.72rem;
+  font-size: var(--mp-text-caption, 0.82rem);
+  white-space: nowrap;
 }
 
-.shelf-btn:hover:not(:disabled) {
-  color: var(--ink);
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+.more-menu button:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: transparent;
 }
 
 .volume-drawer {
@@ -2455,6 +3309,152 @@ small,
   white-space: nowrap;
 }
 
+/* 内联元数据匹配面板 */
+.match-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.35rem 2rem 1.7rem;
+  min-height: min(76vh, 640px);
+}
+
+.match-bar {
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.match-heading {
+  font-size: var(--mp-text-subbody, 0.9rem);
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-search {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.match-input {
+  flex: 1;
+  min-width: 0;
+  min-block-size: 2.5rem;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--mp-text-subbody, 0.88rem);
+}
+
+.match-input:focus-visible {
+  outline: 2px solid var(--tone);
+  outline-offset: 2px;
+}
+
+.match-error {
+  margin: 0;
+}
+
+.match-source-errors {
+  margin: -0.35rem 0 0;
+  font-size: var(--mp-text-caption, 0.78rem);
+  color: var(--muted);
+}
+
+.match-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.match-list {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  max-height: 58vh;
+  border-top: 1px solid var(--line);
+}
+
+.match-row {
+  display: grid;
+  grid-template-columns: 3.1rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 0.7rem 0.55rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+}
+
+.match-row:hover:not(:disabled),
+.match-row:focus-visible {
+  background: var(--soft);
+  border-bottom-color: var(--line);
+}
+
+.match-thumb {
+  width: 3.1rem;
+  height: 4.3rem;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--soft);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.match-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.match-thumb-empty {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.match-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.match-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.match-title-line strong {
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+.match-sub {
+  margin: 0;
+  font-size: var(--mp-text-caption, 0.8rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-apply {
+  font-size: var(--mp-text-caption, 0.8rem);
+  font-weight: 600;
+  color: var(--tone);
+  white-space: nowrap;
+}
+
 /* 试读面板（平铺在主卡片内，无重边框套框） */
 .trial-panel {
   display: grid;
@@ -2511,6 +3511,10 @@ small {
   header {
     padding: 0.55rem 0.7rem;
     gap: 0.3rem;
+  }
+
+  .header-pos {
+    font-size: 0.72rem;
   }
 
   button {
@@ -2571,6 +3575,15 @@ small {
     border-radius: 20px;
     min-height: 0;
   }
+
+  .match-panel {
+    padding: 1rem 1rem 1.2rem;
+  }
+
+  .more-menu {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2586,7 +3599,12 @@ small {
   .sk-line,
   .sk-bar,
   .sk-btn,
-  .trial-skeleton {
+  .sk-candidate,
+  .trial-skeleton,
+  .book-swap-next-enter-active,
+  .book-swap-next-leave-active,
+  .book-swap-prev-enter-active,
+  .book-swap-prev-leave-active {
     animation: none;
     transition: none;
   }

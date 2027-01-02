@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Quality } from '../shelfState'
+import { resolveQuality, type Quality } from '../shelfState'
 import { store } from './layout'
 
 type Brush = CanvasRenderingContext2D
@@ -39,8 +39,9 @@ function cassette(ctx: Brush) {
 
 /** 吊顶底面 UV：左上角在入口左侧，画布向下是世界 -Z；贴图和材质由展厅释放。 */
 export function createCeiling(quality: Quality) {
+  const level = resolveQuality(quality)
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = { low: 512, standard: 768, high: 1024 }[quality]
+  canvas.width = canvas.height = { low: 512, standard: 768, high: 1024 }[level]
   const ctx = canvas.getContext('2d')!
   const w = store.width * 100
   const d = store.depth * 100

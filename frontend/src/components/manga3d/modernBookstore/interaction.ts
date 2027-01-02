@@ -1,18 +1,39 @@
 import * as THREE from 'three'
-import { store, type BookSlot, type DisplayRegion, type Point } from './layout'
-import type { ExploreSort } from '../shelfState'
+import { EXPLORE_SORT_OPTIONS, type ExploreSort } from '../shelfState'
+import {
+  LEFT_BAY_LABELS,
+  store,
+  wallShelf,
+  type BookSlot,
+  type CompanionSpine,
+  type DisplayRegion,
+  type Point,
+} from './layout'
+import type { HoverHighlight } from './materials'
+import {
+  eyeLevel,
+  smartApproachTarget,
+  stepWalk,
+  walkRoute,
+  walkSpeed,
+  walkTarget,
+  type ObstacleBounds,
+  type WalkTarget,
+} from './walking'
 import type { ShelfBookData, ShelfLayoutMode } from '../types'
 
 /** 只在当前来源的内存浏览记录中保留，不写入偏好。 */
 export interface StoreView {
-  region: DisplayRegion | 'overview' | 'leftShelf' | 'rightShelf'
+  region: DisplayRegion | 'overview' | 'leftShelf' | 'rightShelf' | 'wall' | 'standee'
   yaw: number
   pitch: number
   zoom: number
+  bayIndex?: number
+  eye?: Point
 }
 
 const { island, featured } = store
-// 全景以过道为中心；近景正对展台或左右侧书架。
+// 全景以过道为中心；近景正对展台、左右侧书架、后墙或等身立牌。
 const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number; halfWidth: number }> = {
   overview: { eye: [0, 2.85, 4.15], look: [0, 1.35, 0.1], fov: 54, halfWidth: 0.92 },
   island: {
@@ -39,6 +60,40 @@ const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number;
     fov: 50,
     halfWidth: 0.95,
   },
+  wall: {
+    eye: [0, 2.15, store.backZ + 3.05],
+    look: [0, 2.15, store.backZ],
+    fov: 50,
+    halfWidth: 0.95,
+  },
+  standee: {
+    eye: [store.standee.x - 1.05, 1.45, store.standee.z + 2.0],
+    look: [store.standee.x, 1.05, store.standee.z],
+    fov: 48,
+    halfWidth: 0.62,
+  },
+}
+
+const VALID_REGIONS = new Set<StoreView['region']>([
+  'overview',
+  'island',
+  'featured',
+  'leftShelf',
+  'rightShelf',
+  'wall',
+  'standee',
+])
+
+function bayAnchor(index: number) {
+  const bay = Math.max(0, Math.min(wallShelf.bays - 1, Math.trunc(index)))
+  const bayZ = wallShelf.start + (bay + 0.5) * wallShelf.span
+  return {
+    bay,
+    bayZ,
+    eye: [0.35, 1.88, THREE.MathUtils.clamp(bayZ, -0.65, 3.45)] as Point,
+    fov: 46,
+    halfWidth: 0.52,
+  }
 }
 
 function pose(region: StoreView['region'], point?: Point): StoreView {
@@ -52,6 +107,28 @@ function pose(region: StoreView['region'], point?: Point): StoreView {
   }
 }
 
+function tapTolerance(pointerType?: string) {
+  if (pointerType === 'touch') return 12
+  if (pointerType === 'pen') return 6
+  return 5
+}
+
+function formatCompanionHint(entry: CompanionSpine) {
+  const vol = entry.volume
+  const state = vol.gap
+    ? '缺卷待补'
+    : vol.disabled
+      ? vol.issue
+        ? `不可用 · ${vol.issue}`
+        : '暂不可用'
+      : vol.finished || (vol.progress != null && vol.progress >= 1)
+        ? '已读'
+        : vol.progress != null && vol.progress > 0
+          ? `阅读 ${Math.round(vol.progress * 100)}%`
+          : '可阅读'
+  return `${entry.slot.book.title} · ${vol.label} · ${state}`
+}
+
 interface Controls {
   canvas: HTMLCanvasElement
   camera: THREE.PerspectiveCamera
@@ -59,6 +136,12 @@ interface Controls {
   scene: THREE.Scene
   invalidate: () => void
   instant?: boolean
+  still?: boolean
+  sensitivity?: number
+  previewing?: boolean
+  walking?: boolean
+  standeeBounds?: ObstacleBounds | null
+  bayLabels?: readonly string[]
   hover: (book: ShelfBookData | null) => void
   select: (book: ShelfBookData, view: StoreView) => void
   openSpine?: (book?: ShelfBookData) => void
@@ -66,9 +149,23 @@ interface Controls {
   openWall?: () => void
   openStandee?: () => void
   changeExploreSort?: (sort: ExploreSort) => void
+  onCategory?: (index: number) => void
+  onToggleFeatured?: () => void
+  hint?: (text: string) => void
+  quick?: (book: ShelfBookData, coords: { x: number; y: number }) => void
+  setHoverHighlight?: (target: HoverHighlight | null) => boolean
+  regionChange?: (region: StoreView['region']) => void
+  onWalkingChange?: (walking: boolean) => void
 }
 
-type HitRegion = StoreView['region'] | 'spine' | 'wall' | 'standee'
+type PickResult =
+  | { kind: 'book'; mesh: THREE.Mesh; book: ShelfBookData }
+  | { kind: 'companion'; entry: CompanionSpine; sideShelf: 'leftShelf' | 'rightShelf' }
+  | { kind: 'bay'; index: number }
+  | { kind: 'featuredToggle' }
+  | { kind: 'sort'; sort: ExploreSort; index: number }
+  | { kind: 'canopyLeft' }
+  | { kind: 'region'; region: StoreView['region']; point: THREE.Vector3 }
 
 interface CameraPose {
   eye: THREE.Vector3
@@ -88,6 +185,15 @@ interface Flight {
   parked?: boolean
 }
 
+function findRegion(obj: THREE.Object3D | null): string | undefined {
+  let curr = obj
+  while (curr) {
+    if (typeof curr.userData.region === 'string') return curr.userData.region
+    curr = curr.parent
+  }
+  return undefined
+}
+
 export function createInteraction({
   canvas,
   camera,
@@ -95,33 +201,89 @@ export function createInteraction({
   targets,
   invalidate,
   instant = false,
+  still = false,
+  sensitivity = 1,
+  previewing = false,
+  walking = false,
+  standeeBounds = null,
+  bayLabels: initialBayLabels,
   hover,
   select,
-  openSpine,
-  openDisplay,
-  openWall,
-  openStandee,
   changeExploreSort,
+  onCategory,
+  onToggleFeatured,
+  hint,
+  quick,
+  setHoverHighlight,
+  regionChange,
+  onWalkingChange,
 }: Controls) {
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
   const pointers = new Map<number, THREE.Vector2>()
   const origin = new THREE.Vector2()
   const eye = new THREE.Vector3()
-  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-  const skipMotion = () => instant || motion?.matches
+  const motion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined
+
+  let isStill = still
+  let isInstant = instant
+  let isPreviewing = previewing
+  let isWalking = walking
+  let orbitSensitivity = THREE.MathUtils.clamp(sensitivity, 0.5, 2)
+  let currentStandeeBounds: ObstacleBounds | null = standeeBounds
+  let bayLabels: readonly string[] = initialBayLabels?.length ? initialBayLabels : LEFT_BAY_LABELS
+
+  const skipMotion = () => isStill || isInstant || !!motion?.matches
+
   let flight: Flight | undefined
   let heldId: string | undefined
   let dragged = false
   let hovered: THREE.Mesh | undefined
+  let hoveredBook: ShelfBookData | null = null
+  let lastHint = ''
   let view = pose('overview')
+  let lastRegion: StoreView['region'] = view.region
+  let preWalkView: StoreView | undefined
+  let walkPath: THREE.Vector3[] = []
+  let walkEndLook: { yaw: number; pitch: number } | undefined
+  const walkPos = new THREE.Vector3(0, eyeLevel, 3.25)
+  const keysDown = new Set<string>()
+  let longPressTimer: number | undefined
+  let longPressPointer: number | undefined
+  let longPressed = false
   let yaw = view.yaw,
     pitch = view.pitch,
     fov = 0
+
   const slot = (mesh: THREE.Mesh) => mesh.userData.slot as BookSlot
 
+  function cloneView(v: StoreView): StoreView {
+    return { ...v, ...(v.eye ? { eye: [...v.eye] as Point } : {}) }
+  }
+
+  function emitRegion(next: StoreView['region']) {
+    if (next === lastRegion) return
+    lastRegion = next
+    regionChange?.(next)
+  }
+
+  function emitHint(text: string) {
+    if (text === lastHint) return
+    lastHint = text
+    hint?.(text)
+  }
+
+  function anchorFor(v: StoreView) {
+    if (v.eye) return { eye: v.eye, fov: 56, halfWidth: 0.92 }
+    if (v.region === 'leftShelf' && v.bayIndex != null) {
+      const bay = bayAnchor(v.bayIndex)
+      return { eye: bay.eye, fov: bay.fov, halfWidth: bay.halfWidth }
+    }
+    return views[v.region]
+  }
+
   function viewFov() {
-    const anchor = views[view.region]
+    const anchor = anchorFor(view)
     // 竖屏按水平视野反推垂直视角，避免裁掉两侧的书。
     const fit = THREE.MathUtils.radToDeg(2 * Math.atan(anchor.halfWidth / camera.aspect))
     return THREE.MathUtils.clamp(Math.max(anchor.fov, fit) / view.zoom, 13, 135)
@@ -139,7 +301,7 @@ export function createInteraction({
   }
 
   function restingPose(): CameraPose {
-    return { eye: new THREE.Vector3(...views[view.region].eye), yaw: view.yaw, pitch: view.pitch, fov: viewFov() }
+    return { eye: new THREE.Vector3(...anchorFor(view).eye), yaw: view.yaw, pitch: view.pitch, fov: viewFov() }
   }
 
   function closePose(mode: ShelfLayoutMode, id: string): (CameraPose & { bookId: string }) | undefined {
@@ -224,51 +386,212 @@ export function createInteraction({
     }
   }
 
+  function clearLongPress() {
+    if (longPressTimer !== undefined) {
+      window.clearTimeout(longPressTimer)
+      longPressTimer = undefined
+    }
+    longPressPointer = undefined
+  }
+
   function hold(id?: string) {
     if (id === heldId) return
     heldId = id
     if (id) {
+      clearLongPress()
       highlight()
       flight = undefined
+      walkPath = []
+      walkEndLook = undefined
     }
     invalidate()
   }
 
-  function highlight(hit?: THREE.Mesh | HitRegion | { companion: ShelfBookData; x: number } | { exploreSort: ExploreSort }) {
-    canvas.style.cursor = hit ? 'pointer' : 'grab'
-    if (hit && typeof hit === 'object' && 'exploreSort' in hit) {
-      if (hovered) {
-        hovered = undefined
-        hover(null)
+  function highlight(res?: PickResult) {
+    if (isPreviewing) {
+      res = undefined
+    }
+    let nextMesh: THREE.Mesh | undefined
+    let nextBook: ShelfBookData | null = null
+    let nextMaterial: HoverHighlight | null = null
+    let nextHint = ''
+    let nextCursor = isWalking ? 'pointer' : 'grab'
+
+    if (res) {
+      nextCursor = 'pointer'
+      switch (res.kind) {
+        case 'book':
+          nextMesh = res.mesh
+          nextBook = res.book
+          break
+        case 'companion':
+          nextBook = { ...res.entry.slot.book, selectedVolume: res.entry.volume }
+          nextHint = formatCompanionHint(res.entry)
+          break
+        case 'bay': {
+          const label = bayLabels[res.index]?.trim() || LEFT_BAY_LABELS[res.index] || `0${res.index + 1}`
+          nextMaterial = { kind: 'bay', index: res.index }
+          nextHint = `分类：${label} · 点击查看该分类`
+          break
+        }
+        case 'featuredToggle':
+          nextMaterial = { kind: 'featuredToggle' }
+          nextHint = '02 展台 · 点击切换继续阅读 / 个人精选'
+          break
+        case 'sort': {
+          const opt = EXPLORE_SORT_OPTIONS[res.index]
+          nextMaterial = { kind: 'sort', index: res.index }
+          nextHint = `排序：${opt?.label ?? res.sort}`
+          break
+        }
+        case 'canopyLeft':
+          nextMaterial = { kind: 'canopyLeft' }
+          nextHint = '左侧书架 · 点击靠近查看'
+          break
+        case 'region':
+          if (res.region === 'wall') {
+            nextMaterial = { kind: 'wall' }
+            nextHint = '后墙布置 · 点击查看海报与墙贴'
+          } else if (res.region === 'standee') {
+            nextMaterial = { kind: 'standee' }
+            nextHint = '等身立牌 · 点击查看与调整'
+          } else if (res.region === 'leftShelf') {
+            nextHint = '左侧书架 · 点击靠近查看'
+          } else if (res.region === 'rightShelf') {
+            nextHint = '右侧未刮削书架 · 点击靠近查看'
+          } else if (res.region === 'island') {
+            nextMaterial = { kind: 'island' }
+            nextHint = '01 漫画推荐 · 点击俯视查看'
+          } else if (res.region === 'featured') {
+            nextMaterial = { kind: 'featured' }
+            nextHint = '02 继续阅读 · 点击正视查看'
+          } else if (res.region === 'overview') {
+            nextCursor = isWalking ? 'pointer' : 'grab'
+            nextHint = isWalking ? '地板 · 点击移动到此处' : ''
+          }
+          break
       }
-      invalidate()
-      return
+    } else {
+      nextCursor = 'grab'
     }
-    if (hit && typeof hit === 'object' && 'companion' in hit) {
-      if (hovered) hovered = undefined
-      hover(hit.companion)
+
+    canvas.style.cursor = nextCursor
+    const matChanged = setHoverHighlight?.(nextMaterial) ?? false
+    emitHint(nextHint)
+    if (hovered !== nextMesh || hoveredBook !== nextBook) {
+      hovered = nextMesh
+      hoveredBook = nextBook
+      hover(nextBook)
       invalidate()
-      return
+    } else if (matChanged) {
+      invalidate()
     }
-    const mesh = typeof hit === 'string' ? undefined : hit
-    if (hovered === mesh) return
-    hovered = mesh
-    hover(mesh ? slot(mesh).book : null)
-    invalidate()
   }
 
   function navigate(next: StoreView, snap = false) {
     highlight()
     flight = undefined
-    view = { ...next }
+    walkPath = []
+    walkEndLook = undefined
+    view = cloneView(next)
+    if (view.eye) walkPos.fromArray(view.eye)
+    emitRegion(view.region)
     if (snap) {
-      camera.position.set(...views[view.region].eye)
+      camera.position.set(...anchorFor(view).eye)
       yaw = view.yaw
       pitch = view.pitch
       fov = viewFov()
       applyCamera()
     }
     invalidate()
+  }
+
+  function walkTo(
+    target: WalkTarget,
+    targetRegion?: StoreView['region'],
+    targetYaw?: number,
+    targetPitch?: number,
+    bayIndex?: number,
+  ) {
+    highlight()
+    flight = undefined
+    const safeStart = walkTarget(walkPos.x, walkPos.z, currentStandeeBounds)
+    walkPos.set(safeStart.x, eyeLevel, safeStart.z)
+    walkPath = walkRoute(walkPos, target, currentStandeeBounds)
+    walkEndLook = targetYaw != null && targetPitch != null ? { yaw: targetYaw, pitch: targetPitch } : undefined
+    if (targetYaw != null) view.yaw = targetYaw
+    if (targetPitch != null) view.pitch = targetPitch
+    view.bayIndex = bayIndex
+    if (targetRegion) {
+      view.region = targetRegion
+      emitRegion(targetRegion)
+    }
+    invalidate()
+  }
+
+  function goCategory(index: number) {
+    const bay = Math.max(0, Math.min(wallShelf.bays - 1, Math.trunc(index)))
+    if (isWalking) {
+      const target = smartApproachTarget('leftShelf', bay, currentStandeeBounds)
+      walkTo(target, 'leftShelf', target.yaw, target.pitch, bay)
+      return
+    }
+    const anchor = bayAnchor(bay)
+    const delta = new THREE.Vector3(-3.65, 1.72, anchor.bayZ).sub(new THREE.Vector3(...anchor.eye))
+    navigate({
+      region: 'leftShelf',
+      bayIndex: bay,
+      yaw: Math.atan2(-delta.x, -delta.z),
+      pitch: Math.atan2(delta.y, Math.hypot(delta.x, delta.z)),
+      zoom: 1,
+    })
+  }
+
+  function setWalking(active: boolean) {
+    if (active === isWalking) return
+    highlight()
+    flight = undefined
+    walkPath = []
+    walkEndLook = undefined
+    keysDown.clear()
+    if (active) {
+      preWalkView = cloneView(view)
+      isWalking = true
+      const start = fov
+        ? walkTarget(camera.position.x, camera.position.z, currentStandeeBounds)
+        : walkTarget(0, 3.25, currentStandeeBounds)
+      walkPos.set(start.x, eyeLevel, start.z)
+      view = {
+        ...view,
+        region: 'overview',
+        bayIndex: undefined,
+        eye: [start.x, eyeLevel, start.z],
+        pitch: THREE.MathUtils.clamp(fov ? pitch : view.pitch, -0.65, 0.55),
+        zoom: 1,
+      }
+      emitRegion(view.region)
+      onWalkingChange?.(true)
+      invalidate()
+    } else {
+      isWalking = false
+      const restoreTarget = preWalkView
+      preWalkView = undefined
+      onWalkingChange?.(false)
+      if (restoreTarget) navigate(restoreTarget)
+      else navigate(pose('overview'))
+    }
+  }
+
+  function back(): boolean {
+    if (isWalking) {
+      setWalking(false)
+      return true
+    }
+    if (view.region !== 'overview') {
+      navigate(pose('overview'))
+      return true
+    }
+    return false
   }
 
   function focus(id: string) {
@@ -283,13 +606,20 @@ export function createInteraction({
 
   function update(dt: number, now = performance.now()) {
     const reduced = skipMotion() || !!heldId
-    const t = reduced ? 1 : 1 - Math.exp(-dt * 9)
+    const t = reduced ? 1 : 1 - Math.exp(-Math.max(0, dt) * 9)
     let moving = false
     function ease(a: number, b: number) {
       if (Math.abs(a - b) < 0.0001 || reduced) return b
       moving = true
       return a + (b - a) * t
     }
+    function easeAngle(a: number, b: number) {
+      const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a))
+      if (Math.abs(diff) < 0.0001 || reduced) return b
+      moving = true
+      return a + diff * t
+    }
+
     if (flight) {
       const { from, to, start, duration } = flight
       const progress = reduced ? 1 : THREE.MathUtils.clamp((now - start) / duration, 0, 1)
@@ -301,17 +631,85 @@ export function createInteraction({
       fov = THREE.MathUtils.lerp(from.fov, to.fov, amount)
       if (progress < 1) moving = true
       else flight.finished = true
+    } else if (isWalking && !heldId) {
+      let forward = 0
+      let strafe = 0
+      if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) forward += 1
+      if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) forward -= 1
+      if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) strafe += 1
+      if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) strafe -= 1
+
+      if (forward || strafe) {
+        walkPath = []
+        walkEndLook = undefined
+        const step = stepWalk(walkPos, yaw, forward, strafe, Math.max(dt, 0.016), currentStandeeBounds)
+        walkPos.set(step.x, eyeLevel, step.z)
+        camera.position.copy(walkPos)
+        view.eye = [walkPos.x, eyeLevel, walkPos.z]
+        moving = true
+      } else if (walkPath.length) {
+        if (reduced) {
+          const dest = walkPath[walkPath.length - 1]
+          walkPos.copy(dest)
+          walkPath = []
+        } else {
+          let budget = walkSpeed * Math.max(dt, 0)
+          while (walkPath.length && budget > 0) {
+            const nextPt = walkPath[0]
+            const dx = nextPt.x - walkPos.x
+            const dz = nextPt.z - walkPos.z
+            const dist = Math.hypot(dx, dz)
+            if (dist <= budget || dist < 0.001) {
+              walkPos.set(nextPt.x, eyeLevel, nextPt.z)
+              walkPath.shift()
+              budget -= dist
+            } else {
+              walkPos.x += (dx / dist) * budget
+              walkPos.z += (dz / dist) * budget
+              budget = 0
+            }
+          }
+          if (walkPath.length) moving = true
+        }
+        const safe = walkTarget(walkPos.x, walkPos.z, currentStandeeBounds)
+        walkPos.set(safe.x, eyeLevel, safe.z)
+        camera.position.copy(walkPos)
+        view.eye = [walkPos.x, eyeLevel, walkPos.z]
+        if (walkEndLook) {
+          yaw = easeAngle(yaw, walkEndLook.yaw)
+          pitch = ease(pitch, walkEndLook.pitch)
+          if (!walkPath.length && Math.abs(Math.atan2(Math.sin(walkEndLook.yaw - yaw), Math.cos(walkEndLook.yaw - yaw))) < 0.001) {
+            walkEndLook = undefined
+          }
+        } else {
+          yaw = easeAngle(yaw, view.yaw)
+          pitch = ease(pitch, view.pitch)
+        }
+      } else {
+        const safe = walkTarget(walkPos.x, walkPos.z, currentStandeeBounds)
+        walkPos.set(safe.x, eyeLevel, safe.z)
+        view.eye = [walkPos.x, eyeLevel, walkPos.z]
+        if (!fov || camera.position.distanceToSquared(walkPos) < 0.000001 || reduced) camera.position.copy(walkPos)
+        else {
+          camera.position.lerp(walkPos, t)
+          moving = true
+        }
+        yaw = easeAngle(yaw, view.yaw)
+        pitch = ease(pitch, view.pitch)
+      }
+      fov = fov ? ease(fov, viewFov()) : viewFov()
     } else if (!heldId || !fov) {
-      eye.set(...views[view.region].eye)
+      eye.set(...anchorFor(view).eye)
       if (!fov || camera.position.distanceToSquared(eye) < 0.000001 || reduced) camera.position.copy(eye)
       else {
         camera.position.lerp(eye, t)
         moving = true
       }
-      yaw = ease(yaw, view.yaw)
+      yaw = easeAngle(yaw, view.yaw)
       pitch = ease(pitch, view.pitch)
       fov = fov ? ease(fov, viewFov()) : viewFov()
     }
+
     applyCamera()
     let booksMoved = false
     for (const mesh of targets) {
@@ -335,37 +733,115 @@ export function createInteraction({
     return booksMoved
   }
 
-  function pick(e: PointerEvent) {
+  function pickAt(clientX: number, clientY: number): PickResult | undefined {
     const rect = canvas.getBoundingClientRect()
-    cursor.set((2 * (e.clientX - rect.left)) / rect.width - 1, 1 - (2 * (e.clientY - rect.top)) / rect.height)
+    if (!rect.width || !rect.height) return
+    cursor.set((2 * (clientX - rect.left)) / rect.width - 1, 1 - (2 * (clientY - rect.top)) / rect.height)
     ray.setFromCamera(cursor, camera)
-    // 只处理最前面的实体，柜门和台面共享父组上的区域标记。
-    const hit = ray.intersectObjects(scene.children, true)[0]
+    const hits = ray.intersectObjects(scene.children, true)
+    const hit = hits.find(
+      item => !(item.object instanceof THREE.Mesh && item.object.userData.slot && slot(item.object).book.id === heldId),
+    )
     const first = hit?.object
-    if (!first) return
+    if (!first || !hit) return
     if (first.userData.exploreSort) {
-      return { exploreSort: first.userData.exploreSort as ExploreSort }
+      const sort = first.userData.exploreSort as ExploreSort
+      const index = EXPLORE_SORT_OPTIONS.findIndex(opt => opt.value === sort)
+      return { kind: 'sort', sort, index }
     }
-    if (first instanceof THREE.Mesh && first.userData.companionSlots && hit.faceIndex != null) {
+    if (first.userData.featuredToggle) {
+      return { kind: 'featuredToggle' }
+    }
+    if (typeof first.userData.bayIndex === 'number') {
+      return { kind: 'bay', index: first.userData.bayIndex }
+    }
+    if (first.userData.canopyLeft) {
+      return { kind: 'canopyLeft' }
+    }
+    if (first instanceof THREE.Mesh && Array.isArray(first.userData.companionSlots) && hit.faceIndex != null) {
       const idx = Math.floor(hit.faceIndex / 12)
-      const entry = first.userData.companionSlots[idx] as { slot?: BookSlot } | undefined
-      if (entry?.slot) return { companion: entry.slot.book, x: hit.point.x }
+      const entry = first.userData.companionSlots[idx] as CompanionSpine | undefined
+      if (entry?.slot) {
+        const sideShelf = (entry.side ?? (hit.point.x < 0 ? -1 : 1)) < 0 ? 'leftShelf' : 'rightShelf'
+        return { kind: 'companion', entry, sideShelf }
+      }
     }
-    if (first instanceof THREE.Mesh && first.userData.slot) return first
-    const region = (first.userData.region ?? first.parent?.userData.region) as HitRegion | undefined
-    if (region === 'spine' && e.type === 'pointerup') {
-      const sideShelf = hit.point.x < 0 ? 'leftShelf' : 'rightShelf'
-      if (view.region !== sideShelf) return sideShelf
-      // 已在当前侧书架正视视角时，点到空层板找同侧最近的一本书。
-      const nearest = scene.children
-        .filter(
-          (item): item is THREE.Mesh =>
-            item instanceof THREE.Mesh && item.userData.wallBook && item.position.x * hit.point.x > 0,
-        )
-        .sort((a, b) => a.position.distanceToSquared(hit.point) - b.position.distanceToSquared(hit.point))[0]
-      if (nearest) return nearest
+    if (first instanceof THREE.Mesh && first.userData.slot) {
+      return { kind: 'book', mesh: first, book: slot(first).book }
     }
-    return region
+    const rawRegion = findRegion(first)
+    if (rawRegion === 'spine') {
+      return { kind: 'region', region: hit.point.x < 0 ? 'leftShelf' : 'rightShelf', point: hit.point.clone() }
+    }
+    if (rawRegion && VALID_REGIONS.has(rawRegion as StoreView['region'])) {
+      return { kind: 'region', region: rawRegion as StoreView['region'], point: hit.point.clone() }
+    }
+    return undefined
+  }
+
+  function bookFromPick(res?: PickResult): ShelfBookData | null {
+    if (!res) return null
+    if (res.kind === 'book') return res.book
+    if (res.kind === 'companion') return { ...res.entry.slot.book, selectedVolume: res.entry.volume }
+    return null
+  }
+
+  function handleClick(res?: PickResult) {
+    if (isPreviewing || !res) return
+    switch (res.kind) {
+      case 'sort':
+        changeExploreSort?.(res.sort)
+        return
+      case 'featuredToggle':
+        onToggleFeatured?.()
+        return
+      case 'bay':
+        goCategory(res.index)
+        onCategory?.(res.index)
+        return
+      case 'canopyLeft':
+        if (isWalking) {
+          const target = smartApproachTarget('leftShelf', undefined, currentStandeeBounds)
+          walkTo(target, 'leftShelf', target.yaw, target.pitch)
+        } else if (view.region !== 'leftShelf') {
+          navigate(pose('leftShelf'))
+        }
+        return
+      case 'book':
+        select(res.book, cloneView(view))
+        return
+      case 'companion': {
+        const nearCompanion =
+          view.region === res.sideShelf ||
+          (isWalking && camera.position.distanceTo(new THREE.Vector3(...res.entry.position)) < 3.0)
+        if (nearCompanion) {
+          select({ ...res.entry.slot.book, selectedVolume: res.entry.volume }, cloneView(view))
+        } else if (isWalking) {
+          const target = smartApproachTarget(res.sideShelf, res.entry.slot.book.bayIndex, currentStandeeBounds)
+          walkTo(target, res.sideShelf, target.yaw, target.pitch, res.entry.slot.book.bayIndex)
+        } else {
+          navigate(pose(res.sideShelf))
+        }
+        return
+      }
+      case 'region': {
+        if (res.region === 'overview') {
+          if (isWalking) {
+            walkTo(walkTarget(res.point.x, res.point.z, currentStandeeBounds), 'overview')
+          } else {
+            navigate(pose('overview'))
+          }
+          return
+        }
+        if (isWalking) {
+          const target = smartApproachTarget(res.region, undefined, currentStandeeBounds)
+          walkTo(target, res.region, target.yaw, target.pitch)
+        } else if (view.region !== res.region) {
+          navigate(pose(res.region))
+        }
+        return
+      }
+    }
   }
 
   function zoom(factor: number) {
@@ -373,99 +849,129 @@ export function createInteraction({
     view.zoom = THREE.MathUtils.clamp(view.zoom * factor, 0.78, 6)
     invalidate()
   }
+
   function wheel(e: WheelEvent) {
     if (heldId || flight?.done) return
     flight = undefined
+    walkPath = []
+    walkEndLook = undefined
     e.preventDefault()
     zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0015)))
   }
+
   function down(e: PointerEvent) {
     if (heldId || flight?.done || e.button !== 0 || pointers.size >= 2) return
     flight = undefined
-    canvas.setPointerCapture(e.pointerId)
+    walkPath = []
+    walkEndLook = undefined
+    longPressed = false
+    clearLongPress()
+    canvas.setPointerCapture?.(e.pointerId)
     pointers.set(e.pointerId, new THREE.Vector2(e.clientX, e.clientY))
     dragged = pointers.size > 1
     origin.set(e.clientX, e.clientY)
+    if (e.pointerType === 'touch' && pointers.size === 1 && !isPreviewing) {
+      const book = bookFromPick(pickAt(e.clientX, e.clientY))
+      if (book) {
+        const px = e.clientX
+        const py = e.clientY
+        longPressPointer = e.pointerId
+        longPressTimer = window.setTimeout(() => {
+          longPressTimer = undefined
+          if (longPressPointer !== e.pointerId || dragged || isPreviewing || heldId) return
+          longPressed = true
+          quick?.(book, { x: px, y: py })
+        }, 500)
+      }
+    }
   }
+
   function move(e: PointerEvent) {
     if (heldId || flight) return
     const point = pointers.get(e.pointerId)
     if (!point) {
-      if (!pointers.size && e.pointerType === 'mouse') highlight(pick(e))
+      if (!pointers.size && e.pointerType === 'mouse') highlight(pickAt(e.clientX, e.clientY))
       return
     }
     const other = [...pointers.values()].find(p => p !== point)
     if (other) {
+      clearLongPress()
       const before = point.distanceTo(other)
       point.set(e.clientX, e.clientY)
       if (before > 1) zoom(point.distanceTo(other) / before)
       return
     }
-    if (!dragged && Math.hypot(origin.x - e.clientX, origin.y - e.clientY) < 5) return
+    const tol = tapTolerance(e.pointerType)
+    if (Math.hypot(origin.x - e.clientX, origin.y - e.clientY) > tol) {
+      clearLongPress()
+    }
+    if (!dragged && Math.hypot(origin.x - e.clientX, origin.y - e.clientY) < tol) return
     dragged = true
     highlight()
-    const scale = (camera.fov * Math.PI) / 180 / Math.max(1, canvas.clientHeight)
-    const center = pose(view.region).yaw
-    view.yaw = THREE.MathUtils.clamp(view.yaw + (e.clientX - point.x) * scale, center - 1.43, center + 1.43)
-    view.pitch = THREE.MathUtils.clamp(view.pitch + (e.clientY - point.y) * scale, -1.55, 0.74)
+    const scale = ((camera.fov * Math.PI) / 180 / Math.max(1, canvas.clientHeight)) * orbitSensitivity
+    if (isWalking) {
+      view.yaw = view.yaw + (e.clientX - point.x) * scale
+      view.pitch = THREE.MathUtils.clamp(view.pitch + (e.clientY - point.y) * scale, -1.1, 0.72)
+    } else {
+      const center = pose(view.region).yaw
+      view.yaw = THREE.MathUtils.clamp(view.yaw + (e.clientX - point.x) * scale, center - 1.43, center + 1.43)
+      view.pitch = THREE.MathUtils.clamp(view.pitch + (e.clientY - point.y) * scale, -1.55, 0.74)
+    }
     point.set(e.clientX, e.clientY)
     invalidate()
   }
+
   function end(e: PointerEvent) {
     if (!pointers.delete(e.pointerId)) return
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
+    if (longPressPointer === e.pointerId) clearLongPress()
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture?.(e.pointerId)
     highlight()
+    const suppress = longPressed
+    if (pointers.size === 0) longPressed = false
     if (
       heldId ||
       flight ||
+      suppress ||
       e.type !== 'pointerup' ||
       dragged ||
-      Math.hypot(origin.x - e.clientX, origin.y - e.clientY) >= 5
+      Math.hypot(origin.x - e.clientX, origin.y - e.clientY) >= tapTolerance(e.pointerType)
     )
       return
-    const hit = pick(e)
-    if (hit && typeof hit === 'object' && 'exploreSort' in hit) {
-      const sort = hit.exploreSort
-      if (sort) changeExploreSort?.(sort)
-      return
+    handleClick(pickAt(e.clientX, e.clientY))
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    if (isPreviewing || heldId) return
+    const book = bookFromPick(pickAt(e.clientX, e.clientY))
+    if (!book) return
+    e.preventDefault()
+    quick?.(book, { x: e.clientX, y: e.clientY })
+  }
+
+  function isEditableTarget(target: EventTarget | null) {
+    if (!(target instanceof HTMLElement)) return false
+    if (target.isContentEditable) return true
+    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true
+    return Boolean(target.closest('dialog[open]'))
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!isWalking || isPreviewing || heldId || isEditableTarget(e.target)) return
+    if (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD' || e.code.startsWith('Arrow')) {
+      keysDown.add(e.code)
+      walkPath = []
+      walkEndLook = undefined
+      e.preventDefault()
+      invalidate()
     }
-    if (hit === 'spine') openSpine?.()
-    else if (hit === 'wall') {
-      if (skipMotion() || !fov || !openWall) {
-        openWall?.()
-        return
-      }
-      // 沿中央过道平滑推近后墙，到达正视近景后再淡入贴纸墙编辑器。
-      const wallFov = THREE.MathUtils.clamp(
-        Math.max(50, THREE.MathUtils.radToDeg(2 * Math.atan(0.95 / Math.max(0.4, camera.aspect)))),
-        42,
-        92,
-      )
-      const targetPose: CameraPose = {
-        eye: new THREE.Vector3(0, 2.15, store.backZ + 3.05),
-        yaw: 0,
-        pitch: 0,
-        fov: wallFov,
-      }
-      fly(currentPose(), targetPose, 420, () => {
-        flight = undefined
-        openWall()
-      })
-    } else if (hit === 'standee') openStandee?.()
-    else if (hit && typeof hit === 'object' && 'companion' in hit) {
-      const sideShelf = hit.x < 0 ? 'leftShelf' : 'rightShelf'
-      if (view.region === sideShelf) openSpine?.(hit.companion)
-      else navigate(pose(sideShelf))
-    } else if (hit === 'island' || hit === 'featured') {
-      // 首次点击先将镜头移至对应展台的俯视图/正视图，已在该展台视角时再次点击才切换模式。
-      if (view.region === hit && openDisplay) openDisplay(hit)
-      else navigate(pose(hit))
-    } else if (typeof hit === 'string') navigate(pose(hit))
-    else if (hit?.userData.wallBook) {
-      const sideShelf = hit.position.x < 0 ? 'leftShelf' : 'rightShelf'
-      if (view.region === sideShelf) openSpine?.(slot(hit).book)
-      else navigate(pose(sideShelf))
-    } else if (hit) select(slot(hit).book, { ...view })
+  }
+
+  function onKeyup(e: KeyboardEvent) {
+    keysDown.delete(e.code)
+  }
+
+  function onBlur() {
+    keysDown.clear()
   }
 
   const listeners = new AbortController()
@@ -477,6 +983,11 @@ export function createInteraction({
   canvas.addEventListener('lostpointercapture', end, { signal })
   canvas.addEventListener('pointerleave', () => highlight(), { signal })
   canvas.addEventListener('wheel', wheel, { signal, passive: false })
+  canvas.addEventListener('contextmenu', onContextMenu, { signal })
+  window.addEventListener('keydown', onKeydown, { signal })
+  window.addEventListener('keyup', onKeyup, { signal })
+  window.addEventListener('blur', onBlur, { signal })
+
   return {
     update,
     afterDraw() {
@@ -497,10 +1008,47 @@ export function createInteraction({
     hold,
     focus,
     go: (region: StoreView['region']) => navigate(pose(region)),
+    goCategory,
+    back,
     restore: (saved: StoreView) => navigate(saved, true),
-    snapshot: () => ({ ...view }),
+    snapshot: () => cloneView(view),
+    setWalking,
+    setPreviewing(active: boolean) {
+      if (isPreviewing === active) return
+      isPreviewing = active
+      if (active) {
+        clearLongPress()
+        keysDown.clear()
+        highlight()
+      }
+    },
+    setStill(nextStill: boolean) {
+      isStill = nextStill
+    },
+    setInstant(nextInstant: boolean) {
+      isInstant = nextInstant
+    },
+    setSensitivity(sens: number) {
+      orbitSensitivity = THREE.MathUtils.clamp(sens, 0.5, 2)
+    },
+    setStandeeBounds(bounds: ObstacleBounds | null) {
+      currentStandeeBounds = bounds
+      if (isWalking) {
+        const clamped = walkTarget(walkPos.x, walkPos.z, currentStandeeBounds)
+        if (clamped.x !== walkPos.x || clamped.z !== walkPos.z) {
+          walkPos.set(clamped.x, eyeLevel, clamped.z)
+          view.eye = [clamped.x, eyeLevel, clamped.z]
+          invalidate()
+        }
+      }
+    },
+    setBayLabels(labels: readonly string[]) {
+      bayLabels = labels.length ? labels : LEFT_BAY_LABELS
+    },
     dispose() {
       flight = undefined
+      clearLongPress()
+      keysDown.clear()
       listeners.abort()
       pointers.clear()
       highlight()

@@ -7,7 +7,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response as ImageResponse
@@ -21,12 +21,15 @@ from app.application.manga.bangumi import BangumiError
 from app.application.manga.parser import IMAGE_EXTENSIONS, MANGA_ARCHIVE_EXTENSIONS, natural_sort_key
 from app.application.manga.reader import ReaderError
 from app.application.manga.settings import U115MangaDir, load_manga_settings, save_manga_settings
+from app.application.manga.shelf_matching import parse_id_list
 from app.application.manga.u115_cover import scrape_cover
 from app.application.manga.u115_index import (
     clear_index,
     cloud_id,
     get_index_status,
+    get_indexed_recent,
     get_indexed_series_detail,
+    get_indexed_volumes_batch,
     list_indexed_series,
     prune_removed_roots,
     u115_account,
@@ -264,6 +267,32 @@ def index_sync(payload: IndexSyncPayload | None = None) -> Response[dict]:
     return Response(success=True, message='已加入 115 索引更新队列', data=data)
 
 
+class U115VolumesBatchRequest(BaseModel):
+    """
+    批量查询 115 索引系列真实卷册清单的请求体。
+    """
+
+    ids: list[int] = Field(
+        ...,
+        max_length=100,
+        description="待查询的 115 索引系列正整数编号列表，最多 100 个",
+    )
+
+
+def _u115_owner(user: Any, scope: str) -> int | None:
+    """
+    计算与 115 阅读器一致的负值用户隔离键。
+
+    :param user: 当前登录用户对象
+    :param scope: 115 账号隔离标识
+    :return: 负值所有者编号；缺乏用户信息或授权范围时返回 None
+    """
+    uid = getattr(user, "id", None)
+    if uid is None or not scope:
+        return None
+    return -_id(f"{uid}:{scope}")
+
+
 @router.get('/index/series', summary='查询本地 115 漫画索引（不请求网盘）')
 def index_series(
     q: str = '',
@@ -271,13 +300,125 @@ def index_series(
     sort: str = 'updated_at',
     page: int = Query(default=1, ge=1),
     count: int = Query(default=24, ge=1, le=100),
+    ids: Annotated[str | None, Query(max_length=4000, description='逗号分隔的正整数索引系列编号，最多 200 个')] = None,
+    shelf_filter: Annotated[
+        str | None,
+        Query(alias='filter', description='状态筛选：all/unread/reading/completed/unscraped'),
+    ] = None,
+    category: Annotated[int | None, Query(ge=0, le=3, description='分区编号筛选，范围 0 至 3')] = None,
+    rules: Annotated[str | None, Query(max_length=4000, description='JSON 数组格式的 4 分区关键词规则')] = None,
+    default_bay: Annotated[int, Query(ge=0, le=3, description='未命中关键词时的默认分区编号，范围 0 至 3')] = 0,
+    with_facets: Annotated[bool, Query(description='是否返回基础筛选集上的分区与状态计数')] = False,
+    user: Any = Depends(get_current_active_superuser),
 ) -> Response[dict]:
-    """供 115 云书架与 3D 书架读取本地索引，零网盘请求。"""
+    """
+    供 115 云书架与 3D 书架读取本地索引，零网盘请求。
+
+    支持按编号列表、阅读进度状态、未刮削（无缓存封面）、分区规则与最近阅读/随机排序查询。
+
+    :param q: 检索关键词
+    :param root_cid: 根目录编号
+    :param sort: 排序字段（updated_at/title/size/books/indexed_at/last_read/random）
+    :param page: 页码，从 1 开始
+    :param count: 每页条数
+    :param ids: 可选的逗号分隔正整数编号列表
+    :param shelf_filter: 可选的状态筛选（all/unread/reading/completed/unscraped）
+    :param category: 可选分区筛选（0..3）
+    :param rules: 可选自定义 4 分区关键词 JSON 数组字符串
+    :param default_bay: 未命中规则时的默认分区（0..3）
+    :param with_facets: 是否附带分面统计
+    :param user: 当前管理员用户
+    :return: 分页索引系列与可选分面统计
+    :raises HTTPException: 编号列表或筛选值无效
+    """
+    parsed_ids: list[int] | None = None
+    if ids is not None:
+        try:
+            parsed_ids = parse_id_list(ids, max_count=200)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if shelf_filter is not None and shelf_filter.strip().lower() not in (
+        '', 'all', 'unread', 'reading', 'completed', 'unscraped',
+    ):
+        raise HTTPException(422, '不支持的筛选条件')
+
     _, scope = _account()
     if not scope:
-        return Response(success=True, data={'items': [], 'total': 0, 'page': page, 'count': count})
-    data = list_indexed_series(scope, q=q, root_cid=root_cid, sort=sort, page=page, count=count)
+        data: dict[str, Any] = {'items': [], 'total': 0, 'page': page, 'count': count}
+        if with_facets:
+            data['facets'] = {'bays': [0, 0, 0, 0], 'unscraped': 0, 'reading': 0, 'completed': 0, 'unread': 0}
+        return Response(success=True, data=data)
+
+    owner = _u115_owner(user, scope)
+    progress_rows = progress.all_progress(owner) if owner is not None else []
+    data = list_indexed_series(
+        scope,
+        q=q,
+        root_cid=root_cid,
+        sort=sort,
+        page=page,
+        count=count,
+        ids=parsed_ids,
+        shelf_filter=shelf_filter,
+        category=category,
+        rules=rules,
+        default_bay=default_bay,
+        with_facets=with_facets,
+        progress_rows=progress_rows,
+    )
     return Response(success=True, data=data)
+
+
+@router.get('/index/recent', summary='查询最近阅读的 115 索引系列')
+def index_recent(
+    limit: Annotated[int, Query(ge=1, le=50, description='最多返回的继续阅读系列数，默认 24 条')] = 24,
+    user: Any = Depends(get_current_active_superuser),
+) -> Response[dict]:
+    """
+    将 ``manga-reader.sqlite3`` 中负值用户的进度记录与本地 115 索引关联，零网盘请求。
+
+    :param limit: 返回数量上限，范围 1 至 50
+    :param user: 当前管理员用户
+    :return: 最近阅读的 115 系列列表
+    """
+    _, scope = _account()
+    owner = _u115_owner(user, scope)
+    if not scope or owner is None:
+        return Response(success=True, data={'items': []})
+    rows = progress.all_progress(owner)
+    return Response(success=True, data={'items': get_indexed_recent(scope, rows, limit=limit)})
+
+
+@router.post('/index/volumes-batch', summary='批量查询 115 索引系列真实卷册清单')
+def index_volumes_batch(
+    payload: U115VolumesBatchRequest,
+    user: Any = Depends(get_current_active_superuser),
+) -> Response[dict]:
+    """
+    仅返回 ``index_items`` 中的真实条目与已保存阅读进度，绝不构造缺卷占位。
+
+    :param payload: 系列编号列表请求体
+    :param user: 当前管理员用户
+    :return: 按系列编号字符串组织的卷册列表与进度
+    :raises HTTPException: 存在非正数或越界编号
+    """
+    deduped: list[int] = []
+    seen: set[int] = set()
+    for sid in payload.ids:
+        if sid < 1 or sid > 2**63 - 1:
+            raise HTTPException(422, '系列编号必须为有效的正整数')
+        if sid not in seen:
+            seen.add(sid)
+            deduped.append(sid)
+    _, scope = _account()
+    owner = _u115_owner(user, scope)
+    if not scope or not deduped:
+        return Response(success=True, data={'items': {}})
+    progress_rows = progress.all_progress(owner) if owner is not None else []
+    return Response(
+        success=True,
+        data={'items': get_indexed_volumes_batch(scope, deduped, progress_rows=progress_rows)},
+    )
 
 
 @router.get('/index/series/{series_id}', summary='查询单个 115 索引系列及卷话清单')

@@ -1,11 +1,13 @@
 import * as THREE from 'three'
-import type { ExploreSort, Quality, StoreFinish } from '../shelfState'
+import { resolveQuality, type ExploreSort, type Quality, type StoreFinish } from '../shelfState'
 import { stageLighting } from '../stageLighting'
 import type { StageMood } from '../types'
-import { store, type BookSlot } from './layout'
-import { createMaterials, type StoreMaterials } from './materials'
+import { store, type BayOptions, type BookSlot } from './layout'
+import { createMaterials, type HoverHighlight, type StoreMaterials } from './materials'
 import { addShelves, boxBatch } from './shelves'
 import { wallSize, type StandeeImage } from './wallStickers'
+
+export type { HoverHighlight }
 
 /**
  * 程序化日系零售店室内环境反射贴图（PMREM，零外部 HDR 资源）：
@@ -145,16 +147,45 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
   group.userData.region = 'standee'
   root.add(group)
 
-  const shadows = quality !== 'low'
+  const resolvedQuality = resolveQuality(quality)
+  const shadows = resolvedQuality !== 'low'
   const baseYaw = Math.atan2(-store.standee.x, 4.15 - store.standee.z) * 0.72
   let disposers: (() => void)[] = []
+  let standeeMats: THREE.MeshStandardMaterial[] = []
+  let standeeHovered = false
+  let baseRadius = 0
+  let currentRadius = 0
   let previousCanvas: HTMLCanvasElement | undefined
   let previousKey = ''
+
+  function applyHover() {
+    for (const mat of standeeMats) {
+      mat.emissive.setHex(0xfff6e6)
+      mat.emissiveIntensity = standeeHovered ? 0.1 : 0
+    }
+  }
 
   function clear() {
     disposers.forEach(fn => fn())
     disposers = []
+    standeeMats = []
+    baseRadius = 0
+    currentRadius = 0
     group.clear()
+    group.scale.set(1, 1, 1)
+    group.rotation.y = 0
+  }
+
+  function setHovered(active: boolean) {
+    if (standeeHovered === active) return false
+    standeeHovered = active
+    applyHover()
+    return standeeMats.length > 0
+  }
+
+  function getBounds(): { x: number; z: number; radius: number } | null {
+    if (!group.children.length || currentRadius <= 0) return null
+    return { x: group.position.x, z: group.position.z, radius: currentRadius }
   }
 
   function update(standee?: StandeeImage) {
@@ -176,6 +207,7 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
       group.rotation.y = baseYaw + standee.angle
       const ratio = clampedScale / prevScale
       group.scale.set(ratio, ratio, ratio)
+      currentRadius = baseRadius * ratio
       previousKey = `${prevScale}:${standee.angle}:${standee.kind}:${standee.canvas.width}x${standee.canvas.height}`
       return true
     }
@@ -183,7 +215,6 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
     previousCanvas = standee.canvas
     previousKey = key
     clear()
-    group.scale.set(1, 1, 1)
     group.rotation.y = baseYaw + standee.angle
 
     const aspect = standee.canvas.width / Math.max(1, standee.canvas.height)
@@ -192,8 +223,10 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
     const baseHeight = 0.022
     const baseRx = THREE.MathUtils.clamp(w * 0.42, 0.24, 0.58)
     const baseRz = THREE.MathUtils.clamp(baseRx * 0.56, 0.16, 0.34)
+    baseRadius = Math.max(baseRx, baseRz)
+    currentRadius = baseRadius
 
-    const baseGeo = new THREE.CylinderGeometry(1, 1.03, baseHeight, quality === 'high' ? 40 : 28)
+    const baseGeo = new THREE.CylinderGeometry(1, 1.03, baseHeight, resolvedQuality === 'high' ? 40 : 28)
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0xe6f2f6,
       roughness: 0.18,
@@ -225,7 +258,7 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
 
     const map = new THREE.CanvasTexture(standee.canvas)
     map.colorSpace = THREE.SRGBColorSpace
-    map.anisotropy = quality === 'high' ? 8 : 4
+    map.anisotropy = resolvedQuality === 'high' ? 8 : 4
     const planeGeo = new THREE.PlaneGeometry(w, h)
     const frontMat = new THREE.MeshStandardMaterial({
       map,
@@ -255,6 +288,8 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
     back.receiveShadow = shadows
     back.userData.region = 'standee'
 
+    standeeMats = [baseMat, slotMat, frontMat, backMat]
+    applyHover()
     group.add(front, back)
     disposers.push(() => {
       baseGeo.dispose()
@@ -270,7 +305,10 @@ function createStandeeDisplay(root: THREE.Group, quality: Quality) {
   }
 
   return {
+    group,
     update,
+    setHovered,
+    getBounds,
     dispose() {
       clear()
       group.removeFromParent()
@@ -289,6 +327,8 @@ export function createEnvironment(
   finish?: StoreFinish,
   standee?: StandeeImage,
   exploreSort: ExploreSort = 'sortpoint',
+  bayOptions?: BayOptions,
+  featuredTitle?: string,
 ) {
   const root = new THREE.Group()
   root.name = 'modern-bookstore'
@@ -298,10 +338,11 @@ export function createEnvironment(
   scene.environment = envMap.texture
   scene.background = new THREE.Color(dark ? 0x1e232c : afternoon ? 0xdad5cc : 0xd5dce6)
 
-  const palette = createMaterials(quality, mood, slots, finish)
+  const palette = createMaterials(quality, mood, slots, finish, bayOptions, featuredTitle)
   const profile = stageLighting(mood)
   const cube = new THREE.BoxGeometry()
-  const shadows = quality !== 'low'
+  const resolvedQuality = resolveQuality(quality)
+  const shadows = resolvedQuality !== 'low'
   const wallZ = addRoom(root, palette.materials, cube, shadows)
   const map = new THREE.CanvasTexture(wall)
   map.colorSpace = THREE.SRGBColorSpace
@@ -309,6 +350,8 @@ export function createEnvironment(
   const paper = new THREE.MeshStandardMaterial({
     map,
     color: profile.poster,
+    emissive: new THREE.Color(0xfff6e6),
+    emissiveIntensity: 0,
     roughness: 0.9,
     metalness: 0.0,
     envMapIntensity: 0.28,
@@ -319,7 +362,7 @@ export function createEnvironment(
   stickers.userData.region = 'wall'
   root.add(stickers)
   addFixtures(root, palette.materials, cube)
-  const shelfControls = addShelves(root, palette.materials, quality, cube)
+  const shelfControls = addShelves(root, palette.materials, quality, cube, palette.setHoverHighlight)
   function updateExploreSort(sort: ExploreSort) {
     palette.updateSortKeys(sort)
     shelfControls.setActiveSort(sort)
@@ -340,7 +383,7 @@ export function createEnvironment(
   key.target.position.set(0.3, 1.1, -0.4)
   if (shadows) {
     key.castShadow = true
-    const high = quality === 'high'
+    const high = resolvedQuality === 'high'
     key.shadow.mapSize.setScalar(high ? 2048 : 1536)
     Object.assign(key.shadow.camera, { left: -9.5, right: 9.5, top: 7.5, bottom: -7.5, near: 1.0, far: 26 })
     key.shadow.camera.updateProjectionMatrix()
@@ -355,7 +398,7 @@ export function createEnvironment(
   const pools: THREE.PointLight[] = []
   const poolColor = dark ? 0xf5f3ee : afternoon ? 0xfff4e2 : 0xf4f8ff
   const poolDefs: Array<[number, number, number, number, number]> =
-    quality === 'low'
+    resolvedQuality === 'low'
       ? [
           [-2.2, 2.95, 0.7, 5.5, 9],
           [2.2, 2.95, 0.7, 5.5, 9],
@@ -376,6 +419,15 @@ export function createEnvironment(
   scene.add(root)
   const standeeDisplay = createStandeeDisplay(root, quality)
   standeeDisplay.update(standee)
+
+  function setHoverHighlight(key: HoverHighlight | null): boolean {
+    const shelfChanged = shelfControls.setHoverHighlight(key)
+    const wallIntensity = key?.kind === 'wall' ? 0.06 : 0
+    const wallChanged = paper.emissiveIntensity !== wallIntensity
+    paper.emissiveIntensity = wallIntensity
+    const standeeChanged = standeeDisplay.setHovered(key?.kind === 'standee')
+    return shelfChanged || wallChanged || standeeChanged
+  }
 
   function dispose() {
     standeeDisplay.dispose()
@@ -399,8 +451,12 @@ export function createEnvironment(
   return {
     dispose,
     updateCatalog: palette.updateCatalog,
+    updateFeaturedTitle: palette.updateFeaturedLabel,
+    setHoverHighlight,
     updateStandee: standeeDisplay.update,
     updateExploreSort,
+    standeeGroup: standeeDisplay.group,
+    getStandeeBounds: standeeDisplay.getBounds,
     refreshWall: () => {
       map.needsUpdate = true
     },

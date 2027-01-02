@@ -66,23 +66,48 @@ def _order(item: MangaItem) -> tuple:
 
 
 @router.get("/recent", summary="继续阅读")
-def recent(user: Any = Depends(get_current_active_superuser)) -> Envelope[list[dict[str, Any]]]:
-    """每系列展示最近阅读的一卷，已完成的系列不再回退展示旧卷。"""
-    rows = store.recent(user.id)
-    result = []
-    seen = set()
-    if rows:
-        with SessionFactory() as db:
+def recent(
+    limit: Annotated[int, Query(ge=1, le=50, description="最多返回的继续阅读条目数，默认 12 条")] = 12,
+    include_next: bool = False,
+    user: Any = Depends(get_current_active_superuser),
+) -> Envelope[list[dict[str, Any]]]:
+    """
+    返回当前用户最近阅读的系列列表，基于全量阅读进度按系列去重。
+
+    默认仅返回最新一卷尚未完读的系列，保持与原有数据结构兼容；
+    当 ``include_next=True`` 时，若最新阅读卷已完读但后续仍存在可读未完读卷，
+    也会在未完读系列之后返回，并附带 ``series_id``、完成统计、进度比例及下一卷指引。
+
+    :param limit: 返回条数上限，默认 12，范围 1 至 50
+    :param include_next: 是否包含已完读但有下一可读卷的系列及扩展进度字段
+    :param user: 当前管理员用户
+    :return: 继续阅读记录列表
+    """
+    rows = store.all_progress(user.id)
+    if not rows:
+        return Envelope(success=True, data=[])
+
+    with SessionFactory() as db:
+        unique_item_ids = list({int(row["item"]) for row in rows})
+        items: dict[int, tuple[MangaItem, str | None, str | None]] = {}
+        for idx in range(0, len(unique_item_ids), 500):
+            batch = unique_item_ids[idx : idx + 500]
             stmt = (
                 select(MangaItem, MangaSeries.title, MangaSeries.cover_path)
                 .outerjoin(MangaSeries, MangaItem.series_id == MangaSeries.id)
-                .where(*_available, MangaItem.id.in_([row["item"] for row in rows]))
+                .where(*_available, MangaItem.id.in_(batch))
             )
-            items = {item.id: (item, title, cover) for item, title, cover in db.execute(stmt)}
+            for item, title, cover in db.execute(stmt):
+                items[int(item.id)] = (item, title, cover)
+
+        if not include_next:
+            result: list[dict[str, Any]] = []
+            seen: set[int] = set()
             for row in rows:
-                if row["item"] not in items:
+                item_id = int(row["item"])
+                if item_id not in items:
                     continue
-                item, title, cover = items[row["item"]]
+                item, title, cover = items[item_id]
                 key = item.series_id or -item.id
                 if item.created_at != row["created"] or key in seen:
                     continue
@@ -101,9 +126,94 @@ def recent(user: Any = Depends(get_current_active_superuser)) -> Envelope[list[d
                         "cover": f"/api/v1/manga/covers/{cover}" if cover else None,
                     }
                 )
-                if len(result) >= 12:
+                if len(result) >= limit:
                     break
-    return Envelope(success=True, data=result)
+            return Envelope(success=True, data=result)
+
+        matched_series_ids: set[int] = set()
+        for row in rows:
+            entry = items.get(int(row["item"]))
+            if entry and entry[0].created_at == row["created"] and entry[0].series_id is not None:
+                matched_series_ids.add(int(entry[0].series_id))
+
+        readable_by_series: dict[int, list[MangaItem]] = {}
+        ordered_ids = list(matched_series_ids)
+        for idx in range(0, len(ordered_ids), 500):
+            batch = ordered_ids[idx : idx + 500]
+            stmt = select(MangaItem).where(
+                *_available,
+                MangaItem.is_corrupt.is_(False),
+                MangaItem.availability == "available",
+                MangaItem.series_id.in_(batch),
+            )
+            for readable_item in db.scalars(stmt):
+                if readable_item.series_id is not None:
+                    readable_by_series.setdefault(int(readable_item.series_id), []).append(readable_item)
+        for sid, group in readable_by_series.items():
+            readable_by_series[sid] = sorted(group, key=_order)
+
+    finished_by_key: dict[int, set[int]] = {}
+    latest_by_key: dict[int, tuple[MangaItem, str | None, str | None, Any]] = {}
+    for row in rows:
+        item_id = int(row["item"])
+        entry = items.get(item_id)
+        if not entry:
+            continue
+        item, title, cover = entry
+        if item.created_at != row["created"]:
+            continue
+        key = item.series_id or -item.id
+        if row["finished"]:
+            # 仅统计仍满足可读条件的卷册，避免损坏或归档条目拉高完成数
+            if item.series_id is None or (not item.is_corrupt and item.availability == "available"):
+                finished_by_key.setdefault(key, set()).add(item.id)
+        if key not in latest_by_key:
+            latest_by_key[key] = (item, title, cover, row)
+
+    unfinished: list[dict[str, Any]] = []
+    finished_with_next: list[dict[str, Any]] = []
+    for key, (item, title, cover, row) in latest_by_key.items():
+        readable_list = readable_by_series.get(item.series_id, []) if item.series_id is not None else (
+            [item] if not item.is_corrupt and item.availability == "available" else []
+        )
+        finished_ids = finished_by_key.get(key, set())
+        next_item: MangaItem | None = None
+        if readable_list:
+            current_idx = next((idx for idx, cand in enumerate(readable_list) if cand.id == item.id), -1)
+            if current_idx >= 0:
+                for cand in readable_list[current_idx + 1 :]:
+                    if cand.id not in finished_ids:
+                        next_item = cand
+                        break
+        page = int(row["page"])
+        total = int(row["total"])
+        finished = bool(row["finished"])
+        ratio = 1.0 if finished else (round(min(1.0, max(0.0, page / total)), 4) if total > 0 else 0.0)
+        cover_path = item.cover_path or cover
+        record = {
+            "id": item.id,
+            "series_id": item.series_id,
+            "series": title,
+            "title": item.title,
+            "page": page,
+            "total": total,
+            "updated": row["updated"],
+            "cover": f"/api/v1/manga/covers/{cover_path}" if cover_path else None,
+            "finished": finished,
+            "finished_count": len(finished_ids),
+            "readable_count": len(readable_list),
+            "progress": ratio,
+            "next_item_id": next_item.id if next_item is not None else None,
+            "next_title": next_item.title if next_item is not None else None,
+        }
+        if not finished:
+            unfinished.append(record)
+        elif next_item is not None:
+            finished_with_next.append(record)
+
+    unfinished.sort(key=lambda r: (-float(r["updated"]), -int(r["id"])))
+    finished_with_next.sort(key=lambda r: (-float(r["updated"]), -int(r["id"])))
+    return Envelope(success=True, data=[*unfinished, *finished_with_next][:limit])
 
 
 class VolumeProgress(BaseModel):

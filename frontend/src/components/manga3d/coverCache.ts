@@ -1,4 +1,4 @@
-import type { Quality } from './shelfState'
+import { resolveQuality, type Quality } from './shelfState'
 
 // 只计已解码原图的 RGBA 字节，书衣和书脊的 GPU 贴图由各自的使用方管理。
 const budgets = { low: 24, standard: 48, high: 96 }
@@ -139,7 +139,7 @@ export function createCoverCache() {
       }, 280)
     },
     setQuality(quality: Quality) {
-      budget = budgets[quality] * 1024 * 1024
+      budget = budgets[resolveQuality(quality)] * 1024 * 1024
       trim()
     },
     setPaused(value: boolean) {

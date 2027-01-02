@@ -20,15 +20,31 @@ export interface ShelfGroups {
 /** 缺省字段不提交，避免修改收藏时意外锁定标题与标签。 */
 export type WorkUpdate = Partial<Pick<ShelfItem, 'title' | 'favorite' | 'finished' | 'source_url' | 'tags'>>
 
+/** 同人志接口返回的条目类型，兼容旧索引缺省最近阅读时间。 */
+export type DoujinListItem = ShelfItem & {
+  last_read_at?: number | null
+}
+
 /** 同一后端内的同人志专用接口。 */
 export const doujinApi = {
   scan: () => api.post<ScanStatus>('doujin/scan', {}),
   status: () => api.get<ScanStatus>('doujin/scan/status', { feedback: 'silent' }),
-  listItems: (page: number, q = '', sort = 'id', count = 200) =>
-    api.get<{ items: ShelfItem[]; total: number }>('doujin/items', { params: { page, count, q, sort } }),
+  listItems: (page: number, q = '', sort = 'id', count = 200, ids?: number[] | string) => {
+    const params: { page: number; count: number; q: string; sort: string; ids?: string } = {
+      page,
+      count,
+      q,
+      sort,
+    }
+    const idsParam = Array.isArray(ids) ? ids.join(',') : ids
+    if (idsParam) params.ids = idsParam
+    return api.get<{ items: DoujinListItem[]; total: number }>('doujin/items', { params })
+  },
+  recent: (limit = 24) =>
+    api.get<DoujinListItem[]>('doujin/recent', { params: { limit }, feedback: 'silent' }),
   authors: (q = '') => api.get<{ authors: { author: string; count: number }[] }>('doujin/authors', { params: { q } }),
-  detail: (id: number) => api.get<ShelfItem>(`doujin/items/${id}`),
-  update: (id: number, change: WorkUpdate) => api.post<ShelfItem>(`doujin/items/${id}`, change),
+  detail: (id: number) => api.get<DoujinListItem>(`doujin/items/${id}`),
+  update: (id: number, change: WorkUpdate) => api.post<DoujinListItem>(`doujin/items/${id}`, change),
   groups: () => api.get<ShelfGroups>('doujin/groups'),
   saveGroup: (group: { id?: number; name: string } & ({ ids: number[] } | { q: string })) =>
     api.post<ShelfGroups>('doujin/groups', group),

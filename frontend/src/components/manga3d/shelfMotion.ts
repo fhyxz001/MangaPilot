@@ -10,7 +10,46 @@ interface ShelfPose {
   rotZ: number
 }
 
-const { lerp, smoothstep } = THREE.MathUtils
+const { clamp, lerp, smoothstep } = THREE.MathUtils
+
+export const ARC_SPREAD_MIN = 0.65
+export const ARC_SPREAD_MAX = 1.5
+
+export function tapTolerance(pointerType: string): number {
+  if (pointerType === 'mouse') return 5
+  if (pointerType === 'pen') return 6
+  return 12
+}
+
+export function clampSensitivity(value?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1
+  return clamp(value, 0.4, 2.5)
+}
+
+export function clampArcSpread(value: number): number {
+  if (!Number.isFinite(value)) return 1
+  return clamp(value, ARC_SPREAD_MIN, ARC_SPREAD_MAX)
+}
+
+/** 紧排书脊 Dock 风格局部放大与温和邻册让位，避免剧烈跳动。 */
+export function spineDockResponse(distance: number): { scale: number; push: number } {
+  const abs = Math.abs(distance)
+  if (abs === 0) return { scale: 1.07, push: 0 }
+  const sign = Math.sign(distance)
+  if (abs === 1) return { scale: 1.032, push: sign * 0.045 }
+  if (abs === 2) return { scale: 1.014, push: sign * 0.062 }
+  if (abs === 3) return { scale: 1.004, push: sign * 0.068 }
+  return { scale: 1, push: 0 }
+}
+
+/** 区分离散滚轮刻度（逐册轻步）与触控板连续滚动（惯性滑行）。 */
+export function isDiscreteWheelTick(e: { deltaMode: number; deltaX: number; deltaY: number }): boolean {
+  if (e.deltaMode === 1 || e.deltaMode === 2) return true
+  const absY = Math.abs(e.deltaY)
+  const absX = Math.abs(e.deltaX)
+  if (absX > 0 && absX >= absY) return false
+  return absY >= 48 && Number.isInteger(absY) && (absY % 100 === 0 || absY % 120 === 0 || absY === 50)
+}
 
 /** 只在切换时保存屏幕上的实体姿态。中途反向时不依赖上次的起点或终点。 */
 export function startShelfMotion(
@@ -20,6 +59,7 @@ export function startShelfMotion(
   to: ShelfLayoutMode,
   curve: number,
   grain: number,
+  targetCurve = Number(to === 'arc'),
 ) {
   const initial = new Map<THREE.Group, ShelfPose>()
   for (const group of groups) {
@@ -43,7 +83,7 @@ export function startShelfMotion(
       camera.updateProjectionMatrix()
       camera.updateMatrixWorld()
       margin = camera.aspect * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) + 2
-      return { blend, curve: lerp(curve, Number(to === 'arc'), blend), grain: lerp(grain, scroll, blend) }
+      return { blend, curve: lerp(curve, targetCurve, blend), grain: lerp(grain, scroll, blend) }
     },
     place(group: THREE.Group, target: ShelfPose, visible: boolean) {
       const start = initial.get(group)

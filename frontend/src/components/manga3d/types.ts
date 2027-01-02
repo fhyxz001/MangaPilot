@@ -1,10 +1,47 @@
-import type { ExploreComic, MangaSeries } from '@/api/manga'
+import type { ExploreComic, MangaSeries, ShelfFacets } from '@/api/manga'
 import { exploreApi } from '@/api/manga'
 import type { U115IndexSeries } from '@/api/mangaU115'
 import type { Work } from '@/components/manga/doujin'
 
+export type { ShelfFacets }
+
+export interface ShelfVolume {
+  id?: number
+  cid?: string
+  label: string
+  number?: number
+  kind?: 'volume' | 'chapter' | 'other'
+  gap?: boolean
+  disabled?: boolean
+  issue?: string
+  page?: number
+  total?: number
+  finished?: boolean
+  progress?: number
+}
+
+export type ShelfFilter =
+  | 'all'
+  | 'unread'
+  | 'reading'
+  | 'completed'
+  | 'favorite'
+  | 'has_updates'
+  | 'has_gaps'
+  | 'unscraped'
+
+export type ShelfSort = 'updated' | 'title' | 'created' | 'last_read' | 'favorite_at' | 'random'
+
+export type ShelfCollection = 'library' | 'explore' | 'continue' | 'pins' | 'category' | 'unscraped' | 'search'
+
+export interface BayConfig {
+  labels: [string, string, string, string]
+  rules: [string, string, string, string]
+  defaultBay: 0 | 1 | 2 | 3
+}
+
 /** 同人志每个文件对应一本，不显示漫画系列的卷话提示。 */
-export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
+export function mapWorkToShelfBook(work: Work & { last_read_at?: number | null }, index: number): ShelfBookData {
   const artKind = ART_KINDS[index % ART_KINDS.length]
   const progress = work.finished
     ? '已读'
@@ -32,6 +69,9 @@ export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
     publisher: '同人志',
     summary: work.title,
     coverUrl: work.cover_url,
+    ...(typeof work.finished === 'boolean' ? { finished: work.finished } : {}),
+    ...(typeof work.favorite === 'boolean' ? { favorite: work.favorite } : {}),
+    ...(work.last_read_at !== undefined ? { lastReadAt: work.last_read_at } : {}),
     artKind,
     ...PRINT_PALETTES[artKind],
   }
@@ -108,6 +148,20 @@ export interface ShelfBookData {
   artKind: CoverArtKind
   /** 可选的显式装帧类型；缺省时由 bookAppearance 稳定推导。 */
   binding?: BookBinding
+  lastReadAt?: number | null
+  nextVolumeLabel?: string
+  nextVolumeId?: number
+  nextVolumeCid?: string
+  finished?: boolean
+  favorite?: boolean
+  socialStatus?: string
+  hasUpdates?: boolean
+  gapCount?: number
+  bayIndex?: number
+  matchedBy?: string
+  localMatch?: ShelfBookData
+  shelfVolumes?: ShelfVolume[]
+  selectedVolume?: ShelfVolume
 }
 
 /** 馆藏缺图时使用的封面纸色、套印色及文字油墨。 */
@@ -155,6 +209,20 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
     summary: series.summary || '',
     ...PRINT_PALETTES[artKind],
     coverUrl: series.cover_url,
+    ...(series.reading_status === 'completed' ? { finished: true } : {}),
+    ...(typeof series.favorite === 'boolean' ? { favorite: series.favorite } : {}),
+    ...(series.social_status || series.reading_status
+      ? { socialStatus: series.social_status || series.reading_status }
+      : {}),
+    ...(typeof series.has_updates === 'boolean' ? { hasUpdates: series.has_updates } : {}),
+    ...(typeof series.gap_count === 'number' ? { gapCount: series.gap_count } : {}),
+    ...(series.last_read_at !== undefined ? { lastReadAt: series.last_read_at } : {}),
+    ...(typeof series.bay_index === 'number' &&
+    Number.isInteger(series.bay_index) &&
+    series.bay_index >= 0 &&
+    series.bay_index <= 3
+      ? { bayIndex: series.bay_index }
+      : {}),
     artKind,
   }
 }
@@ -181,6 +249,13 @@ export function mapU115IndexToShelfBook(entry: U115IndexSeries, index: number): 
     summary: entry.path || '来自本地 115 索引，点击即可直接在线阅读。',
     ...PRINT_PALETTES[artKind],
     coverUrl: entry.cover_url ?? null,
+    ...(entry.last_read_at !== undefined ? { lastReadAt: entry.last_read_at } : {}),
+    ...(typeof entry.bay_index === 'number' &&
+    Number.isInteger(entry.bay_index) &&
+    entry.bay_index >= 0 &&
+    entry.bay_index <= 3
+      ? { bayIndex: entry.bay_index }
+      : {}),
     artKind,
   }
 }

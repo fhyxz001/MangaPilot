@@ -1,12 +1,37 @@
 import type { Router } from 'vue-router'
+import { DEFAULT_BAY_CONFIG } from './classification'
 import type { StoreView } from './modernBookstore/interaction'
-import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './types'
+import type {
+  BayConfig,
+  ShelfBookData,
+  ShelfCollection,
+  ShelfFilter,
+  ShelfLayoutMode,
+  ShelfSort,
+  ShelfSource,
+  StageMood,
+} from './types'
 
 export type ShelfMode = ShelfLayoutMode | 'modern-bookstore'
-export type Quality = 'low' | 'standard' | 'high'
+export type Quality = 'auto' | 'low' | 'standard' | 'high'
+export type MotionMode = 'full' | 'reduced' | 'off'
+export type FeaturedMode = 'continue' | 'pins'
 /** 沿用旧书店的偏好键，所有全屏布局共享同一套光照和木饰面。 */
 export type StoreLight = 'night'
 export type StoreFinish = 'steel'
+
+/** 根据硬件并发、设备内存与像素比解析自动画质档位。 */
+export function resolveQuality(quality: Quality): 'low' | 'standard' | 'high' {
+  if (quality !== 'auto') return quality
+  const nav =
+    typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined
+  const cores = typeof nav?.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 4
+  const memory = typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : undefined
+  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1
+  if (cores <= 2 || (memory !== undefined && memory <= 2) || (dpr > 0 && dpr < 1)) return 'low'
+  if (cores >= 8 && memory !== undefined && memory >= 8 && dpr >= 1) return 'high'
+  return 'standard'
+}
 
 /** 探索模块推荐展台实体排序按钮配置（value 严格对应 exploreApi.list 的 sort 参数）。 */
 export const EXPLORE_SORT_OPTIONS = [
@@ -44,7 +69,11 @@ export interface Position {
   page: number
   query: string
   author: string
-  sort: 'updated' | 'title'
+  sort: ShelfSort
+  filter?: ShelfFilter
+  category?: number | null
+  collection?: ShelfCollection
+  featuredMode?: FeaturedMode
   focusId: string
   modernView?: { id: string; view: StoreView }
 }
@@ -78,11 +107,53 @@ export function takeReturn() {
 
 const modes = ['gallery', 'spine', 'arc', 'modern-bookstore'] as const
 const sources = ['local', '115', 'doujin'] as const
+const qualities = ['auto', 'low', 'standard', 'high'] as const
+const motionModes = ['full', 'reduced', 'off'] as const
+const featuredModes = ['continue', 'pins'] as const
+
+function clampSensitivity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1
+  return Math.min(2, Math.max(0.5, value))
+}
+
+function sanitizeBayConfig(raw: unknown): BayConfig {
+  const labels: [string, string, string, string] = [...DEFAULT_BAY_CONFIG.labels]
+  const rules: [string, string, string, string] = [...DEFAULT_BAY_CONFIG.rules]
+  let defaultBay: 0 | 1 | 2 | 3 = DEFAULT_BAY_CONFIG.defaultBay
+  if (raw && typeof raw === 'object') {
+    const obj = raw as { labels?: unknown; rules?: unknown; defaultBay?: unknown }
+    if (Array.isArray(obj.labels) && obj.labels.length === 4) {
+      for (let i = 0; i < 4; i++) {
+        if (typeof obj.labels[i] === 'string' && obj.labels[i].trim()) labels[i] = obj.labels[i].trim()
+      }
+    }
+    if (Array.isArray(obj.rules) && obj.rules.length === 4) {
+      for (let i = 0; i < 4; i++) {
+        if (typeof obj.rules[i] === 'string') rules[i] = obj.rules[i]
+      }
+    }
+    if (
+      typeof obj.defaultBay === 'number' &&
+      Number.isInteger(obj.defaultBay) &&
+      obj.defaultBay >= 0 &&
+      obj.defaultBay <= 3
+    ) {
+      defaultBay = obj.defaultBay as 0 | 1 | 2 | 3
+    }
+  }
+  return { labels, rules, defaultBay }
+}
+
 export function preferences() {
   let mode: ShelfMode = 'gallery',
     source: ShelfSource = 'local',
     quality: Quality = 'standard',
-    instant = false
+    instant = false,
+    motion: MotionMode = 'full',
+    sensitivity = 1,
+    autoHide = true,
+    featuredMode: FeaturedMode = 'continue',
+    bayConfig: BayConfig = sanitizeBayConfig(undefined)
   let pins: ShelfBookData[] = []
   const finish: StoreFinish = 'steel'
   try {
@@ -93,8 +164,13 @@ export function preferences() {
         : (modes.find(m => m === savedMode) ?? mode)
     source = sources.find(s => s === localStorage.getItem('mp-3d-source')) ?? source
     const saved = JSON.parse(localStorage.getItem('mp-room-v1') || '{}')
-    if (['low', 'standard', 'high'].includes(saved.quality)) quality = saved.quality
+    if (qualities.includes(saved.quality)) quality = saved.quality
     instant = saved.instant === true
+    if (motionModes.includes(saved.motion)) motion = saved.motion
+    sensitivity = clampSensitivity(saved.sensitivity)
+    if (typeof saved.autoHide === 'boolean') autoHide = saved.autoHide
+    if (featuredModes.includes(saved.featuredMode)) featuredMode = saved.featuredMode
+    bayConfig = sanitizeBayConfig(saved.bayConfig)
     if (Array.isArray(saved.pins))
       pins = saved.pins.filter(
         (book: ShelfBookData) =>
@@ -113,6 +189,11 @@ export function preferences() {
     source,
     quality,
     instant,
+    motion,
+    sensitivity,
+    autoHide,
+    featuredMode,
+    bayConfig,
     pins,
     storeLight,
     finish,
@@ -138,6 +219,11 @@ export function persist(prefs: ReturnType<typeof preferences>, fixedSource = fal
         mood: prefs.mood,
         quality: prefs.quality,
         instant: prefs.instant,
+        motion: prefs.motion,
+        sensitivity: clampSensitivity(prefs.sensitivity),
+        autoHide: prefs.autoHide,
+        featuredMode: prefs.featuredMode,
+        bayConfig: sanitizeBayConfig(prefs.bayConfig),
         pins,
         lighting: prefs.storeLight,
         finish: prefs.finish,

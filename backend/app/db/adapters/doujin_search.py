@@ -70,8 +70,13 @@ def _term(token: str, owner: int) -> tuple[str, list[Any]]:
     if key == 'status':
         return 'm.scrape_status=?', [value]
     if key == 'is':
-        return {'favorite': 'f.work_id IS NOT NULL', 'read': 'COALESCE(p.finished,0)=1',
-                'unread': 'COALESCE(p.finished,0)=0'}.get(value.lower(), '0'), []
+        return {
+            'favorite': 'f.work_id IS NOT NULL',
+            'read': 'COALESCE(p.finished,0)=1',
+            'unread': 'COALESCE(p.finished,0)=0',
+            'reading': 'COALESCE(p.page,0)>0 AND COALESCE(p.finished,0)=0',
+            'started': 'COALESCE(p.page,0)>0 AND COALESCE(p.finished,0)=0',
+        }.get(value.lower(), '0'), []
     if key in ('title', 'author'):
         column = 'm.title' if key == 'title' else 'm.author'
         return (f'{column}=? COLLATE NOCASE' if exact else f'instr(lower({column}),lower(?))>0'), [value]
@@ -83,18 +88,30 @@ def _term(token: str, owner: int) -> tuple[str, list[Any]]:
     return 'w.id IN (SELECT rowid FROM work_fts WHERE instr(lower(content),lower(?))>0)', [value]
 
 
-def where(q: str, owner: int, work_id: int | None = None) -> tuple[str, list[Any]]:
+def where(
+    q: str,
+    owner: int,
+    work_id: int | None = None,
+    work_ids: list[int] | None = None,
+) -> tuple[str, list[Any]]:
     """
     将读者、快照和搜索条件组合成列表、计数及作者聚合共用的查询。
 
-    :param q: 多个条件以空格连接。
-    :param owner: 当前读者。
-    :param work_id: 详情查询指定作品。
+    :param q: 多个条件以空格连接
+    :param owner: 当前读者
+    :param work_id: 详情查询指定作品
+    :param work_ids: 可选的作品编号白名单；空列表表示不匹配任何作品
+    :return: SQL 条件片段与绑定参数列表
     """
     sql = _JOIN
     params: list[Any] = [owner, owner]
     if work_id is not None:
         return sql + ' AND w.id=?', [*params, work_id]
+    if work_ids is not None:
+        if not work_ids:
+            return sql + ' AND 0', params
+        sql += ' AND w.id IN (SELECT value FROM json_each(?))'
+        params.append(json.dumps(work_ids))
     for token in _TOKEN.findall(q[:500]):
         condition, args = _term(token.removeprefix('-'), owner)
         negate = 'NOT ' if token.startswith('-') else ''
