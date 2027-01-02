@@ -876,6 +876,7 @@ export default {
     dashboard: 'Dashboard',
     mangaShelf: 'Manga Shelf',
     doujin: 'Doujinshi',
+    novel: 'Light Novels',
     readingHistory: 'Reading History',
     libraryManager: 'Library Tools',
     librarySettings: 'Library & Import',

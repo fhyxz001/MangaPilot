@@ -33,7 +33,7 @@ class ReadingEntry(BaseModel):
     """
 
     id: str = Field(pattern=r"^[A-Za-z0-9-]{8,64}$", description="客户端生成的唯一标识")
-    source: Literal["local", "doujin", "115", "suwayomi"] = Field(description="漫画来源")
+    source: Literal["local", "doujin", "115", "suwayomi", "novel"] = Field(description="漫画来源或轻小说")
     item: int = Field(ge=0, le=2**63 - 1, description="来源内的卷册或章节编号")
     series: str = Field("", max_length=512, description="系列标题")
     title: str = Field("", max_length=512, description="卷册标题")

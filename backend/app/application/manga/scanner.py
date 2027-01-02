@@ -496,6 +496,9 @@ def run_shelf_scan(*, roots: Optional[list[str]] = None, force: bool = False, co
         reserved = DOUJIN_ROOT.resolve()
         if any(root.is_relative_to(reserved) or reserved.is_relative_to(root) for root in targets):
             raise ValueError('普通书架不能包含同人志目录，请在同人志页面单独扫描')
+        novels = Path(settings.novel_dir).resolve() if settings.novel_dir.strip() else None
+        if novels and any(root.is_relative_to(novels) for root in targets):
+            raise ValueError('漫画书架不能使用轻小说目录，请在设置中改用不同的目录')
         paths = {}
         scanned_roots = []
         for root in targets:
@@ -504,6 +507,9 @@ def run_shelf_scan(*, roots: Optional[list[str]] = None, force: bool = False, co
             scanned_roots.append(root)
             base = next((Path(d).resolve() for d in settings.library_dirs if root.is_relative_to(Path(d).resolve())), root)
             entries = discover_manga_entries(root, min_images=settings.ingest_min_images, failures=failures)
+            # 轻小说目录可以放在漫画目录下，其中的 EPUB 不应被当成损坏的漫画。
+            if novels:
+                entries = [entry for entry in entries if not entry.is_relative_to(novels)]
             if base != root and not entries and not failures and is_manga_image_folder(root, min_images=settings.ingest_min_images):
                 entries = [root]
             paths.update(dict.fromkeys(entries, base))

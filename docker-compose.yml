@@ -24,6 +24,8 @@ services:
       - ${MANGA_LIBRARY_DIR:-/vol1/1000/Manga}:/data/library
       # 同人志：作者名/作品.zip，独立于普通书架扫描范围。
       - ${DOUJIN_DATA_DIR:-/vol1/1000/Doujinshi}:/doujin:ro
+      # 轻小说：作者/系列/书名.epub，使用独立索引，只读挂载。
+      - ${NOVEL_DATA_DIR:-/vol1/1000/Novels}:/novel:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS --connect-timeout 2 --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null || exit 1"]
       interval: 30s

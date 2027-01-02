@@ -118,6 +118,15 @@ async function saveSettings() {
             variant="outlined"
             class="mb-3"
           />
+          <VTextField
+            v-model="settingsForm.novel_dir"
+            label="轻小说目录"
+            hint="存放 EPUB 和 TXT 小说，漫画扫描会跳过。修改后请到轻小说页重新扫描。"
+            placeholder="/novel"
+            variant="outlined"
+            density="compact"
+            class="mb-3"
+          />
           <VRow dense class="mb-1">
             <VCol cols="12" sm="6">
               <VTextField
@@ -378,7 +387,9 @@ async function saveSettings() {
           </VRow>
           <p class="text-caption text-medium-emphasis mb-4">
             在
-            <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">AniList 开发者设置</a>
+            <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer"
+              >AniList 开发者设置</a
+            >
             新建客户端，回调地址填 <code>https://anilist.co/api/v2/oauth/pin</code>，再把得到的编号填在右侧，
             <a v-if="anilistUrl" :href="anilistUrl" target="_blank" rel="noopener noreferrer">前往授权并复制令牌</a>
             <template v-else>即可出现授权链接</template>。

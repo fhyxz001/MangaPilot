@@ -20,8 +20,8 @@ const cards = computed(() => {
   if (!data) return []
   return [
     ['阅读时长', formatDuration(data.seconds)],
-    ['看过页数', `${data.pages.toLocaleString()} 页`],
-    ['读完', `${data.finished.toLocaleString()} 卷/话`],
+    ['看过漫画', `${data.pages.toLocaleString()} 页`],
+    ['读完', `${data.finished.toLocaleString()} 本/话`],
     ['读过作品', `${data.works.toLocaleString()} 部`],
     ['阅读天数', `${data.active_days} 天`],
     ['连续阅读', `当前 ${data.current_streak} 天 · 最长 ${data.longest_streak} 天`],
@@ -40,7 +40,9 @@ const heatmap = computed(() => {
     const row = byDay.get(date)
     const minutes = (row?.seconds ?? 0) / 60
     const level = !row ? 0 : minutes < 15 ? 1 : minutes < 45 ? 2 : minutes < 90 ? 3 : 4
-    cells.push({ date, level, label: row ? `${date} · ${formatDuration(row.seconds)} · ${row.pages} 页` : `${date} · 未阅读` })
+    // 轻小说没有固定页数，只统计时长。
+    const label = row ? [date, formatDuration(row.seconds), row.pages ? `${row.pages} 页` : ''] : [date, '未阅读']
+    cells.push({ date, level, label: label.filter(Boolean).join(' · ') })
   }
   return cells
 })
@@ -53,7 +55,8 @@ const busiestHour = computed(() => {
 const habit = computed(() => {
   const hour = busiestHour.value
   if (hour < 0) return ''
-  const label = hour < 5 ? '深夜' : hour < 9 ? '清晨' : hour < 12 ? '上午' : hour < 14 ? '午间' : hour < 18 ? '下午' : '晚上'
+  const label =
+    hour < 5 ? '深夜' : hour < 9 ? '清晨' : hour < 12 ? '上午' : hour < 14 ? '午间' : hour < 18 ? '下午' : '晚上'
   return `最常在${label} ${hour} 点前后阅读`
 })
 const busiestMonth = computed(() => {
@@ -181,9 +184,7 @@ onActivated(() => void load())
       >统计加载失败。<VBtn variant="text" @click="load()">重试</VBtn></VAlert
     >
     <template v-if="stats">
-      <p v-if="empty" class="mp-empty-bubble">
-        这一年还没有阅读记录。统计从此版本开始累计，之前的阅读无法补算时长。
-      </p>
+      <p v-if="empty" class="mp-empty-bubble">这一年还没有阅读记录。统计从此版本开始累计，之前的阅读无法补算时长。</p>
       <template v-else>
         <dl class="stat-cards">
           <div v-for="[label, value] in cards" :key="label">
@@ -217,7 +218,9 @@ onActivated(() => void load())
           <ol class="ranking">
             <li v-for="row in stats.series" :key="row.title">
               <strong>{{ row.title }}</strong>
-              <span>{{ formatDuration(row.seconds) }} · {{ row.pages }} 页 · {{ row.days }} 天</span>
+              <span
+                >{{ formatDuration(row.seconds) }}{{ row.pages ? ` · ${row.pages} 页` : '' }} · {{ row.days }} 天</span
+              >
             </li>
           </ol>
         </section>

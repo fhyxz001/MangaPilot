@@ -855,6 +855,7 @@ export default {
     dashboard: '儀表盤',
     mangaShelf: '我的書架',
     doujin: '同人誌',
+    novel: '輕小說',
     readingHistory: '閱讀歷史',
     libraryManager: '書庫管理',
     librarySettings: '書庫與入庫',

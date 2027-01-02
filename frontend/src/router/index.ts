@@ -28,6 +28,11 @@ const router = createRouter({
       meta: { keepAlive: false, permission: 'manage' },
     },
     {
+      path: '/novel/reader',
+      component: () => import('../pages/novel/reader.vue'),
+      meta: { keepAlive: false, permission: 'manage' },
+    },
+    {
       // 在线章节已并入主阅读器，保留旧链接的跳转。
       path: '/manga/suwayomi/reader',
       redirect: to => ({
@@ -57,6 +62,16 @@ const router = createRouter({
         {
           path: '/manga/doujin/detail',
           component: () => import('../pages/manga/doujin-detail.vue'),
+          meta: { keepAlive: false, permission: 'manage' },
+        },
+        {
+          path: '/novel',
+          component: () => import('../pages/novel/index.vue'),
+          meta: { keepAlive: true, permission: 'manage' },
+        },
+        {
+          path: '/novel/detail',
+          component: () => import('../pages/novel/detail.vue'),
           meta: { keepAlive: false, permission: 'manage' },
         },
         {

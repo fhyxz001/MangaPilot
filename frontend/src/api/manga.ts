@@ -10,6 +10,8 @@ export interface MangaSettings {
   preferred_sources: string[]
   bangumi_token: string
   auto_sync_comicinfo: boolean
+  /** 轻小说根目录，漫画扫描会跳过。 */
+  novel_dir: string
   /** 阅读状态、评分和读完进度回写开关；Bangumi 与元数据共用同一令牌。 */
   tracker_bangumi: boolean
   tracker_anilist: boolean
@@ -403,18 +405,27 @@ export const mangaApi = {
   purgeMissing: () => api.delete<{ removed: number }>('manga/missing', { feedback: 'all' }),
 
   listSeries: (params: ListSeriesParams, feedback?: ApiFeedbackMode) =>
-    api.get<{ items: MangaSeries[]; total: number; page: number; count: number; facets?: ShelfFacets }>('manga/series', {
-      params,
-      feedback,
-    }),
+    api.get<{ items: MangaSeries[]; total: number; page: number; count: number; facets?: ShelfFacets }>(
+      'manga/series',
+      {
+        params,
+        feedback,
+      },
+    ),
   volumesBatch: (ids: number[]) => {
     const unique = [...new Set(ids)]
     if (!unique.length)
       return Promise.resolve(
-        {} as Record<string, { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]>,
+        {} as Record<
+          string,
+          { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]
+        >,
       )
     return api.post<
-      Record<string, { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]>
+      Record<
+        string,
+        { items?: SeriesVolumeSummary[]; gaps?: { volumes?: string[]; chapters?: string[] } } | SeriesVolumeSummary[]
+      >
     >('manga/series/volumes-batch', { ids: unique }, { feedback: 'silent' })
   },
   getSeriesDetail: (id: number) =>
@@ -595,11 +606,10 @@ export const exploreApi = {
   imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,
   /** 复用或建立本地系列，保存追更规则并立即检查一次。 */
   follow: (comicId: string, options: { kind: 'volume' | 'chapter'; download: boolean }) =>
-    api.post<{ series_id: number; created: boolean }>(
-      `manga/explore/follow/${encodeURIComponent(comicId)}`,
-      options,
-      { feedback: 'silent', timeout: 60000 },
-    ),
+    api.post<{ series_id: number; created: boolean }>(`manga/explore/follow/${encodeURIComponent(comicId)}`, options, {
+      feedback: 'silent',
+      timeout: 60000,
+    }),
   match: (items: { comic_id: string; title: string; alt_titles?: string[]; authors?: string[] }[]) => {
     if (!items.length) return Promise.resolve({} as Record<string, ExploreMatchResult | null>)
     return api.post<Record<string, ExploreMatchResult | null>>('manga/explore/match', { items }, { feedback: 'silent' })

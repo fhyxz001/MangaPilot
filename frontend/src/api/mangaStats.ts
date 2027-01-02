@@ -1,6 +1,6 @@
 import api from '@/api'
 
-export type ReadingLogSource = 'local' | 'doujin' | '115' | 'suwayomi'
+export type ReadingLogSource = 'local' | 'doujin' | '115' | 'suwayomi' | 'novel'
 
 /** 一段连续阅读，时长已排除后台和长时间无操作。 */
 export interface ReadingLogEntry {
@@ -43,7 +43,11 @@ export interface ReadingStats extends ReadingTotals {
 
 export const statsApi = {
   log: (entries: ReadingLogEntry[]) =>
-    api.post<{ count: number }>('manga/reading/log', { entries }, { feedback: 'silent', skipNavigationCancellation: true }),
+    api.post<{ count: number }>(
+      'manga/reading/log',
+      { entries },
+      { feedback: 'silent', skipNavigationCancellation: true },
+    ),
   get: (year?: number) =>
     api.get<ReadingStats>('manga/reading/stats', { params: year ? { year } : undefined, feedback: 'silent' }),
 }

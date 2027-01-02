@@ -83,12 +83,13 @@ def _backend() -> SQLiteBackupBackend | PostgreSQLBackupBackend:
 
 def _companions(config: Path) -> list[Path]:
     """
-    列出阅读进度、追更、版本和同人志等独立数据文件。
+    列出阅读进度、追更、版本、同人志和轻小说等独立数据文件。
 
     :param config: 配置目录
     :return: 存在的 SQLite 与 JSON 文件
     """
-    found = [*config.glob("manga-*.sqlite3"), *config.glob("doujin-*.sqlite3"), config / "manga_follow.json"]
+    found = [*config.glob("manga-*.sqlite3"), *config.glob("doujin-*.sqlite3"), *config.glob("novel-*.sqlite3"),
+             config / "manga_follow.json"]
     return sorted(path for path in found if path.is_file())
 
 

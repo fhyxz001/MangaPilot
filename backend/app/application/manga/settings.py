@@ -32,6 +32,11 @@ class MangaSettings(BaseModel):
         default_factory=list,
         description="NAS 漫画书架根目录列表（支持多个挂载路径）",
     )
+    novel_dir: str = Field(
+        default="/novel",
+        max_length=512,
+        description="轻小说根目录，使用独立索引，漫画扫描会跳过此目录",
+    )
     u115_archive_dir: str = Field(
         default="/漫画归档",
         description="115 云盘归档目录路径（上传本地漫画时使用）",
