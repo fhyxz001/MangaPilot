@@ -1,26 +1,76 @@
 import * as THREE from 'three'
-import type { CoverCache } from '../coverCache'
-import { addStoreDecor } from './decor'
-import { addPiles } from './piles'
-import { addPosters } from './posters'
-import { addWallStock } from './stock'
-import type { Quality, StoreFinish } from '../shelfState'
+import type { ExploreSort, Quality, StoreFinish } from '../shelfState'
 import { stageLighting } from '../stageLighting'
 import type { StageMood } from '../types'
 import { store, type BookSlot } from './layout'
 import { createMaterials, type StoreMaterials } from './materials'
 import { addShelves, boxBatch } from './shelves'
-import { wallSize } from './wallStickers'
+import { wallSize, type StandeeImage } from './wallStickers'
 
-function addRoom(
-  root: THREE.Group,
-  m: StoreMaterials,
-  cube: THREE.BoxGeometry,
-  shadows: boolean,
-  ceiling?: THREE.MeshBasicMaterial,
-) {
+/**
+ * 程序化日系零售店室内环境反射贴图（PMREM，零外部 HDR 资源）：
+ * 顶部三条冷白 LED 长灯带 + 两侧亮黄灯箱微弱暖金反光 + 浅灰地面漫反射，
+ * 让炭黑烤漆钢架、拉丝铝卡槽、亚克力灯箱与磨面瓷砖自然呈现物理高光过渡。
+ */
+function createRetailEnvMap(renderer: THREE.WebGLRenderer, mood: StageMood) {
+  const dark = mood === 'obsidian'
+  const afternoon = mood === 'afternoon'
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  pmrem.compileEquirectangularShader()
+  const envScene = new THREE.Scene()
+  envScene.background = new THREE.Color(dark ? 0x1a1f28 : afternoon ? 0xdad5cc : 0xd2d9e4)
+
+  const cleaners: Array<() => void> = []
+  const addPanel = (
+    w: number,
+    h: number,
+    color: number,
+    intensity: number,
+    pos: [number, number, number],
+    look: [number, number, number],
+  ) => {
+    const geom = new THREE.PlaneGeometry(w, h)
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    })
+    const mesh = new THREE.Mesh(geom, mat)
+    mesh.position.set(...pos)
+    mesh.lookAt(...look)
+    envScene.add(mesh)
+    cleaners.push(() => {
+      geom.dispose()
+      mat.dispose()
+    })
+  }
+
+  // 顶部三条高亮度冷白 LED 长条灯带（决定拉丝铝与烤漆钢架的高光形状）
+  const stripColor = dark ? 0xf6f2ea : afternoon ? 0xfff5e6 : 0xf4f8ff
+  const stripPower = dark ? 2.6 : 3.4
+  for (const x of [-4.5, 0, 4.5]) {
+    addPanel(2.2, 16, stripColor, stripPower, [x, 8.2, 0], [x, 0, 0])
+  }
+  // 左侧亮黄灯箱暖色反射带 + 右侧冷灰裸钢货架中性漫反射
+  addPanel(14, 2.2, 0xf5c838, dark ? 0.9 : 1.15, [-9, 4.2, 0], [0, 2.5, 0])
+  addPanel(14, 3.0, dark ? 0x6c7a90 : 0xd0d8e4, dark ? 0.65 : 1.05, [9, 3.8, 0], [0, 2.2, 0])
+  // 前方入口微弱天光反光板
+  addPanel(12, 8, dark ? 0x4b5c78 : 0xeef3fb, dark ? 0.85 : 1.55, [0, 3.5, 11], [0, 1.5, 0])
+  // 地面低亮漫反射压暗金属底面，拉出明暗对比
+  addPanel(20, 20, dark ? 0x1a1e26 : 0x7c8594, 0.55, [0, -6, 0], [0, 0, 0])
+
+  const target = pmrem.fromScene(envScene, 0.03)
+  cleaners.forEach(fn => fn())
+  pmrem.dispose()
+  return {
+    texture: target.texture,
+    dispose() {
+      target.dispose()
+    },
+  }
+}
+
+function addRoom(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, shadows: boolean) {
   const { width: w, depth: d, height: h } = store
-  // 竖屏全景的下缘会看到入口前方，地板向入口外延伸，后墙位置不变。
   const front = d / 2 + 3
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, front - store.backZ), m.floor)
   floor.position.z = (front + store.backZ) / 2
@@ -29,193 +79,310 @@ function addRoom(
   floor.receiveShadow = shadows
   root.add(floor)
 
-  // 入口敞开；外壳与吊顶不参与投影，避免来自室外的主方向光被整片截断。
   const { box, build } = boxBatch(root, cube, false)
   const z = store.backZ
   const back = new THREE.Mesh(cube, m.wall)
   back.scale.set(w, h, 0.12)
   back.position.set(0, h / 2, z - 0.06)
+  back.receiveShadow = shadows
   back.userData.region = 'wall'
   root.add(back)
-  if (ceiling) {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceiling)
-    panel.rotation.x = Math.PI / 2
-    panel.position.y = h
-    panel.raycast = () => {}
-    root.add(panel)
-  } else box(m.wall, w, 0.12, d, 0, h + 0.06, 0)
-  box(m.oak, w, 0.092, 0.018, 0, 0.046, z + 0.009)
+
+  // 吊顶 + 墙顶暗缝阴影线（Shadow Gap Reveal）+ 拉丝银铝踢脚收口
+  box(m.wall, w, 0.12, d, 0, h + 0.06, 0)
+  box(m.steelDark, w, 0.032, 0.03, 0, h - 0.016, z + 0.012)
+  box(m.steelDark, w, 0.088, 0.022, 0, 0.044, z + 0.011)
+  box(m.metal, w, 0.014, 0.028, 0, 0.09, z + 0.013)
   for (const side of [-1, 1]) {
     box(m.wall, 0.12, h, d, side * (w / 2 + 0.06), h / 2, 0)
-    box(m.oak, 0.018, 0.092, d, side * (w / 2 - 0.009), 0.046, 0)
+    box(m.steelDark, 0.03, 0.032, d, side * (w / 2 - 0.012), h - 0.016, 0)
+    box(m.steelDark, 0.022, 0.088, d, side * (w / 2 - 0.011), 0.044, 0)
+    box(m.metal, 0.028, 0.014, d, side * (w / 2 - 0.013), 0.09, 0)
   }
   build()
   return z
 }
 
-function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, quality: Quality) {
+/** 吊顶悬挂式拉丝铝 LED 长条灯槽（带端盖、暗腔边框、发光灯罩及吊杆法兰）。 */
+function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry) {
   const h = store.height
+  const drop = 0.12
+  const fixtureY = h - drop
   const { box, build } = boxBatch(root, cube, false)
   const fixtures = new THREE.Group()
   root.add(fixtures)
-  const cylinder = new THREE.CylinderGeometry(1, 1, 1, quality === 'high' ? 32 : 16)
-  const transforms: THREE.Matrix4[] = []
-  const lenses: THREE.Matrix4[] = []
-  const up = new THREE.Vector3(0, 1, 0)
-  function fixture(position: THREE.Vector3, axis: THREE.Vector3, radius: number, length: number) {
-    const rotation = new THREE.Quaternion().setFromUnitVectors(up, axis)
-    transforms.push(new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(radius, length, radius)))
-    const lens = position.clone().addScaledVector(axis, length / 2 + 0.002)
-    lenses.push(new THREE.Matrix4().compose(lens, rotation, new THREE.Vector3(radius * 0.8, 0.005, radius * 0.8)))
-  }
-  for (const table of [store.island, store.featured]) {
-    const z = table.z + 0.85
-    box(m.metal, table.width, 0.032, 0.045, table.x, h - 0.016, z)
-    const axis = new THREE.Vector3(0, -1, -0.28).normalize()
-    for (const offset of [-1, 0, 1]) {
-      const x = table.x + offset
-      box(m.metal, 0.033, 0.115, 0.033, x, h - 0.087, z)
-      fixture(new THREE.Vector3(x, h - 0.18, z), axis, 0.071, 0.18)
+  const rodGeo = new THREE.CylinderGeometry(0.008, 0.008, drop, 8)
+  const capGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.012, 12)
+
+  for (const x of [-2.05, 0, 2.05]) {
+    box(m.steel, 0.2, 0.052, 6.26, x, fixtureY, 1.0)
+    box(m.metal, 0.214, 0.016, 6.28, x, fixtureY - 0.024, 1.0)
+    box(m.strip, 0.135, 0.014, 6.14, x, fixtureY - 0.032, 1.0)
+    for (const endZ of [-2.12, 4.12]) {
+      box(m.steelDark, 0.218, 0.06, 0.03, x, fixtureY - 0.002, endZ)
+    }
+    for (const rz of [-1.4, 1.0, 3.4]) {
+      const rod = new THREE.Mesh(rodGeo, m.metal)
+      rod.position.set(x, h - drop / 2, rz)
+      fixtures.add(rod)
+      const cap = new THREE.Mesh(capGeo, m.steelDark)
+      cap.position.set(x, h - 0.006, rz)
+      fixtures.add(cap)
     }
   }
-  for (const x of [-2.2, 2.2]) {
-    for (const z of [-1.9, 1.4, 3.7]) {
-      fixture(new THREE.Vector3(x, h - 0.007, z), new THREE.Vector3(0, -1, 0), 0.097, 0.016)
-    }
+  for (const z of [-1.2, 1.1, 3.4]) {
+    box(m.steelDark, store.width - 0.1, 0.04, 0.056, 0, h - 0.02, z)
+    box(m.metal, store.width - 0.1, 0.008, 0.026, 0, h - 0.042, z)
   }
   build()
-  for (const matrices of [transforms, lenses]) {
-    const mesh = new THREE.InstancedMesh(cylinder, matrices === lenses ? m.strip : m.metal, matrices.length)
-    matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix))
-    fixtures.add(mesh)
-  }
 }
 
-/** 装饰使用同一封面缓存和按需调度器，不持有运行时。 */
-interface Merchandising {
-  covers: CoverCache
-  invalidate: () => void
-  pinIds?: ReadonlySet<string>
-}
+/** 渲染右前侧可自定义的二次元等身立牌（含磨砂亚克力椭圆底座与双面防镜像立绘）。 */
+function createStandeeDisplay(root: THREE.Group, quality: Quality) {
+  const group = new THREE.Group()
+  group.name = 'custom-standee'
+  group.position.set(store.standee.x, 0, store.standee.z)
+  group.userData.region = 'standee'
+  root.add(group)
 
-// 书墙密度、展台轮廓、印刷文案和主海报的失效条件不同。切换精选不重建建筑或背景书墙。
-function displays(root: THREE.Group, quality: Quality, wall: HTMLCanvasElement, options: Merchandising) {
-  let count = -1
-  let pileKey = '',
-    cardKey = '',
-    posterKey = ''
-  let stock: (() => void) | undefined
-  let piles: (() => void) | undefined
-  let cards: (() => void) | undefined
-  let posters: ReturnType<typeof addPosters> | undefined
-  function update(slots: BookSlot[], pins: ReadonlySet<string> = new Set()) {
-    if (slots.length !== count) {
-      stock?.()
-      stock = addWallStock(root, slots, quality)
-      count = slots.length
-    }
-    const geometry = JSON.stringify(slots.map(({ book, ...slot }) => [slot, book.bgPrimary]))
-    if (geometry !== pileKey) {
-      piles?.()
-      piles = addPiles(root, slots, quality)
-      pileKey = geometry
-    }
-    const text = JSON.stringify(
-      slots.map(({ book, region }) => [
-        book.source,
-        book.id,
-        region,
-        book.title,
-        book.author,
-        book.volumeLabel,
-        (book.progress ?? 0) > 0 && (book.progress ?? 0) < 1,
-        pins.has(book.id),
-      ]),
-    )
-    if (text !== cardKey) {
-      cards?.()
-      cards = addStoreDecor(root, slots, pins, quality)
-      cardKey = text
-    }
-    const art = JSON.stringify(
-      slots
-        .filter(({ book }) => pins.has(book.id))
-        .map(({ book }) => [book.source, book.id, book.title, book.coverUrl]),
-    )
-    if (art !== posterKey) {
-      posters?.dispose()
-      posters = addPosters(root, slots, pins, quality, wall, options.covers, options.invalidate)
-      posterKey = art
-    }
+  const shadows = quality !== 'low'
+  const baseYaw = Math.atan2(-store.standee.x, 4.15 - store.standee.z) * 0.72
+  let disposers: (() => void)[] = []
+  let previousCanvas: HTMLCanvasElement | undefined
+  let previousKey = ''
+
+  function clear() {
+    disposers.forEach(fn => fn())
+    disposers = []
+    group.clear()
   }
+
+  function update(standee?: StandeeImage) {
+    if (!standee) {
+      if (previousCanvas || group.children.length) {
+        previousCanvas = undefined
+        previousKey = ''
+        clear()
+        return true
+      }
+      return false
+    }
+    const clampedScale = THREE.MathUtils.clamp(standee.scale || 1, 0.5, 1.4)
+    const key = `${clampedScale}:${standee.angle}:${standee.kind}:${standee.canvas.width}x${standee.canvas.height}`
+    if (previousCanvas === standee.canvas && previousKey === key) return false
+
+    if (previousCanvas === standee.canvas && group.children.length) {
+      const prevScale = Number(previousKey.split(':')[0]) || 1
+      group.rotation.y = baseYaw + standee.angle
+      const ratio = clampedScale / prevScale
+      group.scale.set(ratio, ratio, ratio)
+      previousKey = `${prevScale}:${standee.angle}:${standee.kind}:${standee.canvas.width}x${standee.canvas.height}`
+      return true
+    }
+
+    previousCanvas = standee.canvas
+    previousKey = key
+    clear()
+    group.scale.set(1, 1, 1)
+    group.rotation.y = baseYaw + standee.angle
+
+    const aspect = standee.canvas.width / Math.max(1, standee.canvas.height)
+    const h = store.standee.baseHeight * clampedScale
+    const w = Math.max(0.28, h * aspect)
+    const baseHeight = 0.022
+    const baseRx = THREE.MathUtils.clamp(w * 0.42, 0.24, 0.58)
+    const baseRz = THREE.MathUtils.clamp(baseRx * 0.56, 0.16, 0.34)
+
+    const baseGeo = new THREE.CylinderGeometry(1, 1.03, baseHeight, quality === 'high' ? 40 : 28)
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0xe6f2f6,
+      roughness: 0.18,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.84,
+      envMapIntensity: 1.05,
+    })
+    const base = new THREE.Mesh(baseGeo, baseMat)
+    base.scale.set(baseRx, 1, baseRz)
+    base.position.y = baseHeight / 2
+    base.castShadow = base.receiveShadow = shadows
+    base.userData.region = 'standee'
+    group.add(base)
+
+    const slotW = Math.min(baseRx * 1.45, Math.max(0.22, w * 0.55))
+    const slotGeo = new THREE.BoxGeometry(slotW, 0.016, 0.028)
+    const slotMat = new THREE.MeshStandardMaterial({
+      color: 0xf4fafc,
+      roughness: 0.22,
+      metalness: 0.06,
+      envMapIntensity: 0.9,
+    })
+    const slot = new THREE.Mesh(slotGeo, slotMat)
+    slot.position.y = baseHeight + 0.008
+    slot.castShadow = slot.receiveShadow = shadows
+    slot.userData.region = 'standee'
+    group.add(slot)
+
+    const map = new THREE.CanvasTexture(standee.canvas)
+    map.colorSpace = THREE.SRGBColorSpace
+    map.anisotropy = quality === 'high' ? 8 : 4
+    const planeGeo = new THREE.PlaneGeometry(w, h)
+    const frontMat = new THREE.MeshStandardMaterial({
+      map,
+      alphaTest: 0.45,
+      roughness: 0.26,
+      metalness: 0.02,
+      envMapIntensity: 0.72,
+      side: THREE.FrontSide,
+    })
+    const backMat = new THREE.MeshStandardMaterial({
+      map,
+      color: 0xd9e5ea,
+      alphaTest: 0.45,
+      roughness: 0.38,
+      metalness: 0.02,
+      envMapIntensity: 0.58,
+      side: THREE.FrontSide,
+    })
+    const front = new THREE.Mesh(planeGeo, frontMat)
+    front.position.set(0, baseHeight + h / 2, 0.004)
+    front.castShadow = front.receiveShadow = shadows
+    front.userData.region = 'standee'
+
+    const back = new THREE.Mesh(planeGeo, backMat)
+    back.position.set(0, baseHeight + h / 2, -0.004)
+    back.rotation.y = Math.PI
+    back.receiveShadow = shadows
+    back.userData.region = 'standee'
+
+    group.add(front, back)
+    disposers.push(() => {
+      baseGeo.dispose()
+      baseMat.dispose()
+      slotGeo.dispose()
+      slotMat.dispose()
+      planeGeo.dispose()
+      frontMat.dispose()
+      backMat.dispose()
+      map.dispose()
+    })
+    return true
+  }
+
   return {
     update,
-    refreshWall: () => posters?.refreshWall(),
     dispose() {
-      posters?.dispose()
-      cards?.()
-      piles?.()
-      stock?.()
+      clear()
+      group.removeFromParent()
     },
   }
 }
 
-/** 创建展厅，统一管理室内几何体、材质和灯光。 */
+/** 创建展厅，统一管理室内几何体、材质、PMREM 反射与分层物理光影。 */
 export function createEnvironment(
   scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
   quality: Quality,
   mood: StageMood,
   wall: HTMLCanvasElement,
   slots: BookSlot[],
   finish?: StoreFinish,
-  options?: Merchandising,
+  standee?: StandeeImage,
+  exploreSort: ExploreSort = 'sortpoint',
 ) {
   const root = new THREE.Group()
   root.name = 'modern-bookstore'
-  const palette = createMaterials(quality, mood, slots, finish, !!options)
+  const dark = mood === 'obsidian'
+  const afternoon = mood === 'afternoon'
+  const envMap = createRetailEnvMap(renderer, mood)
+  scene.environment = envMap.texture
+  scene.background = new THREE.Color(dark ? 0x1e232c : afternoon ? 0xdad5cc : 0xd5dce6)
+
+  const palette = createMaterials(quality, mood, slots, finish)
   const profile = stageLighting(mood)
   const cube = new THREE.BoxGeometry()
   const shadows = quality !== 'low'
-  const wallZ = addRoom(root, palette.materials, cube, shadows, palette.ceiling)
+  const wallZ = addRoom(root, palette.materials, cube, shadows)
   const map = new THREE.CanvasTexture(wall)
   map.colorSpace = THREE.SRGBColorSpace
-  const paper = new THREE.MeshBasicMaterial({ map, color: profile.poster })
+  // 后墙贴纸层改为受光哑光材质，承接吊灯渐变与立牌/柜体边缘柔和阴影。
+  const paper = new THREE.MeshStandardMaterial({
+    map,
+    color: profile.poster,
+    roughness: 0.9,
+    metalness: 0.0,
+    envMapIntensity: 0.28,
+  })
   const stickers = new THREE.Mesh(new THREE.PlaneGeometry(wallSize.width, wallSize.height), paper)
   stickers.position.set(0, store.height - wallSize.height / 2, wallZ + 0.005)
+  stickers.receiveShadow = shadows
   stickers.userData.region = 'wall'
   root.add(stickers)
-  addFixtures(root, palette.materials, cube, quality)
-  addShelves(root, palette.materials, quality, cube)
+  addFixtures(root, palette.materials, cube)
+  const shelfControls = addShelves(root, palette.materials, quality, cube)
+  function updateExploreSort(sort: ExploreSort) {
+    palette.updateSortKeys(sort)
+    shelfControls.setActiveSort(sort)
+  }
+  updateExploreSort(exploreSort)
 
-  // 两组轨道灯共用大面积补光和一个投影源。
-  const fill = new THREE.HemisphereLight(profile.sky, profile.ground, profile.storeFill)
-  const key = new THREE.DirectionalLight(profile.sun, profile.storeKey)
-  key.position.set(-3, mood === 'afternoon' ? 7 : 10, 8)
-  key.target.position.set(0, 1.2, -1)
+  // --- 多层实体店光影（低环境漫反射 + 强主投影 + 局部 LED 衰减光池） ---
+  const fill = new THREE.HemisphereLight(
+    dark ? 0xb8cbe6 : afternoon ? 0xfff3e0 : 0xeef4ff,
+    dark ? 0x353d4a : 0xb2bac6,
+    dark ? 0.5 : afternoon ? 0.56 : 0.64,
+  )
+  const key = new THREE.DirectionalLight(
+    dark ? 0xfff2e2 : afternoon ? 0xffefd6 : 0xffffff,
+    dark ? 1.58 : afternoon ? 1.95 : 1.88,
+  )
+  key.position.set(-3.2, afternoon ? 6.2 : 8.8, 6.8)
+  key.target.position.set(0.3, 1.1, -0.4)
   if (shadows) {
     key.castShadow = true
     const high = quality === 'high'
-    key.shadow.mapSize.setScalar(high ? 2048 : 1024)
-    Object.assign(key.shadow.camera, { left: -10, right: 10, top: 8, bottom: -8, near: 0.5, far: 28 })
+    key.shadow.mapSize.setScalar(high ? 2048 : 1536)
+    Object.assign(key.shadow.camera, { left: -9.5, right: 9.5, top: 7.5, bottom: -7.5, near: 1.0, far: 26 })
     key.shadow.camera.updateProjectionMatrix()
-    key.shadow.normalBias = 0.015
-    key.shadow.bias = -0.0002
-    key.shadow.radius = high ? 3 : 1
-    key.shadow.intensity = profile.storeShadow
+    key.shadow.normalBias = 0.014
+    key.shadow.bias = -0.00035
+    key.shadow.radius = high ? 3.2 : 2.2
+    key.shadow.intensity = dark ? 0.88 : 0.78
   }
   root.add(fill, key, key.target)
-  scene.add(root)
-  const display = options && displays(root, quality, wall, options)
-  try {
-    display?.update(slots, options?.pinIds)
-  } catch (error) {
-    dispose()
-    throw error
+
+  // 局部 LED 衰减光池（零额外阴影贴图开销，拉出顶部亮、底部深的真实货架纵深）
+  const pools: THREE.PointLight[] = []
+  const poolColor = dark ? 0xf5f3ee : afternoon ? 0xfff4e2 : 0xf4f8ff
+  const poolDefs: Array<[number, number, number, number, number]> =
+    quality === 'low'
+      ? [
+          [-2.2, 2.95, 0.7, 5.5, 9],
+          [2.2, 2.95, 0.7, 5.5, 9],
+        ]
+      : [
+          [-2.55, 2.88, 0.6, 5.8, 7.5],
+          [2.55, 2.88, 0.6, 5.8, 7.5],
+          [0.0, 2.92, 0.35, 6.2, 8.2],
+          [1.6, 2.45, 2.1, 3.6, 6.5],
+        ]
+  for (const [x, y, z, intensity, distance] of poolDefs) {
+    const light = new THREE.PointLight(poolColor, dark ? intensity * 0.82 : intensity, distance, 2)
+    light.position.set(x, y, z)
+    pools.push(light)
+    root.add(light)
   }
 
+  scene.add(root)
+  const standeeDisplay = createStandeeDisplay(root, quality)
+  standeeDisplay.update(standee)
+
   function dispose() {
+    standeeDisplay.dispose()
+    shelfControls.dispose()
     root.removeFromParent()
-    display?.dispose()
+    scene.environment = null
+    envMap.dispose()
     map.dispose()
     paper.dispose()
     const geometries = new Set<THREE.BufferGeometry>()
@@ -225,18 +392,17 @@ export function createEnvironment(
     })
     geometries.forEach(geometry => geometry.dispose())
     key.dispose()
+    pools.forEach(light => light.dispose())
     palette.dispose()
     root.clear()
   }
   return {
     dispose,
-    updateCatalog(next: BookSlot[], pins?: ReadonlySet<string>) {
-      palette.updateCatalog(next)
-      display?.update(next, pins)
-    },
+    updateCatalog: palette.updateCatalog,
+    updateStandee: standeeDisplay.update,
+    updateExploreSort,
     refreshWall: () => {
       map.needsUpdate = true
-      display?.refreshWall()
     },
   }
 }

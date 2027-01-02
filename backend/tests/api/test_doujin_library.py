@@ -15,6 +15,32 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 
+def test_doujin_global_visibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    同人志入口默认可见，管理端修改后重新加载配置仍按布尔值返回。
+
+    :param tmp_path: 隔离配置文件及运行目录。
+    :param monkeypatch: 隔离进程环境与配置服务。
+    """
+    key = 'DOUJIN_GLOBAL_ENABLED'
+    monkeypatch.setenv('CONFIG_DIR', str(tmp_path))
+    monkeypatch.delenv(key, raising=False)
+    from app.api.endpoints import system
+    from app.application.configuration import RuntimeSettingsService
+    from app.runtime import config
+
+    env_file = tmp_path / 'app.env'
+    monkeypatch.setattr(config, 'get_env_path', lambda: env_file)
+    runtime = RuntimeSettingsService(config.Settings(_env_file=env_file, _secrets_dir=None))
+    monkeypatch.setattr(system, 'get_runtime_settings', lambda: runtime)
+    assert system.get_global_setting('mangapilot').data[key] is True
+    for enabled in (False, True):
+        assert runtime.update_many({key: enabled})[key][0] is True
+        assert system.get_global_setting('mangapilot').data[key] is enabled
+        runtime = RuntimeSettingsService(config.Settings(_env_file=env_file, _secrets_dir=None))
+        assert runtime.snapshot(include={key}) == {key: enabled}
+
+
 @pytest.fixture
 def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """

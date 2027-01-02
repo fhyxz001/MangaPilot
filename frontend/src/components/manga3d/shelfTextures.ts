@@ -341,6 +341,95 @@ export function createHeadbandTexture(): THREE.CanvasTexture {
   return tex
 }
 
+/** 局部 UV 亮光粗糙度贴图：雾面覆膜底色（~0.76），标题框、纹章与饰带区域压至镜面亮光（~0.14）。 */
+export function createSpotUvRoughnessTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 384)
+  ctx.fillStyle = '#c2c2c2'
+  ctx.fillRect(0, 0, 256, 384)
+  // 标题区与几何边框采用亮面 UV 涂层
+  ctx.fillStyle = '#242424'
+  ctx.fillRect(26, 26, 204, 68)
+  ctx.strokeStyle = '#242424'
+  ctx.lineWidth = 4
+  ctx.strokeRect(14, 14, 228, 356)
+  // 中央装饰圆环与底部标带
+  ctx.beginPath()
+  ctx.arc(128, 206, 56, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.fillRect(26, 326, 120, 18)
+  // 细小书脊压痕略哑光
+  ctx.fillStyle = '#dcdcdc'
+  ctx.fillRect(9, 0, 3, 384)
+  return new THREE.CanvasTexture(canvas)
+}
+
+/** 书脊阅读折痕凹凸贴图：平装翻阅后靠近装订线产生的细微竖向压槽。 */
+export function createSpineCreaseBumpTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 384)
+  const data = ctx.createImageData(128, 384)
+  const rand = mulberry32(8191)
+  for (let i = 0; i < data.data.length; i += 4) {
+    const x = (i / 4) % 128
+    const groove1 = Math.exp(-(((x - 24) / 2.2) ** 2))
+    const groove2 = Math.exp(-(((x - 48) / 1.8) ** 2)) * 0.65
+    const groove3 = Math.exp(-(((x - 104) / 2.2) ** 2)) * 0.85
+    const fiber = (rand() - 0.5) * 14
+    const h = clampByte(142 + fiber - (groove1 + groove2 + groove3) * 74)
+    data.data[i] = data.data[i + 1] = data.data[i + 2] = h
+    data.data[i + 3] = 255
+  }
+  ctx.putImageData(data, 0, 0)
+  return new THREE.CanvasTexture(canvas)
+}
+
+/** 书口印刷（三面彩边/斜纹/菱格）贴图，保留微弱纸芯横纹以免显得像塑料块。 */
+export function createForeEdgeTexture(
+  style: 'tinted' | 'striped' | 'patterned',
+  mainHex: string,
+  accentHex: string,
+): { map: THREE.CanvasTexture; dispose: () => void } {
+  const w = 128
+  const h = 512
+  const [canvas, ctx] = makeCanvas(w, h)
+  ctx.fillStyle = mainHex
+  ctx.fillRect(0, 0, w, h)
+  if (style === 'striped') {
+    ctx.fillStyle = accentHex
+    for (let y = -128; y < h + 128; y += 36) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(w, y - 42)
+      ctx.lineTo(w, y - 26)
+      ctx.lineTo(0, y + 16)
+      ctx.closePath()
+      ctx.fill()
+    }
+  } else if (style === 'patterned') {
+    ctx.fillStyle = accentHex
+    for (let y = 16; y < h; y += 44) {
+      for (const x of [32, 96]) {
+        ctx.beginPath()
+        ctx.moveTo(x, y - 14)
+        ctx.lineTo(x + 14, y)
+        ctx.lineTo(x, y + 14)
+        ctx.lineTo(x - 14, y)
+        ctx.closePath()
+        ctx.fill()
+      }
+      ctx.fillRect(0, y + 20, w, 2)
+    }
+  }
+  // 叠加细腻纸层竖线，保留纸张真实叠压触感
+  const rand = mulberry32(4321)
+  for (let x = 0; x < w; x += 2) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,240,0.12)' : 'rgba(20,14,10,0.14)'
+    ctx.fillRect(x, 0, 1, h)
+  }
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  return { map, dispose: () => map.dispose() }
+}
+
 /** 暖灰接触环境光遮蔽条：书底柔和贴合木板，避免死黑边界。 */
 export function createContactAoTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 128)

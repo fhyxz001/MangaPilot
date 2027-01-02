@@ -21,6 +21,7 @@ vi.mock('vue-router', () => ({
   }),
 }))
 vi.mock('@/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/stores', () => ({ useGlobalSettingsStore: () => ({ get: () => true }) }))
 it('相同条目编号的页面、进度和书签请求使用独立前缀', async () => {
   const book = { id: 5, version: 'v' } as ReaderBook
   const source = { source: 'doujin' } as const

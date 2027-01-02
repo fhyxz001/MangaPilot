@@ -1,4 +1,5 @@
-import type { MangaSeries } from '@/api/manga'
+import type { ExploreComic, MangaSeries } from '@/api/manga'
+import { exploreApi } from '@/api/manga'
 import type { U115IndexSeries } from '@/api/mangaU115'
 import type { Work } from '@/components/manga/doujin'
 
@@ -18,6 +19,14 @@ export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
     title: work.title,
     author: work.author,
     volumeLabel: work.favorite ? `已收藏 · ${progress}` : progress,
+    volumeCount: 1,
+    scraped: Boolean(
+      work.source_url ||
+        work.scrape_status === 'matched' ||
+        work.scrape_status === 'scraped' ||
+        work.tags?.some(tag => tag.source),
+    ),
+    tags: work.tags?.length ? work.tags.map(tag => tag.value).filter(Boolean) : undefined,
     rating: work.rating,
     volumeNumber: String(index + 1).padStart(2, '0'),
     publisher: '同人志',
@@ -32,6 +41,17 @@ export type ShelfSource = 'local' | '115' | 'doujin'
 export type ShelfLayoutMode = 'gallery' | 'spine' | 'arc'
 export type StageMood = 'obsidian' | 'alabaster' | 'afternoon'
 export type WavePreset = 'gentle' | 'dramatic' | 'surge'
+/** 装帧形态，缺省时由来源、标题关键词和书目 ID 稳定推导。 */
+export type BookBinding =
+  | 'paperback'
+  | 'bunko'
+  | 'large'
+  | 'kanzenban'
+  | 'hardcover'
+  | 'doujin'
+  | 'artbook'
+  | 'boxset'
+  | 'limited'
 
 export type CoverArtKind =
   | 'eclipse'
@@ -58,6 +78,8 @@ export interface ShelfBookData {
   source?: ShelfSource
   /** 同人志按文件而非漫画系列进入阅读器。 */
   doujinId?: number
+  /** 探索模块推荐条目 ID（仅展示于 01 漫画推荐展台，点击跳转探索详情）。 */
+  exploreComicId?: string
   /** 115 索引对应的直达阅读参数。 */
   cloudBookId?: number | null
   cloudCid?: string
@@ -65,6 +87,12 @@ export interface ShelfBookData {
   subtitle?: string
   volumeLabel: string
   volumeNumber: string
+  /** 系列真实总卷/话数（用于书架同系列多卷展开，绝不编造不存在的卷册）。 */
+  volumeCount?: number
+  /** 是否已完成元数据刮削（false 时归入右侧无标签待刮削书架；undefined 表示来源无刮削概念）。 */
+  scraped?: boolean
+  /** 后端真实作品标签，用于左侧书架分区标签与归组。 */
+  tags?: string[]
   author: string
   publisher: string
   rating?: number | null
@@ -78,6 +106,8 @@ export interface ShelfBookData {
   coverUrl?: string | null
   /** 馆藏缺图时用于生成封面的插画类型。 */
   artKind: CoverArtKind
+  /** 可选的显式装帧类型；缺省时由 bookAppearance 稳定推导。 */
+  binding?: BookBinding
 }
 
 /** 馆藏缺图时使用的封面纸色、套印色及文字油墨。 */
@@ -116,6 +146,9 @@ export function mapSeriesToShelfBook(series: MangaSeries, index: number): ShelfB
     subtitle,
     volumeLabel: !count && series.archived_count ? '已归档 115' : `${count} 卷/话`,
     volumeNumber: String(count).padStart(2, '0'),
+    volumeCount: count,
+    scraped: Boolean(series.metadata_source || series.metadata_updated_at),
+    tags: series.tags?.length ? series.tags : undefined,
     author: series.authors?.length ? series.authors.join(' / ') : '未知作者',
     publisher: series.publisher || series.metadata_source || 'MangaPilot Library',
     rating: series.rating,
@@ -141,12 +174,35 @@ export function mapU115IndexToShelfBook(entry: U115IndexSeries, index: number): 
     subtitle: entry.root_name ? `115 · ${entry.root_name}` : '115 云书架',
     volumeLabel: label,
     volumeNumber: String(count).padStart(2, '0'),
+    volumeCount: count,
     author: entry.author || '115 云书架',
     publisher: entry.root_name || '115 云盘索引',
     rating: null,
     summary: entry.path || '来自本地 115 索引，点击即可直接在线阅读。',
     ...PRINT_PALETTES[artKind],
     coverUrl: entry.cover_url ?? null,
+    artKind,
+  }
+}
+
+/** 将探索模块推荐条目映射为 01 漫画推荐展台书本模型，仅使用真实返回字段。 */
+export function mapExploreComicToShelfBook(entry: ExploreComic, index: number): ShelfBookData {
+  const artKind = ART_KINDS[index % ART_KINDS.length]
+  const label = [entry.status, entry.language].filter(Boolean).join(' · ') || '探索推荐'
+  return {
+    id: `explore-${entry.comic_id}`,
+    seriesId: 0,
+    exploreComicId: entry.comic_id,
+    title: entry.title,
+    volumeLabel: label,
+    volumeNumber: String(index + 1).padStart(2, '0'),
+    volumeCount: 1,
+    author: entry.authors?.length ? entry.authors.join(' / ') : '未知作者',
+    publisher: entry.last_update ? `更新 ${entry.last_update}` : '探索推荐',
+    rating: entry.score,
+    summary: entry.title,
+    ...PRINT_PALETTES[artKind],
+    coverUrl: entry.cover_url ? exploreApi.imageUrl(entry.cover_url) : null,
     artKind,
   }
 }

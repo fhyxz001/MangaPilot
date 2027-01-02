@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import type { StoreFinish } from './shelfState'
 import { stageLighting } from './stageLighting'
-import { createBackPanelTexture, createBrassTexture, createWoodShelfTextures } from './shelfTextures'
 import type { StageMood } from './types'
 
 /** 书本和层板共用同一条轨道，书底位于 y = 0，正向深度朝向读者。 */
@@ -137,44 +136,38 @@ function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', 
   return geometry
 }
 
-/** 直架与弧架在 GPU 上连续变形；切换木色时重建材质并复用画布缓存。 */
-export function createCabinet(mood: StageMood, curved: boolean, anisotropy: number, finish?: StoreFinish) {
+/** 直架与弧架在 GPU 上连续变形；统一使用日系炭黑钢架 + 浅白冲孔背板 + 亮黄标条（移除原木设计）。 */
+export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: number, _finish?: StoreFinish) {
   const light = mood !== 'obsidian'
   const profile = stageLighting(mood)
-  const wood = createWoodShelfTextures(mood, anisotropy, finish)
-  const wall = createBackPanelTexture(mood, anisotropy)
-  const brass = createBrassTexture(mood, anisotropy)
   const washBoost = profile.wash
 
   const surface = new THREE.MeshStandardMaterial({
-    map: wood.map,
-    bumpMap: wood.bumpMap,
-    bumpScale: 0.013,
-    roughnessMap: wood.roughnessMap,
-    roughness: 1.0,
-    metalness: 0.0,
-    envMapIntensity: light ? 0.28 : 0.34,
+    color: light ? 0x2c323b : 0x1f242c,
+    roughness: 0.44,
+    metalness: 0.6,
+    envMapIntensity: light ? 0.55 : 0.45,
     vertexColors: true,
   })
   const backing = new THREE.MeshStandardMaterial({
-    map: wall,
-    roughness: 0.96,
-    metalness: 0.0,
-    envMapIntensity: 0.08,
+    color: light ? 0xf2f4f7 : 0x353b45,
+    roughness: 0.68,
+    metalness: 0.08,
+    envMapIntensity: 0.12,
     vertexColors: true,
   })
   const trimMat = new THREE.MeshStandardMaterial({
-    map: brass,
-    roughness: light ? 0.36 : 0.42,
-    metalness: 0.84,
-    envMapIntensity: light ? 0.72 : 0.65,
+    color: 0xf5c216,
+    roughness: 0.36,
+    metalness: 0.1,
+    envMapIntensity: 0.32,
     vertexColors: true,
   })
   const stripMat = new THREE.MeshStandardMaterial({
-    color: profile.strip,
-    emissive: new THREE.Color(profile.strip),
-    emissiveIntensity: light ? 0.24 : 0.78,
-    roughness: 0.4,
+    color: light ? 0xffffff : 0xfff3d8,
+    emissive: new THREE.Color(light ? 0xf5f9ff : 0xffe8c2),
+    emissiveIntensity: light ? 0.35 : 0.85,
+    roughness: 0.35,
     side: THREE.DoubleSide,
   })
 
@@ -200,11 +193,8 @@ export function createCabinet(mood: StageMood, curved: boolean, anisotropy: numb
   return {
     group,
     setCurve,
-    scroll(distance: number) {
-      const woodOffset = (-distance / GRAIN_LENGTH) % 1
-      wood.map.offset.x = wood.bumpMap.offset.x = wood.roughnessMap.offset.x = woodOffset
-      wall.offset.x = (-distance / 4) % 1
-      brass.offset.x = (-distance / 2) % 1
+    scroll(_distance: number) {
+      // 纯色烤漆钢架与洁白背板无需滚动木纹 UV。
     },
     dispose() {
       group.removeFromParent()
@@ -217,22 +207,18 @@ export function createCabinet(mood: StageMood, curved: boolean, anisotropy: numb
       backing.dispose()
       trimMat.dispose()
       stripMat.dispose()
-      wood.dispose()
-      wall.dispose()
-      brass.dispose()
     },
   }
 }
 
-/** 创建极简 L 型拉丝铜书挡，仅在小书库非循环模式下收束左右两端书籍。 */
-export function createBookendPair(mood: StageMood, anisotropy: number) {
+/** 创建极简 L 型哑光炭黑钢制书挡，仅在小书库非循环模式下收束左右两端书籍。 */
+export function createBookendPair(mood: StageMood, _anisotropy: number) {
   const light = mood !== 'obsidian'
-  const brass = createBrassTexture(mood, anisotropy)
   const mat = new THREE.MeshStandardMaterial({
-    map: brass,
-    roughness: light ? 0.34 : 0.4,
-    metalness: 0.84,
-    envMapIntensity: light ? 0.78 : 0.7,
+    color: light ? 0x2a3038 : 0x454d59,
+    roughness: 0.4,
+    metalness: 0.68,
+    envMapIntensity: light ? 0.68 : 0.6,
   })
   const plateGeom = new THREE.BoxGeometry(0.06, 1.32, 0.78)
   const baseGeom = new THREE.BoxGeometry(0.46, 0.04, 0.78)
@@ -267,7 +253,6 @@ export function createBookendPair(mood: StageMood, anisotropy: number) {
       baseGeom.dispose()
       braceGeom.dispose()
       mat.dispose()
-      brass.dispose()
     },
   }
 }

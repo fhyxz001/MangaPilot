@@ -15,6 +15,13 @@ interface BookSurfaces extends BookSize {
   edgeMat: THREE.MeshStandardMaterial
   frontFaceMat: THREE.MeshStandardMaterial
   spineMat: THREE.MeshStandardMaterial
+  overhang?: number
+  hasHeadband?: boolean
+  hasSlipcase?: boolean
+  hasDustJacket?: boolean
+  bundleCount?: number
+  foreEdgeMat?: THREE.MeshStandardMaterial
+  headbandMat?: THREE.MeshStandardMaterial
 }
 
 export const JACKET_T = 0.0055
@@ -70,10 +77,24 @@ export function createBookProjection() {
   }
 }
 
-/** 首次达到相应占比才构建。不同等级不共用已重排过面组的几何体。 */
+/** 首次达到相应占比才构建；按装帧呈现飘口、堵头布、外盒、多卷分缝及护封折口。 */
 export function buildBookBody(
   level: NearBookLevel,
-  { w, h, d, edgeMat, frontFaceMat, spineMat }: BookSurfaces,
+  {
+    w,
+    h,
+    d,
+    edgeMat,
+    frontFaceMat,
+    spineMat,
+    overhang = 0,
+    hasHeadband = false,
+    hasSlipcase = false,
+    hasDustJacket = true,
+    bundleCount = 1,
+    foreEdgeMat,
+    headbandMat,
+  }: BookSurfaces,
   top: THREE.MeshStandardMaterial,
   side: THREE.MeshStandardMaterial,
   rim: THREE.MeshStandardMaterial,
@@ -81,32 +102,72 @@ export function buildBookBody(
   const group = new THREE.Group()
   group.position.y = h / 2
   const geometries: THREE.BoxGeometry[] = []
-  function add(geometry: THREE.BoxGeometry, material: THREE.Material | THREE.Material[], x = 0, z = 0) {
+  const pageSide = foreEdgeMat ?? side
+  function add(geometry: THREE.BoxGeometry, material: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) {
     const mesh = new THREE.Mesh(geometry, material)
-    mesh.position.set(x, 0, z)
+    mesh.position.set(x, y, z)
     mesh.receiveShadow = mesh.castShadow = true
     group.add(mesh)
     if (!geometries.includes(geometry)) geometries.push(geometry)
   }
   if (level === 'simple') {
     const solid = new THREE.BoxGeometry(w + SPINE_LIP, h, d)
-    add(solid, groupBookFaces(solid, [top, spineMat, top, top, frontFaceMat, top]), -SPINE_LIP / 2)
+    add(solid, groupBookFaces(solid, [pageSide, spineMat, top, top, frontFaceMat, top]), -SPINE_LIP / 2)
   } else {
     const close = level === 'close'
     const segments = close ? 3 : 1
-    const board = new RoundedBoxGeometry(w, h, JACKET_T, segments, JACKET_T * 0.45)
-    const face = (d - JACKET_T) / 2
-    add(board, groupBookFaces(board, [edgeMat, edgeMat, edgeMat, edgeMat, frontFaceMat, edgeMat]), 0, face)
-    add(board, edgeMat, 0, -face)
+    const boardT = overhang > 0 ? Math.max(JACKET_T, 0.012) : JACKET_T
+    const board = new RoundedBoxGeometry(w, h, boardT, segments, boardT * 0.42)
+    const face = (d - boardT) / 2
+    add(board, groupBookFaces(board, [edgeMat, edgeMat, edgeMat, edgeMat, frontFaceMat, edgeMat]), 0, 0, face)
+    add(board, edgeMat, 0, 0, -face)
+
     const wrap = new RoundedBoxGeometry(SPINE_WRAP_T, h, d + 0.001, segments, Math.min(0.006, d * 0.03))
     add(wrap, groupBookFaces(wrap, [rim, spineMat, rim, rim, rim, rim]), (SPINE_WRAP_T - w) / 2 - SPINE_LIP)
-    const pages = new THREE.BoxGeometry(w - JACKET_T * 2, h - 0.006, d - JACKET_T * 2)
-    add(pages, groupBookFaces(pages, [side, side, top, top, side, side]))
-    if (close) {
-      // 护封在书口内侧向内折返，特写时可见压在纸芯与前后片之间的两条折边。
-      const fold = new RoundedBoxGeometry(0.012, h - 0.008, JACKET_T * 2, 2, 0.004)
-      add(fold, edgeMat, w / 2 - 0.005, face - JACKET_T / 2)
-      add(fold, edgeMat, w / 2 - 0.005, -face + JACKET_T / 2)
+
+    const pageW = Math.max(0.02, w - boardT * 2 - overhang)
+    const pageH = Math.max(0.04, h - 0.006 - overhang * 2)
+    const pageD = Math.max(0.02, d - boardT * 2 - (hasSlipcase ? 0.016 : 0))
+    const pages = new THREE.BoxGeometry(pageW, pageH, pageD)
+    add(pages, groupBookFaces(pages, [pageSide, side, top, top, side, side]), -overhang / 2)
+
+    // 精装/完全/限定版：书脊上下两端加入花布堵头（headband）
+    if (hasHeadband && headbandMat) {
+      const band = new THREE.BoxGeometry(0.022, 0.016, Math.max(0.02, pageD * 0.94))
+      add(band, headbandMat, -w / 2 + 0.018, pageH / 2 + 0.004)
+      add(band, headbandMat, -w / 2 + 0.018, -pageH / 2 - 0.004)
+    }
+
+    // 多卷套装：在纸口与前背处加入分册压缝（细暗线）
+    if (bundleCount > 1) {
+      const seam = new THREE.BoxGeometry(0.006, pageH + 0.004, 0.008)
+      for (let i = 1; i < bundleCount; i++) {
+        const z = (i / bundleCount - 0.5) * pageD
+        add(seam, rim, w / 2 - boardT - 0.004, 0, z)
+      }
+      const topSeam = new THREE.BoxGeometry(pageW + 0.004, 0.006, 0.008)
+      for (let i = 1; i < bundleCount; i++) {
+        const z = (i / bundleCount - 0.5) * pageD
+        add(topSeam, rim, -overhang / 2, pageH / 2 + 0.002, z)
+      }
+    }
+
+    // 带外盒的限定版：硬壳滑套顶底外壳（内册从前口微微探出）
+    if (hasSlipcase) {
+      const cap = new THREE.BoxGeometry(w + 0.024, 0.018, d + 0.024)
+      add(cap, edgeMat, -0.008, h / 2 + 0.004)
+      add(cap, edgeMat, -0.008, -h / 2 - 0.004)
+      const back = new THREE.BoxGeometry(w + 0.024, h + 0.022, 0.014)
+      add(back, edgeMat, -0.008, 0, -d / 2 - 0.008)
+      const frontLip = new THREE.BoxGeometry(0.028, h + 0.02, 0.014)
+      add(frontLip, edgeMat, -w / 2 - 0.006, 0, d / 2 + 0.008)
+    }
+
+    // 护封在书口内侧向内折返，特写时可见压在纸芯与前后片之间的两条折边。
+    if (close && hasDustJacket) {
+      const fold = new RoundedBoxGeometry(0.012, h - 0.008, boardT * 2, 2, 0.004)
+      add(fold, edgeMat, w / 2 - 0.005, 0, face - boardT / 2)
+      add(fold, edgeMat, w / 2 - 0.005, 0, -face + boardT / 2)
     }
   }
   return {

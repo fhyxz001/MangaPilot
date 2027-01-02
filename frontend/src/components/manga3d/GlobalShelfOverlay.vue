@@ -11,8 +11,28 @@ import {
   watch,
 } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
-import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
-import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
+import { useGlobalSettingsStore } from '@/stores'
+import {
+  loadAuthors,
+  loadExploreRecommendations,
+  loadShelfPage,
+  peekExploreRecommendations,
+  peekShelfPage,
+  SHELF_PAGE_SIZE,
+} from './catalog'
+import {
+  EXPLORE_SORT_OPTIONS,
+  loadExploreSort,
+  positions,
+  saveExploreSort,
+  startAt,
+  preferences,
+  persist,
+  rememberReader,
+  type ExploreSort,
+  type ShelfMode,
+} from './shelfState'
+import type { StoreView } from './modernBookstore/interaction'
 import { provideShelfRuntime } from './useShelfRuntime'
 import { requestShelfFrame } from './shelfMetrics'
 import { useSceneHandoff, type BookOrigin } from './sceneHandoff'
@@ -27,7 +47,12 @@ const emit = defineEmits<{ close: [] }>()
 const router = useRouter()
 const getRuntime = provideShelfRuntime()
 const { still, pending: destination, cancel: cancelHandoff, begin: handoff } = useSceneHandoff(getRuntime)
-const sources = { local: '本地', '115': '115 云', doujin: '同人志' } as const
+const globalSettingsStore = useGlobalSettingsStore()
+const doujinEnabled = computed(() => globalSettingsStore.get('DOUJIN_GLOBAL_ENABLED') !== false)
+const allSources = { local: '本地', '115': '115 云', doujin: '同人志' } as const
+const sources = computed<Partial<Record<ShelfSource, string>>>(() =>
+  doujinEnabled.value ? allSources : { local: allSources.local, '115': allSources['115'] },
+)
 const sourceIcons: Record<ShelfSource, ShelfIconName> = { local: 'local', '115': 'cloud', doujin: 'doujin' }
 const modes = {
   'modern-bookstore': '现代书店',
@@ -39,6 +64,7 @@ const modeOrder = Object.keys(modes) as ShelfMode[]
 const modeHistory = reactive<ShelfMode[]>([])
 const prefs = reactive(preferences())
 if (props.initialSource) prefs.source = props.initialSource
+if (!doujinEnabled.value && prefs.source === 'doujin') prefs.source = 'local'
 if (props.initialMode) prefs.mode = props.initialMode
 if (import.meta.env.DEV) requestShelfFrame(prefs.mode, true)
 const state = reactive({ ...(positions.get(prefs.source) ?? startAt(prefs.source)) })
@@ -87,6 +113,38 @@ const pinIds = computed(() => new Set(prefs.pins.filter(book => book.source === 
 const pinned = computed(() => prefs.pins.some(book => book.id === selected.value?.id))
 const page = computed(() => state.page)
 const books = shallowRef<ShelfBookData[]>([])
+const exploreSort = ref<ExploreSort>(loadExploreSort())
+const exploreBooks = shallowRef<ShelfBookData[]>(peekExploreRecommendations(24, exploreSort.value) ?? [])
+const exploreLoading = ref(false)
+let exploreSeq = 0
+function fetchExplore(sort = exploreSort.value, announce = false) {
+  const token = ++exploreSeq
+  if (!announce) {
+    const cached = peekExploreRecommendations(24, sort)
+    if (cached?.length) {
+      exploreBooks.value = cached
+      return
+    }
+  }
+  exploreLoading.value = true
+  const label = EXPLORE_SORT_OPTIONS.find(opt => opt.value === sort)?.label ?? ''
+  if (announce && label) notice.value = `正在切换至「${label}」…`
+  void loadExploreRecommendations(24, sort)
+    .then(items => {
+      if (token !== exploreSeq) return
+      exploreBooks.value = items
+      if (announce) notice.value = ''
+    })
+    .finally(() => {
+      if (token === exploreSeq) exploreLoading.value = false
+    })
+}
+function switchExploreSort(sort: ExploreSort) {
+  if (sort === exploreSort.value && sort !== 'random') return
+  exploreSort.value = sort
+  saveExploreSort(sort)
+  fetchExplore(sort, true)
+}
 const authors = shallowRef<Awaited<ReturnType<typeof loadAuthors>>>([])
 const total = ref(0)
 const pages = computed(() => Math.max(1, Math.ceil(total.value / SHELF_PAGE_SIZE)))
@@ -135,6 +193,24 @@ function focus(book: ShelfBookData) {
 async function load() {
   const token = ++sequence
   failed.value = false
+  const cached = peekShelfPage({ source: prefs.source, ...state })
+  if (cached) {
+    total.value = cached.total
+    if (state.page > pages.value) {
+      state.page = pages.value
+      return
+    }
+    books.value = cached.books
+    const found = books.value.find(book => book.id === state.focusId)
+    if (found) focus(found)
+    else if (state.query && books.value[0]) focus(books.value[0])
+    else {
+      state.focusId = ''
+      if (state.modernView?.id) state.modernView = undefined
+    }
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
     const result = await loadShelfPage({ source: prefs.source, ...state })
@@ -159,7 +235,7 @@ async function load() {
   }
 }
 function requestAuthors() {
-  if (prefs.source === 'doujin' && !authors.value.length)
+  if (doujinEnabled.value && prefs.source === 'doujin' && !authors.value.length)
     void loadAuthors()
       .then(data => {
         authors.value = data
@@ -178,6 +254,7 @@ watch(
   },
 )
 function switchSource(source: ShelfSource) {
+  if (source === 'doujin' && !doujinEnabled.value) return
   if (prefs.source === source) return
   clearTimeout(searchTimer)
   remember()
@@ -193,6 +270,9 @@ function switchSource(source: ShelfSource) {
   panel.value = null
   notice.value = ''
 }
+watch(doujinEnabled, enabled => {
+  if (!enabled && prefs.source === 'doujin') switchSource('local')
+})
 // 通过原有切换流程保存各来源的浏览位置，不能直接覆盖偏好。
 const sourceChoice = computed({ get: () => prefs.source, set: switchSource })
 function setMode(mode: ShelfMode, book?: ShelfBookData, back = false) {
@@ -434,6 +514,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKey, true)
   void load()
   requestAuthors()
+  fetchExplore()
 })
 onBeforeUnmount(() => {
   if (import.meta.env.DEV) requestShelfFrame()
@@ -455,7 +536,7 @@ onBeforeUnmount(() => {
       ref="root"
       class="global-shelf-overlay"
       :class="{
-        light: prefs.storeLight !== 'night',
+        light: false,
         touring,
         'modern-scene': modern,
       }"
@@ -505,11 +586,13 @@ onBeforeUnmount(() => {
             :arrive-from="arriveFrom"
             ref="storeRef"
             v-model:walking="walking"
-            :decorated="prefs.decorated"
             :finish="prefs.finish"
             @available="storeReady = $event"
             :books="books"
             :pin-ids="pinIds"
+            :explore-books="exploreBooks"
+            :explore-sort="exploreSort"
+            :explore-loading="exploreLoading"
             :mood="prefs.mood"
             :quality="prefs.quality"
             :focus-id="focusId"
@@ -518,6 +601,8 @@ onBeforeUnmount(() => {
             @remember-view="state.modernView = $event"
             @open-spine="setMode('spine', $event)"
             @open-layout="setMode"
+            @open-explore="navigate('/explore')"
+            @change-explore-sort="switchExploreSort"
             @open-wall="prepareSceneSwitch"
             @hover-change="hovered = $event"
             @select="select"
@@ -606,7 +691,7 @@ onBeforeUnmount(() => {
                   ref="search"
                   v-model="query"
                   type="search"
-                  :placeholder="`在${sources[prefs.source]}书架搜索`"
+                  :placeholder="`在${allSources[prefs.source]}书架搜索`"
                   aria-label="在书架内搜索"
                   @input="scheduleSearch"
                 />
@@ -637,27 +722,7 @@ onBeforeUnmount(() => {
               </button>
             </section>
             <section v-else-if="panel === 'settings'" class="tools-panel">
-              <label class="field-item">
-                <span>照明</span>
-                <select v-model="prefs.storeLight">
-                  <option value="day">日间</option>
-                  <option value="afternoon">午后</option>
-                  <option value="night">深夜</option>
-                </select>
-              </label>
-              <label class="field-item">
-                <span>家具</span>
-                <select v-model="prefs.finish">
-                  <option value="oak">浅橡木</option>
-                  <option value="walnut">胡桃木</option>
-                  <option value="ash">白蜡木</option>
-                </select>
-              </label>
-              <label v-if="modern" class="toggle-item">
-                <input v-model="prefs.decorated" type="checkbox" />
-                <span>日式陈列</span>
-              </label>
-              <button v-if="modern && storeRef?.canEdit" class="ghost-btn compact" @click="storeRef?.openEditor()">
+              <button v-if="modern && storeReady" class="ghost-btn compact" @click="storeRef?.openEditor()">
                 布置书店
               </button>
               <label class="field-item">
@@ -676,17 +741,6 @@ onBeforeUnmount(() => {
                 <ShelfIcon name="play" :size="12" />
                 <span>自动展示</span>
               </button>
-              <details v-if="modern" class="sticker-credits">
-                <summary>墙贴署名</summary>
-                <a href="https://piapro.net/intl/en_character.html" target="_blank" rel="noopener">原画：KEI</a>
-                · 贴纸改编，限非商业使用 ·
-                <a href="https://creativecommons.org/licenses/by-nc/3.0/" target="_blank" rel="noopener"
-                  >CC BY-NC 3.0</a
-                >
-                <div>Hatsune Miku, © Crypton Future Media, Inc. 2007</div>
-                <div>Kagamine Rin, © Crypton Future Media, Inc. 2007</div>
-                <div>Megurine Luka, © Crypton Future Media, Inc. 2009</div>
-              </details>
               <button class="icon-btn sm" aria-label="关闭设置" @click="panel = null">
                 <ShelfIcon name="close" :size="15" />
               </button>
@@ -797,6 +851,7 @@ onBeforeUnmount(() => {
           :pinned="pinned"
           :instant="prefs.instant"
           @pin="togglePin"
+          @wall-updated="storeRef?.reloadWall()"
           @navigate="navigate"
           @close="putBack"
           @step="step"

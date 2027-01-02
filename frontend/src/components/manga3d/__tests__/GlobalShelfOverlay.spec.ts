@@ -6,6 +6,7 @@ import { loadShelfPage } from '../catalog'
 import { positions } from '../shelfState'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
+vi.mock('@/stores', () => ({ useGlobalSettingsStore: () => ({ get: () => true }) }))
 vi.mock('../catalog', () => ({
   SHELF_PAGE_SIZE: 24,
   loadShelfPage: vi.fn(async () => ({ books: [{ id: 'a' }, { id: 'b' }], total: 2 })),

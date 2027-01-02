@@ -1,17 +1,18 @@
 import * as THREE from 'three'
 import { store, type BookSlot, type DisplayRegion, type Point } from './layout'
+import type { ExploreSort } from '../shelfState'
 import type { ShelfBookData, ShelfLayoutMode } from '../types'
 
 /** 只在当前来源的内存浏览记录中保留，不写入偏好。 */
 export interface StoreView {
-  region: DisplayRegion | 'overview'
+  region: DisplayRegion | 'overview' | 'leftShelf' | 'rightShelf'
   yaw: number
   pitch: number
   zoom: number
 }
 
 const { island, featured } = store
-// 全景以过道为中心；近景正对展台，平铺书从上方看，立式书从正面看。
+// 全景以过道为中心；近景正对展台或左右侧书架。
 const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number; halfWidth: number }> = {
   overview: { eye: [0, 2.85, 4.15], look: [0, 1.35, 0.1], fov: 54, halfWidth: 0.92 },
   island: {
@@ -25,6 +26,18 @@ const views: Record<StoreView['region'], { eye: Point; look: Point; fov: number;
     look: [featured.x, featured.height + 0.08, featured.z],
     fov: 54,
     halfWidth: 0.62,
+  },
+  leftShelf: {
+    eye: [1.35, 1.85, 1.05],
+    look: [-3.65, 1.72, 1.05],
+    fov: 50,
+    halfWidth: 0.95,
+  },
+  rightShelf: {
+    eye: [-1.35, 1.85, 1.05],
+    look: [3.65, 1.72, 1.05],
+    fov: 50,
+    halfWidth: 0.95,
   },
 }
 
@@ -51,9 +64,11 @@ interface Controls {
   openSpine?: (book?: ShelfBookData) => void
   openDisplay?: (region: DisplayRegion) => void
   openWall?: () => void
+  openStandee?: () => void
+  changeExploreSort?: (sort: ExploreSort) => void
 }
 
-type HitRegion = StoreView['region'] | 'spine' | 'wall'
+type HitRegion = StoreView['region'] | 'spine' | 'wall' | 'standee'
 
 interface CameraPose {
   eye: THREE.Vector3
@@ -85,6 +100,8 @@ export function createInteraction({
   openSpine,
   openDisplay,
   openWall,
+  openStandee,
+  changeExploreSort,
 }: Controls) {
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
@@ -180,7 +197,12 @@ export function createInteraction({
 
   /** 投影盒体的八个角；已拿起时仍以空书位为落点，留给上层从预览放回。 */
   function bookOrigin(id: string) {
-    const mesh = targets.find(item => slot(item).book.id === id)
+    const mesh =
+      targets.find(item => slot(item).book.id === id) ??
+      scene.children.find(
+        (item): item is THREE.Mesh =>
+          item instanceof THREE.Mesh && item.visible && item.userData.wallBook && slot(item).book.id === id,
+      )
     const rect = canvas.getBoundingClientRect()
     if (!mesh || !fov || !rect.width || !rect.height) return
     mesh.updateWorldMatrix(true, false)
@@ -212,8 +234,22 @@ export function createInteraction({
     invalidate()
   }
 
-  function highlight(hit?: THREE.Mesh | HitRegion) {
+  function highlight(hit?: THREE.Mesh | HitRegion | { companion: ShelfBookData; x: number } | { exploreSort: ExploreSort }) {
     canvas.style.cursor = hit ? 'pointer' : 'grab'
+    if (hit && typeof hit === 'object' && 'exploreSort' in hit) {
+      if (hovered) {
+        hovered = undefined
+        hover(null)
+      }
+      invalidate()
+      return
+    }
+    if (hit && typeof hit === 'object' && 'companion' in hit) {
+      if (hovered) hovered = undefined
+      hover(hit.companion)
+      invalidate()
+      return
+    }
     const mesh = typeof hit === 'string' ? undefined : hit
     if (hovered === mesh) return
     hovered = mesh
@@ -237,7 +273,12 @@ export function createInteraction({
 
   function focus(id: string) {
     const mesh = targets.find(item => slot(item).book.id === id)
-    if (mesh) navigate(pose(slot(mesh).region, slot(mesh).position), !!heldId || !fov)
+    if (mesh) return navigate(pose(slot(mesh).region, slot(mesh).position), !!heldId || !fov)
+    const wall = scene.children.find(
+      (item): item is THREE.Mesh =>
+        item instanceof THREE.Mesh && item.visible && item.userData.wallBook && slot(item).book.id === id,
+    )
+    if (wall) navigate(pose('overview', [wall.position.x, wall.position.y, wall.position.z]), !!heldId || !fov)
   }
 
   function update(dt: number, now = performance.now()) {
@@ -302,10 +343,20 @@ export function createInteraction({
     const hit = ray.intersectObjects(scene.children, true)[0]
     const first = hit?.object
     if (!first) return
+    if (first.userData.exploreSort) {
+      return { exploreSort: first.userData.exploreSort as ExploreSort }
+    }
+    if (first instanceof THREE.Mesh && first.userData.companionSlots && hit.faceIndex != null) {
+      const idx = Math.floor(hit.faceIndex / 12)
+      const entry = first.userData.companionSlots[idx] as { slot?: BookSlot } | undefined
+      if (entry?.slot) return { companion: entry.slot.book, x: hit.point.x }
+    }
     if (first instanceof THREE.Mesh && first.userData.slot) return first
     const region = (first.userData.region ?? first.parent?.userData.region) as HitRegion | undefined
     if (region === 'spine' && e.type === 'pointerup') {
-      // 点到空层板时只在同侧找最近的一本，避免镜头飞到过道对面。
+      const sideShelf = hit.point.x < 0 ? 'leftShelf' : 'rightShelf'
+      if (view.region !== sideShelf) return sideShelf
+      // 已在当前侧书架正视视角时，点到空层板找同侧最近的一本书。
       const nearest = scene.children
         .filter(
           (item): item is THREE.Mesh =>
@@ -373,12 +424,47 @@ export function createInteraction({
     )
       return
     const hit = pick(e)
+    if (hit && typeof hit === 'object' && 'exploreSort' in hit) {
+      changeExploreSort?.(hit.exploreSort)
+      return
+    }
     if (hit === 'spine') openSpine?.()
-    else if (hit === 'wall') openWall?.()
-    else if ((hit === 'island' || hit === 'featured') && openDisplay) openDisplay(hit)
-    else if (typeof hit === 'string') navigate(pose(hit))
-    else if (hit?.userData.wallBook) openSpine?.(slot(hit).book)
-    else if (hit) select(slot(hit).book, { ...view })
+    else if (hit === 'wall') {
+      if (skipMotion() || !fov || !openWall) {
+        openWall?.()
+        return
+      }
+      // 沿中央过道平滑推近后墙，到达正视近景后再淡入贴纸墙编辑器。
+      const wallFov = THREE.MathUtils.clamp(
+        Math.max(50, THREE.MathUtils.radToDeg(2 * Math.atan(0.95 / Math.max(0.4, camera.aspect)))),
+        42,
+        92,
+      )
+      const targetPose: CameraPose = {
+        eye: new THREE.Vector3(0, 2.15, store.backZ + 3.05),
+        yaw: 0,
+        pitch: 0,
+        fov: wallFov,
+      }
+      fly(currentPose(), targetPose, 420, () => {
+        flight = undefined
+        openWall()
+      })
+    } else if (hit === 'standee') openStandee?.()
+    else if (hit && typeof hit === 'object' && 'companion' in hit) {
+      const sideShelf = hit.x < 0 ? 'leftShelf' : 'rightShelf'
+      if (view.region === sideShelf) openSpine?.(hit.companion)
+      else navigate(pose(sideShelf))
+    } else if (hit === 'island' || hit === 'featured') {
+      // 首次点击先将镜头移至对应展台的俯视图/正视图，已在该展台视角时再次点击才切换模式。
+      if (view.region === hit && openDisplay) openDisplay(hit)
+      else navigate(pose(hit))
+    } else if (typeof hit === 'string') navigate(pose(hit))
+    else if (hit?.userData.wallBook) {
+      const sideShelf = hit.position.x < 0 ? 'leftShelf' : 'rightShelf'
+      if (view.region === sideShelf) openSpine?.(slot(hit).book)
+      else navigate(pose(sideShelf))
+    } else if (hit) select(slot(hit).book, { ...view })
   }
 
   const listeners = new AbortController()

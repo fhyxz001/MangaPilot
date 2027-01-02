@@ -781,6 +781,8 @@ class ConfigModel(BaseModel):
     WALLPAPER_ROTATION_INTERVAL: int = Field(default=60, description='壁纸轮换间隔（秒），默认 60，0 表示不轮换')
     WALLPAPER_IMAGE_URL: Optional[str] = Field(default=None, description='静态壁纸地址，可使用前端可访问的本地路径或 URL')
     CUSTOMIZE_WALLPAPER_API_URL: Optional[str] = Field(default=None, description='自定义壁纸api地址')
+    # 同人志入口按实例统一控制；不改变独立书库的扫描和存储策略。
+    DOUJIN_GLOBAL_ENABLED: bool = Field(default=True, description='全局显示同人志入口，关闭后隐藏导航并阻止前端页面直达')
 
     # 插件配置
     PLUGIN_MARKET: str = Field(

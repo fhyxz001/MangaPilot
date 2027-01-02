@@ -571,6 +571,11 @@
       "group": "network",
       "source_file": "app/runtime/config.py"
     },
+    "DOUJIN_GLOBAL_ENABLED": {
+      "description": "全局显示同人志入口，关闭后隐藏导航并阻止前端页面直达",
+      "group": "personalization",
+      "source_file": "app/runtime/config.py"
+    },
     "DOWNLOAD_SUBTITLE": {
       "description": "下载站点字幕",
       "group": "downloads",

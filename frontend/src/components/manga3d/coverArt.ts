@@ -645,31 +645,119 @@ export function generateSpineCanvas(book: ShelfBookData): HTMLCanvasElement {
   return canvas
 }
 
-/** 封底与书脊沿用同一纸色。 */
+/** 封底与书脊沿用同一纸色，底部补齐典藏条码框与出版社落款。 */
 export function generateBackCoverCanvas(book: ShelfBookData): HTMLCanvasElement {
   const [canvas, ctx] = createCanvas(BACK_W, BACK_H)
   ctx.fillStyle = SPINE_PAPER
   ctx.fillRect(0, 0, BACK_W, BACK_H)
+  // 极细内框线
+  ctx.strokeStyle = 'rgba(40,34,28,0.14)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(36, 36, BACK_W - 72, BACK_H - 72)
   ctx.fillStyle = SPINE_INK
   ctx.font = `bold 36px ${SPINE_SANS}`
-  ctx.fillText(book.title, 66, 289, 465)
+  ctx.fillText(book.title, 66, 260, 465)
+  ctx.fillStyle = '#75685d'
+  ctx.font = `600 18px ${SPINE_SANS}`
+  ctx.fillText([book.author, book.volumeLabel].filter(Boolean).join(' · '), 66, 298, 465)
+  ctx.fillStyle = '#3b342f'
   ctx.font = `23px ${SPINE_SANS}`
-  ctx.fillStyle = '#47403b'
-  const summary = [...book.summary]
+  const summary = [...(book.summary || '翻开这一册，开始新的故事。')]
   for (let i = 0; i < 7 && i * 19 < summary.length; i++) {
     ctx.fillText(summary.slice(i * 19, (i + 1) * 19).join(''), 66, 355 + i * 38, 465)
   }
   ctx.fillStyle = SPINE_PUBLISHER_RED
-  ctx.fillRect(66, 768, 42, 42)
+  ctx.fillRect(66, 754, 42, 42)
   ctx.fillStyle = '#ffffff'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.font = `900 18px ${SPINE_SANS}`
-  ctx.fillText(getPublisherMonogram(book.publisher), 87, 790)
+  ctx.fillText(getPublisherMonogram(book.publisher), 87, 775)
   ctx.textAlign = 'left'
   ctx.fillStyle = SPINE_INK
   ctx.font = `bold 18px ${SPINE_SANS}`
-  ctx.fillText(book.publisher, 122, 790, 410)
+  ctx.fillText(book.publisher, 122, 775, 250)
+  // 书号示意条码框（仅作装帧排版装饰，不编造真实 ISBN/价格）
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(408, 728, 128, 70)
+  ctx.strokeStyle = 'rgba(28,25,23,0.28)'
+  ctx.lineWidth = 1.5
+  ctx.strokeRect(408, 728, 128, 70)
+  ctx.fillStyle = '#24201c'
+  const seed = hashString(book.id)
+  for (let i = 0; i < 26; i++) {
+    const bw = ((seed + i * 13) % 3) + 1
+    ctx.fillRect(420 + i * 4, 738, bw, 44)
+  }
+  drawPaperGrain(ctx, BACK_W, BACK_H, seed + 59, 0.022)
+  return canvas
+}
+
+/** 翻开封面后的扉页与衬纸：展示作品标题、藏书章与装帧工艺注记。 */
+export function generateEndpaperCanvas(
+  book: ShelfBookData,
+  bindingLabel = '普通平装',
+  craftNote = '',
+): HTMLCanvasElement {
+  const [canvas, ctx] = createCanvas(FRONT_W, FRONT_H)
+  ctx.fillStyle = '#faf4e6'
+  ctx.fillRect(0, 0, FRONT_W, FRONT_H)
+  drawPaperGrain(ctx, FRONT_W, FRONT_H, hashString(book.id) + 313, 0.036)
+  // 左侧装订中缝阴影
+  const gutter = ctx.createLinearGradient(0, 0, 56, 0)
+  gutter.addColorStop(0, 'rgba(32,22,12,0.26)')
+  gutter.addColorStop(0.45, 'rgba(32,22,12,0.06)')
+  gutter.addColorStop(1, 'rgba(32,22,12,0)')
+  ctx.fillStyle = gutter
+  ctx.fillRect(0, 0, 56, FRONT_H)
+  // 双线内框
+  ctx.strokeStyle = 'rgba(143,107,65,0.45)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(44, 48, FRONT_W - 88, FRONT_H - 96)
+  ctx.strokeStyle = 'rgba(143,107,65,0.22)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(54, 58, FRONT_W - 108, FRONT_H - 116)
+  // 藏书票 / Ex Libris
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#8f6b41'
+  ctx.font = '600 18px Georgia, serif'
+  ctx.fillText('E X   L I B R I S   ·   M A N G A P I L O T', FRONT_W / 2, 134)
+  ctx.fillStyle = book.accent || '#a83b35'
+  ctx.fillRect(FRONT_W / 2 - 42, 162, 84, 3)
+  // 扉页主标题与副标
+  ctx.fillStyle = '#261f1a'
+  ctx.font = `700 48px ${BOOK_FONT}`
+  ctx.fillText(book.title, FRONT_W / 2, 310, 440)
+  if (book.subtitle) {
+    ctx.fillStyle = '#6c5c4d'
+    ctx.font = `500 22px ${BOOK_FONT}`
+    ctx.fillText(book.subtitle, FRONT_W / 2, 372, 420)
+  }
+  ctx.fillStyle = '#3f352e'
+  ctx.font = `600 24px ${SPINE_SANS}`
+  ctx.fillText(book.author, FRONT_W / 2, 466, 400)
+  ctx.fillStyle = '#756657'
+  ctx.font = `500 18px ${SPINE_SANS}`
+  ctx.fillText(book.volumeLabel, FRONT_W / 2, 508, 360)
+  // 朱印装饰
+  ctx.fillStyle = '#a83b35'
+  ctx.fillRect(FRONT_W / 2 - 26, 566, 52, 52)
+  ctx.strokeStyle = '#faf4e6'
+  ctx.lineWidth = 2
+  ctx.strokeRect(FRONT_W / 2 - 20, 572, 40, 40)
+  ctx.fillStyle = '#faf4e6'
+  ctx.font = `bold 26px ${BOOK_FONT}`
+  ctx.fillText('蔵', FRONT_W / 2, 594)
+  // 底部装帧版本说明
+  ctx.fillStyle = '#5f5245'
+  ctx.font = `600 18px ${SPINE_SANS}`
+  ctx.fillText(`${book.publisher} · ${bindingLabel}`, FRONT_W / 2, 706, 440)
+  if (craftNote) {
+    ctx.fillStyle = '#8b7b6a'
+    ctx.font = `15px ${SPINE_SANS}`
+    ctx.fillText(craftNote, FRONT_W / 2, 742, 440)
+  }
   return canvas
 }
 

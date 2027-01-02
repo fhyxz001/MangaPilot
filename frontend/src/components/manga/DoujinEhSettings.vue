@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { loadEhSettings, parseEhDictionary, saveEhSettings, type EhOptions } from '@/api/doujinEh'
 import api from '@/api'
 import { useGlobalSettingsStore } from '@/stores'
@@ -14,7 +14,8 @@ const busy = ref(false)
 const message = ref('')
 const error = ref(false)
 const globalSettings = useGlobalSettingsStore()
-const doujinGlobalEnabled = ref(globalSettings.get('DOUJIN_GLOBAL_ENABLED') !== false)
+const doujinGlobalEnabled = computed(() => globalSettings.get('DOUJIN_GLOBAL_ENABLED') !== false)
+const savingVisibility = ref(false)
 const languages = [
   { title: '中文', value: 'zh' },
   { title: '英文', value: 'en' },
@@ -50,18 +51,18 @@ async function update(save: boolean) {
 }
 onMounted(() => update(false))
 
-/** 全局入口可见性随登录用户设置持久化，失败时恢复原值。 */
+/** 仅在后端确认写入实例配置后更新菜单，失败时沿用原值。 */
 async function saveDoujinVisibility(value: boolean | null) {
+  if (savingVisibility.value) return
   const enabled = value === true
-  const previous = globalSettings.get('DOUJIN_GLOBAL_ENABLED') !== false
-  doujinGlobalEnabled.value = enabled
-  globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: enabled })
+  savingVisibility.value = true
   try {
     await api.post('system/env', { DOUJIN_GLOBAL_ENABLED: enabled }, { feedback: 'all' })
     globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: enabled })
   } catch {
-    doujinGlobalEnabled.value = previous
-    globalSettings.setData({ ...globalSettings.getData, DOUJIN_GLOBAL_ENABLED: previous })
+    // 请求层已显示后端返回的具体原因。
+  } finally {
+    savingVisibility.value = false
   }
 }
 </script>
@@ -71,6 +72,8 @@ async function saveDoujinVisibility(value: boolean | null) {
     <VCardText class="pb-0">
       <VSwitch
         :model-value="doujinGlobalEnabled"
+        :disabled="savingVisibility"
+        :loading="savingVisibility"
         label="全局显示同人志入口"
         hint="关闭后隐藏导航入口，并阻止通过链接打开同人志页面。"
         persistent-hint

@@ -41,7 +41,7 @@ const lighting = {
     strip: 0xffd59d,
     backdrop: 0x252732,
     lining: 0xe1c39e,
-    poster: 0xdac6ae,
+    poster: 0xe0e4eb,
     shelfFill: 0.74,
     shelfKey: 1.48,
     shelfShadow: 0.83,

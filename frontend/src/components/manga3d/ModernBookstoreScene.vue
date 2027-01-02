@@ -7,7 +7,8 @@ import { createStoreScene } from './modernBookstore/scene'
 import { createShelfRuntime } from './shelfRuntime'
 import { useShelfRuntime } from './useShelfRuntime'
 import WallEditor from './modernBookstore/WallEditor.vue'
-import type { Quality, StoreFinish } from './shelfState'
+import type { Place } from './modernBookstore/wallStickers'
+import type { ExploreSort, Quality, StoreFinish } from './shelfState'
 import type { ShelfBookData, ShelfLayoutMode, StageMood } from './types'
 
 /** 复用全屏书架的选择、巡览和阅读器返回协议。 */
@@ -15,10 +16,11 @@ const props = withDefaults(
   defineProps<{
     books: ShelfBookData[]
     pinIds?: ReadonlySet<string>
+    exploreBooks?: ShelfBookData[]
+    exploreSort?: ExploreSort
+    exploreLoading?: boolean
     mood?: StageMood
     finish?: StoreFinish
-    /** 关闭时恢复无背景书墙、无堆叠的基础陈列。 */
-    decorated?: boolean
     quality?: Quality
     focusId?: string
     initialView?: StoreView
@@ -29,12 +31,14 @@ const props = withDefaults(
     /** 仅第一次挂载时由近景拉回，换页和切换画质均不重播。 */
     arriveFrom?: ShelfLayoutMode
   }>(),
-  { mood: 'alabaster', quality: 'standard', focusId: '', decorated: true },
+  { mood: 'obsidian', quality: 'standard', focusId: '' },
 )
 const emit = defineEmits<{
   'hover-change': [book: ShelfBookData | null]
   'open-spine': [book?: ShelfBookData]
   'open-layout': [mode: 'gallery' | 'arc', book?: ShelfBookData]
+  'open-explore': []
+  'change-explore-sort': [sort: ExploreSort]
   'open-wall': []
   'remember-view': [record: { id: string; view: StoreView }]
   select: [book: ShelfBookData]
@@ -45,7 +49,7 @@ const host = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof WallEditor>>()
 const gallery = ref<HTMLElement>()
 const fallback = ref(false)
-const slots = computed(() => planModernBookstoreLayout(props.books, undefined, props.pinIds, props.decorated))
+const slots = computed(() => planModernBookstoreLayout(props.books, undefined, props.pinIds, props.exploreBooks))
 const sections = computed(() =>
   (Object.keys(regions) as DisplayRegion[])
     .map(region => ({
@@ -60,9 +64,9 @@ let clicked = ''
 
 /** 切换布局前由上层同步读取镜头；无 WebGL 时不覆盖已有的有效记录。 */
 defineExpose({
-  canEdit: computed(() => !fallback.value && !!editor.value),
   snapshot: () => controls?.snapshot(),
-  openEditor: () => editor.value?.open(),
+  openEditor: (place?: Place) => editor.value?.open(place),
+  reloadWall: () => editor.value?.reload(),
   bookOrigin(id: string) {
     if (controls) return controls.bookOrigin(id)
     return buttonFor(id)?.querySelector('.cover')?.getBoundingClientRect()
@@ -74,10 +78,14 @@ defineExpose({
 })
 
 function openDisplay(region: DisplayRegion) {
+  if (region === 'island') {
+    emit('open-explore')
+    return
+  }
   const books = sections.value.find(section => section.region === region)?.books
   // 精选会改变展台分布，不能直接用目录下标推断当前书的位置。
   const anchor = books?.find(book => book.id === props.focusId) ?? books?.[0]
-  emit('open-layout', region === 'island' ? 'gallery' : 'arc', anchor)
+  emit('open-layout', 'arc', anchor)
 }
 
 function cleanup() {
@@ -118,8 +126,13 @@ function build() {
         openDisplay,
         openWall: () => {
           emit('open-wall')
-          editor.value?.open()
+          editor.value?.open('wall')
         },
+        openStandee: () => {
+          emit('open-wall')
+          editor.value?.open('standee')
+        },
+        changeExploreSort: sort => emit('change-explore-sort', sort),
         select,
       },
       showFallback,
@@ -127,10 +140,25 @@ function build() {
       props.paused,
     )
     const saved = controls?.snapshot() ?? props.initialView
-    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds, props.finish, props.decorated)
+    controls = scene.reconcile(
+      slots.value,
+      props.quality,
+      props.mood,
+      props.pinIds,
+      props.finish,
+      editor.value.getStandee(),
+      props.exploreSort,
+      props.exploreLoading,
+    )
     controls.hold(props.heldId)
     if (props.heldId) focus(props.heldId)
-    else if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))
+    else if (
+      saved &&
+      (saved.region === 'overview' ||
+        saved.region === 'leftShelf' ||
+        saved.region === 'rightShelf' ||
+        sections.value.some(s => s.region === saved.region))
+    )
       controls.restore(saved)
     else focus(props.focusId)
     if (initial && props.arriveFrom && !props.paused) controls.arrive(props.arriveFrom, props.focusId)
@@ -139,7 +167,10 @@ function build() {
   }
 }
 onMounted(build)
-watch([slots, () => props.quality, () => props.mood, () => props.finish], build)
+watch(
+  [slots, () => props.quality, () => props.mood, () => props.finish, () => props.exploreBooks, () => props.exploreSort, () => props.exploreLoading],
+  build,
+)
 watch(
   () => props.heldId,
   id => {
@@ -221,13 +252,13 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div class="modern-store">
-    <WallEditor v-if="!fallback" ref="editor" @refresh="scene?.refreshWall()" />
+    <WallEditor v-if="!fallback" ref="editor" @refresh="scene?.refreshWall(editor?.getStandee())" />
     <div
       v-if="!fallback"
       ref="host"
       class="showroom"
       role="group"
-      aria-label="现代书店，点击书籍预览，点击后墙编辑贴纸，两侧书架进入书脊，中央岛台进入展廊，精选台进入弧形，点击地板返回全景，拖动旋转，滚轮或双指缩放"
+      aria-label="现代书店，点击书籍预览，点击后墙编辑贴纸，点击立牌自定义等身立牌，左右书架首次点击正视、再次点击进入书脊，01漫画推荐首次点击俯视、再次点击进入探索页，展台下方按钮可切换排序，02继续阅读首次点击正视、再次点击进入弧形，点击地板返回全景，拖动旋转，滚轮或双指缩放"
     />
     <div v-else ref="gallery" class="gallery">
       <section v-for="section in sections" :key="section.region" :data-region="section.region">

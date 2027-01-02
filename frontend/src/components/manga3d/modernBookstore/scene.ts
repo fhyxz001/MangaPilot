@@ -1,16 +1,17 @@
 import * as THREE from 'three'
 import { sampleShelfFrame } from '../shelfMetrics'
-import type { Quality, StoreFinish } from '../shelfState'
+import type { ExploreSort, Quality, StoreFinish } from '../shelfState'
 import type { ShelfRuntime } from '../shelfRuntime'
 import type { StageMood } from '../types'
 import { createBooks } from './books'
 import { createEnvironment } from './environment'
 import { createInteraction } from './interaction'
 import type { BookSlot } from './layout'
+import type { StandeeImage } from './wallStickers'
 
 type Events = Pick<
   Parameters<typeof createInteraction>[0],
-  'hover' | 'select' | 'openSpine' | 'openDisplay' | 'openWall'
+  'hover' | 'select' | 'openSpine' | 'openDisplay' | 'openWall' | 'openStandee' | 'changeExploreSort'
 >
 
 /** 只拥有本层的建筑、展品、镜头和事件，不持有渲染器的销毁权。 */
@@ -35,8 +36,6 @@ export function createStoreScene(
   let previousQuality: Quality | undefined
   let previousMood: StageMood | undefined
   let previousFinish: StoreFinish | undefined
-  let previousDecorated = false
-  let previousPins: ReadonlySet<string> | undefined
   const lastPose = new THREE.Matrix4()
   let lastFov = 0
   let previousSlots: BookSlot[] | undefined
@@ -51,7 +50,7 @@ export function createStoreScene(
     lastFov = camera.fov
     if (booksMoved && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
     last = time
-    books?.update(camera)
+    books?.update(camera, time)
     renderer.render(scene, camera)
     if (import.meta.env.DEV) sampleShelfFrame('modern-bookstore', renderer.info, renderer.getPixelRatio())
     controls?.afterDraw()
@@ -69,34 +68,30 @@ export function createStoreScene(
     mood: StageMood,
     pinIds?: ReadonlySet<string>,
     finish?: StoreFinish,
-    decorated = false,
+    standee?: StandeeImage,
+    exploreSort: ExploreSort = 'sortpoint',
+    exploreLoading = false,
   ) {
     runtime.covers.setQuality(quality)
+    // 中性电影级色调映射忠实还原漫画封面色彩，同时避免高光过曝带来的塑料感。
+    renderer.toneMapping = THREE.NeutralToneMapping
+    renderer.toneMappingExposure = mood === 'obsidian' ? 0.94 : mood === 'afternoon' ? 1.0 : 1.04
     renderer.shadowMap.enabled = quality !== 'low'
-    // 投影光源固定，镜头运动、封面和墙贴更新不改变投影轮廓。
+    // 投影光源固定，镜头运动、封面和墙贴更新不改变投影轮廓；等身立牌变更时刷新阴影贴图。
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
     renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
-    const catalogChanged = previousSlots !== slots || previousPins !== pinIds
-    if (
-      !environment ||
-      previousQuality !== quality ||
-      previousMood !== mood ||
-      previousFinish !== finish ||
-      previousDecorated !== decorated
-    ) {
+    if (!environment || previousQuality !== quality || previousMood !== mood || previousFinish !== finish) {
       environment?.dispose()
-      environment = undefined
-      environment = createEnvironment(
-        scene,
-        quality,
-        mood,
-        wall,
-        slots,
-        finish,
-        decorated ? { covers: runtime.covers, invalidate, pinIds } : undefined,
-      )
-    } else if (catalogChanged) environment.updateCatalog(slots, pinIds)
+      environment = createEnvironment(scene, renderer, quality, mood, wall, slots, finish, standee, exploreSort)
+    } else {
+      if (previousSlots !== slots) {
+        environment.updateCatalog(slots)
+        if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
+      }
+      environment.updateExploreSort(exploreSort)
+      if (environment.updateStandee(standee) && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
+    }
     if (!books || previousQuality !== quality) {
       controls?.dispose()
       books?.dispose()
@@ -110,9 +105,8 @@ export function createStoreScene(
         invalidate,
         instant: quality === 'low',
       })
-    } else if (catalogChanged) books.reconcile(slots, pinIds)
-    previousDecorated = decorated
-    previousPins = pinIds
+    } else if (slots !== previousSlots) books.reconcile(slots, pinIds)
+    books.setExploreLoading(exploreLoading)
     previousQuality = quality
     previousMood = mood
     previousFinish = finish
@@ -124,8 +118,9 @@ export function createStoreScene(
   return {
     reconcile,
     pause: layer.pause,
-    refreshWall() {
+    refreshWall(standee?: StandeeImage) {
       environment?.refreshWall()
+      if (environment?.updateStandee(standee) && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true
       invalidate()
     },
     dispose() {

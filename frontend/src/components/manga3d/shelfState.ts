@@ -5,9 +5,40 @@ import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './t
 export type ShelfMode = ShelfLayoutMode | 'modern-bookstore'
 export type Quality = 'low' | 'standard' | 'high'
 /** 沿用旧书店的偏好键，所有全屏布局共享同一套光照和木饰面。 */
-export type StoreLight = 'day' | 'afternoon' | 'night'
-export type StoreFinish = 'oak' | 'walnut' | 'ash'
-const moods: Record<StoreLight, StageMood> = { day: 'alabaster', afternoon: 'afternoon', night: 'obsidian' }
+export type StoreLight = 'night'
+export type StoreFinish = 'steel'
+
+/** 探索模块推荐展台实体排序按钮配置（value 严格对应 exploreApi.list 的 sort 参数）。 */
+export const EXPLORE_SORT_OPTIONS = [
+  { label: '综合排序', value: 'sortpoint' },
+  { label: '评价排名', value: 'score' },
+  { label: '热度排序', value: 'count_push' },
+  { label: '最近热门', value: 'count_rise' },
+  { label: '随机列表', value: 'random' },
+  { label: '最近收录', value: 'newadd' },
+  { label: '最近更新', value: 'lastupdate' },
+] as const
+export type ExploreSort = (typeof EXPLORE_SORT_OPTIONS)[number]['value']
+const EXPLORE_SORT_KEY = 'mp-explore-shelf-sort'
+
+export function loadExploreSort(): ExploreSort {
+  try {
+    const raw = localStorage.getItem(EXPLORE_SORT_KEY)
+    const found = EXPLORE_SORT_OPTIONS.find(option => option.value === raw)
+    if (found) return found.value
+  } catch {
+    /* 隐私模式回退默认排序 */
+  }
+  return 'sortpoint'
+}
+
+export function saveExploreSort(sort: ExploreSort) {
+  try {
+    localStorage.setItem(EXPLORE_SORT_KEY, sort)
+  } catch {
+    /* 隐私模式忽略写入失败 */
+  }
+}
 /** 浏览位置保留在内存中，不将搜索词、作者和阅读轨迹写入持久存储。 */
 export interface Position {
   page: number
@@ -50,13 +81,10 @@ const sources = ['local', '115', 'doujin'] as const
 export function preferences() {
   let mode: ShelfMode = 'gallery',
     source: ShelfSource = 'local',
-    mood: StageMood = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'obsidian' : 'alabaster',
     quality: Quality = 'standard',
     instant = false
   let pins: ShelfBookData[] = []
-  let lighting: StoreLight | undefined
-  let finish: StoreFinish | undefined
-  let decorated = true
+  const finish: StoreFinish = 'steel'
   try {
     const savedMode = localStorage.getItem('mp-3d-layout-mode')
     mode =
@@ -65,12 +93,8 @@ export function preferences() {
         : (modes.find(m => m === savedMode) ?? mode)
     source = sources.find(s => s === localStorage.getItem('mp-3d-source')) ?? source
     const saved = JSON.parse(localStorage.getItem('mp-room-v1') || '{}')
-    if (saved.mood === 'obsidian' || saved.mood === 'alabaster' || saved.mood === 'afternoon') mood = saved.mood
-    if (['day', 'afternoon', 'night'].includes(saved.lighting)) lighting = saved.lighting
-    if (['oak', 'walnut', 'ash'].includes(saved.finish)) finish = saved.finish
     if (['low', 'standard', 'high'].includes(saved.quality)) quality = saved.quality
     instant = saved.instant === true
-    decorated = saved.decorated !== false
     if (Array.isArray(saved.pins))
       pins = saved.pins.filter(
         (book: ShelfBookData) =>
@@ -83,9 +107,7 @@ export function preferences() {
   } catch {
     /* 隐私模式或旧缓存不阻止浏览 */
   }
-  const storeLight: StoreLight =
-    lighting ?? (mood === 'obsidian' ? 'night' : mood === 'afternoon' ? 'afternoon' : 'day')
-  finish ??= storeLight === 'night' ? 'walnut' : 'oak'
+  const storeLight: StoreLight = 'night'
   return {
     mode,
     source,
@@ -93,10 +115,9 @@ export function preferences() {
     instant,
     pins,
     storeLight,
-    decorated,
     finish,
-    get mood() {
-      return moods[this.storeLight]
+    get mood(): StageMood {
+      return 'obsidian'
     },
   }
 }
@@ -119,7 +140,6 @@ export function persist(prefs: ReturnType<typeof preferences>, fixedSource = fal
         instant: prefs.instant,
         pins,
         lighting: prefs.storeLight,
-        decorated: prefs.decorated,
         finish: prefs.finish,
       }),
     )

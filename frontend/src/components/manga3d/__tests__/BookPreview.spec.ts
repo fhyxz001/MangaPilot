@@ -14,10 +14,12 @@ vi.mock('../coverArt', () => {
   return {
     generateFrontCoverCanvas: canvas,
     generateBackCoverCanvas: canvas,
+    generateEndpaperCanvas: canvas,
     generateSpineCanvas: canvas,
     generateObiFrontCanvas: canvas,
     generateObiBackCanvas: canvas,
     generateObiSpineCanvas: canvas,
+    drawRealImageOnFrontCover: vi.fn(),
     drawRealImageOnSpine: vi.fn(),
     isUnreadBook: (item: { progress?: number }) => !(item.progress && item.progress > 0),
     getObiPalette: () => ({ bg: '#b93a32', fg: '#faf6ee', accent: '#f3d48c', muted: '#faf6ee' }),

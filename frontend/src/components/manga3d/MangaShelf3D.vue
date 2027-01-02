@@ -31,7 +31,11 @@ import {
   createContactAoTexture,
   createCoverBumpTexture,
   createCoverRoughnessTexture,
+  createForeEdgeTexture,
+  createHeadbandTexture,
   createPageBlockTextures,
+  createSpineCreaseBumpTexture,
+  createSpotUvRoughnessTexture,
 } from './shelfTextures'
 import type { ShelfBookData, ShelfLayoutMode, StageMood, WavePreset } from './types'
 import type { StoreFinish } from './shelfState'
@@ -51,7 +55,7 @@ const props = withDefaults(
   }>(),
   {
     layoutMode: 'gallery',
-    stageMood: 'alabaster',
+    stageMood: 'obsidian',
     wavePreset: 'dramatic',
     paused: false,
     quality: 'standard',
@@ -177,6 +181,11 @@ let shelfGroup: THREE.Group | null = null
 let hitGroup: THREE.Group | null = null
 let coverBump: THREE.CanvasTexture | null = null
 let coverRoughness: THREE.CanvasTexture | null = null
+let spotUvRoughness: THREE.CanvasTexture | null = null
+let spineCreaseBump: THREE.CanvasTexture | null = null
+let headbandTex: THREE.CanvasTexture | null = null
+let headbandMat: THREE.MeshStandardMaterial | null = null
+const foreEdgeMats = new Map<string, { mat: THREE.MeshStandardMaterial; tex: ReturnType<typeof createForeEdgeTexture> }>()
 let pageTopTexSet: ReturnType<typeof createPageBlockTextures> | null = null
 let pageSideTexSet: ReturnType<typeof createPageBlockTextures> | null = null
 let contactAoTex: THREE.CanvasTexture | null = null
@@ -443,6 +452,11 @@ function disposeTemplatesAndInstances() {
   agedTopMat?.dispose()
   agedSideMat?.dispose()
   agedTopMat = agedSideMat = undefined
+  for (const entry of foreEdgeMats.values()) {
+    entry.mat.dispose()
+    entry.tex.dispose()
+  }
+  foreEdgeMats.clear()
 }
 
 function buildTemplates() {
@@ -461,6 +475,10 @@ function buildTemplates() {
 
   coverBump ??= createCoverBumpTexture()
   coverRoughness ??= createCoverRoughnessTexture()
+  spotUvRoughness ??= createSpotUvRoughnessTexture()
+  spineCreaseBump ??= createSpineCreaseBumpTexture()
+  headbandTex ??= createHeadbandTexture()
+  headbandMat ??= new THREE.MeshStandardMaterial({ map: headbandTex, roughness: 0.9, envMapIntensity: 0.1 })
   if (!pageTopTexSet) {
     pageTopTexSet = createPageBlockTextures(true)
   }
@@ -533,22 +551,26 @@ function buildTemplates() {
       roughness,
       envMapIntensity: 0.22,
     })
-    // 折痕纹理本身的基准灰度为 116/255，正面和书脊同倍率校准到书店的书衣粗糙度。
+    // 折痕纹理本身的基准灰度为 116/255，正面和书脊同倍率校准到书店的书衣粗糙度；局部 UV 与烫金/镭射强化高光。
     const jacketRoughness = roughness / (116 / 255)
     const frontFaceMat = new THREE.MeshStandardMaterial({
       color: book.bgPrimary,
       bumpMap: coverBump,
       bumpScale: 0.008,
-      roughnessMap: coverRoughness,
-      roughness: jacketRoughness,
-      envMapIntensity: 0.26,
+      roughnessMap: appearance.spotUv ? spotUvRoughness : coverRoughness,
+      roughness: appearance.spotUv ? 1 : jacketRoughness,
+      metalness: appearance.holoFoil ? 0.36 : appearance.foilTitle ? 0.22 : 0,
+      envMapIntensity: appearance.holoFoil ? 0.62 : appearance.foilTitle ? 0.42 : 0.26,
     })
     const spineMat = new THREE.MeshStandardMaterial({
-      // 书脊为窄面，限制镜面反光，保留纸白与黑字的局部反差。
+      // 书脊为窄面，限制镜面反光，保留纸白与黑字的局部反差；阅读过的平装叠加细小书脊折痕。
       emissive: 0xffffff,
       emissiveIntensity: 0.075,
+      bumpMap: appearance.spineCrease ? spineCreaseBump : null,
+      bumpScale: 0.012,
       roughnessMap: coverRoughness,
       roughness: Math.max(1.15, jacketRoughness),
+      metalness: appearance.holoFoil ? 0.28 : appearance.foilTitle ? 0.14 : 0,
       envMapIntensity: 0.16,
     })
 
@@ -685,12 +707,35 @@ function showBookLevel(inst: BookInstance, level: NearBookLevel) {
   if (inst.level) bodies[inst.level]?.group.removeFromParent()
   let body = bodies[level]
   if (!body) {
-    const { aged, paperColor } = tpl.appearance
+    const { aged, paperColor, foreEdgePrint, foreEdgePalette, overhang, hasHeadband, hasSlipcase, hasDustJacket, bundleCount } =
+      tpl.appearance
     const top = aged ? (agedTopMat ??= shelfPageTopMat!.clone()) : shelfPageTopMat!
     const side = aged ? (agedSideMat ??= shelfPageSideMat!.clone()) : shelfPageSideMat!
-    top.color.setHex(paperColor)
-    side.color.setHex(paperColor)
-    body = bodies[level] = buildBookBody(level, tpl, top, side, spineEdgeMat!)
+    if (aged) {
+      top.color.setHex(paperColor)
+      side.color.setHex(paperColor)
+    }
+    let foreEdgeMat: THREE.MeshStandardMaterial | undefined
+    if (foreEdgePrint !== 'none') {
+      const key = `${foreEdgePrint}:${foreEdgePalette.main}:${foreEdgePalette.accent}`
+      let entry = foreEdgeMats.get(key)
+      if (!entry) {
+        const tex = createForeEdgeTexture(foreEdgePrint, foreEdgePalette.main, foreEdgePalette.accent)
+        entry = {
+          tex,
+          mat: new THREE.MeshStandardMaterial({ map: tex.map, roughness: 0.88, envMapIntensity: 0.1 }),
+        }
+        foreEdgeMats.set(key, entry)
+      }
+      foreEdgeMat = entry.mat
+    }
+    body = bodies[level] = buildBookBody(
+      level,
+      { ...tpl, overhang, hasHeadband, hasSlipcase, hasDustJacket, bundleCount, foreEdgeMat, headbandMat: headbandMat ?? undefined },
+      top,
+      side,
+      spineEdgeMat!,
+    )
   }
   group.add(body.group)
   inst.level = level
@@ -1539,6 +1584,10 @@ function releaseScene() {
   daylight?.dispose()
   coverBump?.dispose()
   coverRoughness?.dispose()
+  spotUvRoughness?.dispose()
+  spineCreaseBump?.dispose()
+  headbandTex?.dispose()
+  headbandMat?.dispose()
   pageTopTexSet?.dispose()
   pageSideTexSet?.dispose()
   contactAoTex?.dispose()

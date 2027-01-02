@@ -120,6 +120,9 @@ jobs:
           for attempt in {1..60}; do
             if docker exec "$id" curl -fsS --max-time 3 http://127.0.0.1:3001/health/ready >/dev/null &&
                docker exec "$id" curl -fsS --max-time 3 http://127.0.0.1:3000/ >/dev/null; then
+              # 直接检查待推送镜像的后端契约，防止前端已有开关但镜像漏掉配置字段。
+              docker exec "$id" curl -fsS --max-time 5 'http://127.0.0.1:3001/api/v1/system/global?token=mangapilot' |
+                docker exec -i "$id" python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["data"]["DOUJIN_GLOBAL_ENABLED"] is True else "Invalid DOUJIN_GLOBAL_ENABLED default")'
               exit 0
             fi
             sleep 3

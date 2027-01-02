@@ -14,7 +14,8 @@ export function createBookAtlas(scene: THREE.Scene, slots: BookSlot[]) {
   const ctx = canvas.getContext('2d')!
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.8 })
+  // 与 books.ts 高清书衣材质保持相近粗糙度与反射强度，避免缩放跨越 LOD 阈值时发生亮度/反光闪烁。
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.04, envMapIntensity: 0.65 })
 
   function paint(index: number, front?: HTMLCanvasElement, spine?: HTMLCanvasElement) {
     const { book } = slots[index]

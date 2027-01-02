@@ -1,8 +1,8 @@
 import type { Quality } from './shelfState'
 
 // 只计已解码原图的 RGBA 字节，书衣和书脊的 GPU 贴图由各自的使用方管理。
-const budgets = { low: 16, standard: 32, high: 64 }
-const maxRequests = 4
+const budgets = { low: 24, standard: 48, high: 96 }
+const maxRequests = 8
 const timeoutMs = 10000
 type Receiver = (image: HTMLImageElement | null) => void
 interface Subscription {

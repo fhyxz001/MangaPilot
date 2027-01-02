@@ -17,6 +17,7 @@ export function bookModelKey(book: ShelfBookData) {
     book.rating,
     book.progress,
     book.artKind,
+    book.binding,
     book.bgPrimary,
     book.bgSecondary,
     book.accent,

@@ -496,6 +496,7 @@ def get_global_setting(token: str) -> _SchemaResponse[dict[str, Any]]:
             "FANART_IMAGE_DOMAIN",
             "TMDB_IMAGE_DOMAIN",
             "GLOBAL_IMAGE_CACHE",
+            "DOUJIN_GLOBAL_ENABLED",
             "WALLPAPER_ROTATION_INTERVAL",
         }
     )
@@ -540,6 +541,7 @@ async def get_user_global_setting(
             "RECOGNIZE_SOURCE",
             "SEARCH_SOURCE",
             "APP_RESOURCE_SEARCH_ENABLE",
+            "DOUJIN_GLOBAL_ENABLED",
             "TMDB_LOCALE",
             "MUSIC_CUE_ENABLE",
             "MUSIC_ENABLE",

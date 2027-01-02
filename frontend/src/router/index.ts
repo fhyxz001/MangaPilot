@@ -152,9 +152,14 @@ const router = createRouter({
 
 // 无认证守卫：仅保留后端不可达时转 service-status 的兜底。
 router.beforeEach(async (to, _from, next) => {
-  if (to.path.startsWith('/manga/doujin') && useGlobalSettingsStore().get('DOUJIN_GLOBAL_ENABLED') === false) {
-    next('/manga')
-    return
+  if (to.path.startsWith('/manga/doujin')) {
+    // 首次从书签直达时，应用的全局设置可能尚未加载。
+    const settings = useGlobalSettingsStore()
+    if (!settings.isInitialized) await settings.initialize()
+    if (settings.get('DOUJIN_GLOBAL_ENABLED') === false) {
+      next('/manga')
+      return
+    }
   }
   // 兼容收藏夹和旧客户端指向「漫画管理 → 我的阅读」的链接。
   if (to.path === '/manga/manage' && to.query.tab === 'reading') {

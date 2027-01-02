@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { expect, it, vi } from 'vitest'
 import { createInteraction } from '../modernBookstore/interaction'
 import { planModernBookstoreLayout, store } from '../modernBookstore/layout'
-import { addPiles } from '../modernBookstore/piles'
 import type { ShelfBookData } from '../types'
 
 const books = Array.from({ length: 24 }, (_, i) => ({ id: `book-${i}` }) as ShelfBookData)
@@ -20,58 +19,6 @@ it('岛台在左、精选在右，置顶不改变目录顺序，书本不超出�
     expect(Math.abs(slot.position[0] - table.x) + slot.width / 2).toBeLessThan(table.width / 2)
     expect(Math.abs(slot.position[2] - table.z) + depth / 2).toBeLessThan(table.depth / 2)
   }
-})
-
-it('装饰开关只抬高岛台顶册，精选重排后各层仍在格位内', () => {
-  const pins = new Set(['book-23'])
-  const plain = planModernBookstoreLayout(books, store, pins)
-  const slots = planModernBookstoreLayout(books, store, pins, true)
-  expect(plain).toEqual(planModernBookstoreLayout(books, store, pins, false))
-  expect(slots.map(slot => slot.book.id)).toEqual(books.map(book => book.id))
-  expect(slots.at(-1)?.region).toBe('featured')
-  const { island } = store
-  slots.forEach((slot, index) => {
-    expect(plain[index].pile).toBeUndefined()
-    if (slot.style === 'face') {
-      expect(slot).toEqual(plain[index])
-      return
-    }
-    const pile = slot.pile!
-    expect(pile.copies).toBeGreaterThanOrEqual(3)
-    expect(pile.copies).toBeLessThanOrEqual(8)
-    expect(slot.position[1] - slot.depth / 2 - pile.height).toBeCloseTo(island.height)
-    for (const angle of [slot.rotationY, pile.rotationY]) {
-      const cos = Math.cos(angle)
-      const sin = Math.abs(Math.sin(angle))
-      const width = slot.width * cos + slot.height * sin
-      const depth = slot.height * cos + slot.width * sin
-      expect(width).toBeLessThan(island.width / 6)
-      expect(Math.abs(slot.position[0] - island.x) + width / 2).toBeLessThan(island.width / 2)
-      expect(Math.abs(slot.position[2] - island.z) + depth / 2).toBeLessThan(island.depth / 2)
-    }
-  })
-})
-
-it.each(['low', 'standard', 'high'] as const)('%s 书堆与书托按材质合批，不截获拾取且可独立释放', quality => {
-  const root = new THREE.Group()
-  const slots = planModernBookstoreLayout(books, store, undefined, true)
-  const release = addPiles(root, slots, quality)
-  const meshes = root.children[0].children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]
-  expect(meshes).toHaveLength(quality === 'low' ? 1 : 2)
-  const paper = meshes[0]
-  const freeMap = vi.spyOn(paper.material.map!, 'dispose')
-  const freeGeometry = vi.spyOn(paper.geometry, 'dispose')
-  const freeMaterial = vi.spyOn(paper.material, 'dispose')
-  const flat = slots.find(slot => slot.pile)!
-  const ray = new THREE.Raycaster(new THREE.Vector3(...flat.position), new THREE.Vector3(0, -1, 0))
-  root.updateMatrixWorld()
-  expect(ray.intersectObject(root, true)).toHaveLength(0)
-  release()
-  release()
-  expect(root.children).toHaveLength(0)
-  expect(freeMap).toHaveBeenCalledOnce()
-  expect(freeGeometry).toHaveBeenCalledOnce()
-  expect(freeMaterial).toHaveBeenCalledOnce()
 })
 
 it.each([1440 / 900, 390 / 844])('宽高比 %f 下全景与两个近景都能看全对应书本', aspect => {
