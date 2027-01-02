@@ -9,6 +9,9 @@ vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 vi.mock('@/stores', () => ({ useGlobalSettingsStore: () => ({ get: () => true }) }))
 vi.mock('../catalog', () => ({
   SHELF_PAGE_SIZE: 24,
+  peekShelfPage: vi.fn(),
+  peekExploreRecommendations: vi.fn(),
+  loadExploreRecommendations: vi.fn(async () => []),
   loadShelfPage: vi.fn(async () => ({ books: [{ id: 'a' }, { id: 'b' }], total: 2 })),
 }))
 const view = { region: 'overview', yaw: 0.3, pitch: 0, zoom: 1 }

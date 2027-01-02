@@ -61,26 +61,33 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function setup(far = false) {
+function setup(far = false, initialSlots = slots) {
   const camera = new THREE.PerspectiveCamera(50, 1.7, 0.04, 35)
   camera.position.set(0, 2.9, far ? 18 : 3.2)
   camera.lookAt(0, 1, 0)
   const scene = new THREE.Scene()
   const request = vi.fn<CoverCache['request']>(() => vi.fn())
-  const collection = createBooks(scene, slots, 'standard', vi.fn(), {
+  const collection = createBooks(scene, initialSlots, 'standard', vi.fn(), {
     request,
     dispose: vi.fn(),
     setQuality: vi.fn(),
     setPaused: vi.fn(),
   })
-  for (let i = 0; i < slots.length; i++) collection.update(camera)
+  for (let i = 0; i < initialSlots.length; i++) collection.update(camera)
   const visual = (id: string, kind = 'display') =>
     scene.getObjectByName(`${kind}:${id}`) as THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial[]>
   return { camera, scene, collection, request, visual }
 }
 
 it('远景合并展台和侧柜，射线穿过图集命中独立代理，推近后仍命中原代理', () => {
-  const { camera, scene, collection, request, visual } = setup(true)
+  // 同一分区放满黄金层后才会出现脊陈；面陈与展台共用另一批次。
+  const unread = Array.from({ length: 16 }, (_, i) => ({
+    ...books[0],
+    id: `unread-${i}`,
+    progress: 0,
+    tags: ['恋爱'],
+  }))
+  const { camera, scene, collection, request, visual } = setup(true, planModernBookstoreLayout([...books, ...unread]))
   expect(request).not.toHaveBeenCalled()
   const batches = scene.children.filter(
     (node): node is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> =>
@@ -91,7 +98,9 @@ it('远景合并展台和侧柜，射线穿过图集命中独立代理，推近�
   const release = vi.spyOn(batches[0].material.map!, 'dispose')
   const ray = new THREE.Raycaster()
   const target = collection.targets[0]
-  const wall = scene.children.find(node => node.userData.wallBook && node.userData.slot.book.id === 'a')!
+  const walls = scene.children.filter(node => node.userData.wallBook)
+  expect(walls.map(node => node.userData.slot.book.id)).toEqual(unread.map(book => book.id))
+  const wall = walls[0]
   const pick = (node: THREE.Object3D, direction: THREE.Vector3) => {
     scene.updateMatrixWorld()
     ray.set(node.position.clone().addScaledVector(direction, -1), direction)
@@ -113,9 +122,7 @@ it('目录重排后同一本书仍复用展台和侧柜实体、共享书脊；�
   const { collection, scene, request, camera, visual } = setup()
   const { targets } = collection
   const target = targets[1]
-  const wall = scene.children.find(
-    node => node.userData.wallBook && node.userData.slot.book.id === 'b',
-  ) as typeof target
+  expect(scene.children.some(node => node.userData.wallBook)).toBe(false)
   const display = visual('b')
   const upright = visual('b', 'wall')
   const cover = display.material[3]
@@ -123,35 +130,52 @@ it('目录重排后同一本书仍复用展台和侧柜实体、共享书脊；�
   expect(upright.material[1]).toBe(display.material[1])
   const { w, h, d } = bookAppearance(books[1])
   expect(target.scale.toArray()).toEqual([w / 4, h / 4, d / 4])
-  const changed = { ...books[1], progress: 0.5 }
+  const changed = { ...books[1], summary: '更新简介' }
   const next = planModernBookstoreLayout([books[0], books[2], changed, books[3]])
   collection.reconcile(next)
   collection.update(camera)
   expect(collection.targets).toBe(targets)
   expect(targets[2]).toBe(target)
   expect(target.userData.slot.book).toBe(changed)
-  expect(wall.userData.slot.book).toBe(changed)
   expect(visual('b')).toBe(display)
   expect(visual('b', 'wall')).toBe(upright)
   expect(display.material[3]).toBe(cover)
-  expect(wall.parent).toBe(scene)
   expect(request).toHaveBeenCalledTimes(books.length)
   collection.dispose()
   expect(scene.children).toHaveLength(0)
 })
 
-it('未读腰封随进度变化更新，书体和无关书衣不重建', () => {
+it('在读进度变化时更新腰封，书体和无关书衣不重建', () => {
   const { collection, camera, visual } = setup()
   const target = collection.targets[1]
   const old = visual('b').material[3]
   const other = visual('a').material[3]
   collection.reconcile(
-    planModernBookstoreLayout(books.map(book => (book.id === 'b' ? { ...book, progress: 0 } : book))),
+    planModernBookstoreLayout(books.map(book => (book.id === 'b' ? { ...book, progress: 0.5 } : book))),
   )
   collection.update(camera)
   expect(collection.targets[1]).toBe(target)
+  expect(visual('b').material[3].map).toBeTruthy()
   expect(visual('b').material[3]).not.toBe(old)
   expect(visual('a').material[3]).toBe(other)
+  collection.dispose()
+})
+
+it('在读与未读之间切换时仅当前书位可拾取，回到展台复用原代理', () => {
+  const { collection, scene } = setup()
+  const target = collection.targets[1]
+  const unread = { ...books[1], progress: 0 }
+  collection.reconcile(planModernBookstoreLayout([books[0], unread, ...books.slice(2)]))
+  expect(collection.targets).not.toContain(target)
+  expect(target.parent).toBeNull()
+  const wall = scene.children.find(node => node.userData.wallBook)!
+  expect(wall.userData.slot.book).toBe(unread)
+  expect(scene.children.filter(node => node.userData.slot)).toHaveLength(books.length)
+  collection.reconcile(slots)
+  expect(wall.parent).toBeNull()
+  expect(collection.targets[1]).toBe(target)
+  expect(target.parent).toBe(scene)
+  expect(target.userData.slot.book).toBe(books[1])
   collection.dispose()
 })
 
@@ -164,7 +188,7 @@ it('替换封面只释放旧贴图和旧请求，迟到的回调不会污染新�
   const done = request.mock.calls[index][2]
   const cancel = request.mock.results[index].value
   collection.reconcile(planModernBookstoreLayout([books[0], { ...books[1], coverUrl: '/new' }]))
-  expect(scene.children.filter(node => node.userData.slot)).toHaveLength(4)
+  expect(scene.children.filter(node => node.userData.slot).map(node => node.userData.slot.book.id)).toEqual(['a', 'b'])
   for (const id of ['c', 'd']) {
     expect(scene.getObjectByName(`display:${id}`)).toBeUndefined()
     expect(scene.getObjectByName(`wall:${id}`)).toBeUndefined()
@@ -182,13 +206,15 @@ it('替换封面只释放旧贴图和旧请求，迟到的回调不会污染新�
 })
 
 it('更新目录只原位重绘受影响的展台阴影，不替换建筑贴图', () => {
-  const palette = createMaterials('low', 'alabaster', slots)
+  const recommended = [{ ...books[0], id: 'explore-1', exploreComicId: '1' }]
+  const withExplore = planModernBookstoreLayout(books, undefined, undefined, recommended)
+  const palette = createMaterials('low', 'obsidian', withExplore)
   const { island, featured, floor } = palette.materials
   const table = island.map!
   const versions = [table.version, featured.map!.version, floor.map!.version]
-  palette.updateCatalog(slots.map(slot => ({ ...slot, book: { ...slot.book, title: '更名' } })))
+  palette.updateCatalog(withExplore.map(slot => ({ ...slot, book: { ...slot.book, title: '更名' } })))
   expect([table.version, featured.map!.version, floor.map!.version]).toEqual(versions)
-  palette.updateCatalog(slots.slice(0, 1))
+  palette.updateCatalog(slots)
   expect(island.map).toBe(table)
   expect(table.version).toBeGreaterThan(versions[0])
   expect([featured.map!.version, floor.map!.version]).toEqual(versions.slice(1))

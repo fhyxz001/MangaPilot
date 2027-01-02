@@ -26,21 +26,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('焦点提升同 URL 的排队优先级，最多四个在途，暂停期间不补位', async () => {
+it('焦点提升同 URL 的排队优先级，最多八个在途，暂停期间不补位', async () => {
   const receive = vi.fn()
-  for (const name of ['a', 'b', 'c', 'd', 'e']) cache.request(name, 2, receive)
-  const cancel = cache.request('e', 0, receive)
+  for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) cache.request(name, 2, receive)
+  const cancel = cache.request('i', 0, receive)
   await Promise.resolve()
-  expect(requests.map(image => image.src)).toEqual(['e', 'a', 'b', 'c'])
+  expect(requests.map(image => image.src)).toEqual(['i', 'a', 'b', 'c', 'd', 'e', 'f', 'g'])
   cancel()
   cache.setPaused(true)
   requests[0].onload!()
   await Promise.resolve()
   expect(receive).toHaveBeenCalledExactlyOnceWith(requests[0])
-  expect(requests).toHaveLength(4)
+  expect(requests).toHaveLength(8)
   cache.setPaused(false)
   await Promise.resolve()
-  expect(requests[4].src).toBe('d')
+  expect(requests[8].src).toBe('h')
 })
 
 it('跨场景同轮退订再订阅保留在途资源，异步命中可取消', async () => {
@@ -106,7 +106,7 @@ it('按最近访问顺序和解码字节降档淘汰，超过预算的单图只�
   for (const name of ['a', 'b', 'c']) cache.request(name, 0, done)
   await Promise.resolve()
   for (const image of requests) {
-    image.naturalHeight = 2048 // 8 MiB
+    image.naturalHeight = 3072 // 每张 12 MiB，低画质的 24 MiB 预算只能容纳两张。
     image.onload!()
   }
   await Promise.resolve()
@@ -114,7 +114,7 @@ it('按最近访问顺序和解码字节降档淘汰，超过预算的单图只�
   cache.setQuality('low')
   cache.request('large', 0, done)
   await Promise.resolve()
-  requests[3].naturalHeight = 5000
+  requests[3].naturalHeight = 6145 // 刚好超过 24 MiB，不应挤出已缓存的两张图。
   requests[3].onload!()
   await Promise.resolve()
   expect(done).toHaveBeenLastCalledWith(requests[3])

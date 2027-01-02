@@ -39,20 +39,34 @@ it('续读跳过损坏卷，优先最新未读，读完才重读', () => {
   expect(resumeVolume([]).volume).toBeUndefined()
 })
 
-it('本地目录展示真实进度，按缺卷号检索并跳转下一可读卷', async () => {
+it('本地目录展示真实进度，按缺卷号检索并跳转下一可读卷', async ({ onTestFinished }) => {
+  // jsdom 不提供滚动布局，记录展开卷册时实际定位的按钮。
+  const scroll = vi.fn()
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+  onTestFinished(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  })
   detail.mockResolvedValueOnce({
     items: [1, 3].map(id => ({ id, volume_no: id, availability: 'available' })),
     gaps: { volumes: ['2'] },
   })
   progress.mockResolvedValueOnce({ 1: { latest: { id: 1 }, volumes: [{ id: 1, page: 8, total: 8, finished: true }] } })
   const w = preview()
+  onTestFinished(() => w.unmount())
   await flushPromises()
   expect(w.get('.read').text()).toBe('阅读下一卷')
+  const overview = w.get('.collection-overview')
+  expect(overview.attributes('aria-expanded')).toBe('false')
+  await overview.trigger('click')
+  expect(overview.attributes('aria-expanded')).toBe('true')
+  expect(scroll.mock.contexts[0]).toBe(w.get('.volumes [aria-current="true"]').element)
+  expect(w.get('.gaps button').text()).toContain('第2卷')
   await w.get('.gaps button').trigger('click')
   expect(w.emitted('navigate')?.[0][0]).toEqual({ path: '/resource', query: { keyword: '星海 第2卷' } })
   await w.get('.read').trigger('click')
   expect(w.emitted('navigate')?.[1][0]).toEqual({ path: '/manga/reader', query: { id: '3' } })
-  w.unmount()
 })
 
 it('从本地切到同人志后丢弃旧响应，直接阅读不跳回旧书', async () => {

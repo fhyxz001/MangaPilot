@@ -12,14 +12,7 @@ import type { Quality } from '../shelfState'
 import { createPageBlockTextures, createForeEdgeTexture } from '../shelfTextures'
 import { createBookAtlas } from './bookAtlas'
 import { jacketFinish, printJacketFinish } from './jacketFinish'
-import {
-  partitionStoreBooks,
-  store,
-  wallShelf,
-  type BookSlot,
-  type CompanionSpine,
-  type WallPlacement,
-} from './layout'
+import { partitionStoreBooks, store, wallShelf, type BookSlot, type CompanionSpine, type WallPlacement } from './layout'
 
 const resolution = {
   low: { front: 192, spine: 54, anisotropy: 1, budgetMiB: 24 },
@@ -83,11 +76,7 @@ function placeWall(mesh: ProxyMesh, slot: BookSlot, placement: WallPlacement) {
     const bookDepth = Math.min(0.28, slot.width * 0.72)
     mesh.rotation.set(0, (-side * Math.PI) / 2, 0)
     mesh.scale.set(thickness, height, bookDepth)
-    mesh.position.set(
-      side * (store.width / 2 - 0.05 - bookDepth / 2),
-      base + row * pitch + height / 2 + 0.008,
-      z,
-    )
+    mesh.position.set(side * (store.width / 2 - 0.05 - bookDepth / 2), base + row * pitch + height / 2 + 0.008, z)
   }
   mesh.userData.slot = slot
   mesh.updateMatrixWorld()
@@ -156,7 +145,12 @@ function createCompanionBatch(scene: THREE.Scene, companions: CompanionSpine[], 
     })
     // 统一风格腰封（反映真实系列状态）
     const progress = book.progress
-    const bandColor = progress != null && progress > 0 && progress < 1 ? '#f5c21a' : progress === 1 ? '#1e694d' : book.accent || '#d9ae70'
+    const bandColor =
+      progress != null && progress > 0 && progress < 1
+        ? '#f5c21a'
+        : progress === 1
+          ? '#1e694d'
+          : book.accent || '#d9ae70'
     ctx.fillStyle = bandColor
     ctx.fillRect(x + 1, y + 196, cellW - 2, 22)
     // 底部真实卷号徽章（02, 03, ...）
@@ -263,13 +257,20 @@ export function createBooks(
   const edges = paper(top)
   const agedCut = paper(side, true)
   const agedEdges = paper(top, true)
-  const foreEdgeMats = new Map<string, { mat: THREE.MeshStandardMaterial; tex: ReturnType<typeof createForeEdgeTexture> }>()
+  const foreEdgeMats = new Map<
+    string,
+    { mat: THREE.MeshStandardMaterial; tex: ReturnType<typeof createForeEdgeTexture> }
+  >()
   function getForeEdgeMat(finish: Finish) {
     if (finish.foreEdgePrint === 'none') return finish.aged ? agedCut : cut
     const key = `${finish.foreEdgePrint}:${finish.foreEdgePalette.main}:${finish.foreEdgePalette.accent}`
     let entry = foreEdgeMats.get(key)
     if (!entry) {
-      const tex = createForeEdgeTexture(finish.foreEdgePrint, finish.foreEdgePalette.main, finish.foreEdgePalette.accent)
+      const tex = createForeEdgeTexture(
+        finish.foreEdgePrint,
+        finish.foreEdgePalette.main,
+        finish.foreEdgePalette.accent,
+      )
       entry = { tex, mat: new THREE.MeshStandardMaterial({ map: tex.map, roughness: 0.9 }) }
       foreEdgeMats.set(key, entry)
     }
@@ -387,7 +388,7 @@ export function createBooks(
         mesh.matrixAutoUpdate = upright.matrixAutoUpdate = false
         mesh.castShadow = upright.castShadow = quality !== 'low'
         mesh.receiveShadow = upright.receiveShadow = true
-        scene.add(mesh, upright, displayProxy, wallProxy)
+        scene.add(mesh, upright)
         entry = {
           mesh,
           wall: upright,
@@ -411,8 +412,13 @@ export function createBooks(
       }
       const { displayProxy: mesh, wallProxy, jacket } = entry
       if (jacket) atlas.paint(index, jacket.front.canvas, jacket.spine.canvas)
+      // Raycaster 不会跳过 visible=false 的对象，场景中只挂载当前书位的拾取代理。
+      mesh.visible = !!displaySlot
+      wallProxy.visible = !!wallPlacement
+      if (!displaySlot) mesh.removeFromParent()
+      if (!wallPlacement) wallProxy.removeFromParent()
       if (displaySlot) {
-        mesh.visible = true
+        if (!mesh.parent) scene.add(mesh)
         mesh.userData.slot = displaySlot
         mesh.position.fromArray(displaySlot.position)
         mesh.scale.set(displaySlot.width, displaySlot.height, displaySlot.depth)
@@ -424,10 +430,8 @@ export function createBooks(
         )
         mesh.updateMatrixWorld()
         targets.push(mesh)
-        wallProxy.visible = false
       } else if (wallPlacement) {
-        mesh.visible = false
-        wallProxy.visible = true
+        if (!wallProxy.parent) scene.add(wallProxy)
         // 黄金层「面陈」书需要完整封面材质（front 在 +Z 面），因此切换为 full geometry。
         if (wallPlacement.style === 'face') {
           if (entry.wall.geometry !== geometry) entry.wall.geometry = geometry
@@ -435,7 +439,13 @@ export function createBooks(
           const edge = finish.aged ? agedEdges : edges
           const sideMat = getForeEdgeMat(finish)
           if (entry.wall.material.length !== 5) {
-            entry.wall.material = [sideMat, entry.jacket?.spine.material ?? plain, edge, entry.jacket?.front.material ?? plain, plain]
+            entry.wall.material = [
+              sideMat,
+              entry.jacket?.spine.material ?? plain,
+              edge,
+              entry.jacket?.front.material ?? plain,
+              plain,
+            ]
           }
         } else {
           if (entry.wall.geometry !== wallGeo) entry.wall.geometry = wallGeo

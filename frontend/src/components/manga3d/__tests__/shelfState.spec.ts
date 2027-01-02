@@ -8,7 +8,7 @@ beforeEach(() => {
   takeReturn()
 })
 
-it('默认打开展廊，保留本机保存的主题和画质', () => {
+it('默认打开展廊，保留画质与即时切换偏好，损坏配置回退到标准画质', () => {
   localStorage.setItem('mp-room-v1', JSON.stringify({ mood: 'obsidian', quality: 'high', instant: true }))
   expect(preferences()).toMatchObject({
     mode: 'gallery',
@@ -18,17 +18,19 @@ it('默认打开展廊，保留本机保存的主题和画质', () => {
     instant: true,
   })
   localStorage.setItem('mp-room-v1', '{bad')
-  expect(preferences()).toMatchObject({ mode: 'gallery', mood: 'alabaster', quality: 'standard' })
+  expect(preferences()).toMatchObject({ mode: 'gallery', mood: 'obsidian', quality: 'standard', instant: false })
 })
 
-it('优先迁移书店照明并让各布局共用同一时段，保留独立木饰面', () => {
-  localStorage.setItem('mp-room-v1', JSON.stringify({ lighting: 'afternoon', mood: 'obsidian', finish: 'ash' }))
+it('读取旧照明与木饰面偏好后统一使用夜间钢架，保存时更新旧偏好', () => {
+  localStorage.setItem('mp-room-v1', JSON.stringify({ lighting: 'afternoon', mood: 'alabaster', finish: 'ash' }))
   const prefs = preferences()
-  expect(prefs.mood).toBe('afternoon')
-  prefs.storeLight = 'night'
-  expect(prefs.mood).toBe('obsidian')
-  persist(prefs)
-  expect(preferences()).toMatchObject({ storeLight: 'night', mood: 'obsidian', finish: 'ash' })
+  expect(prefs).toMatchObject({ storeLight: 'night', mood: 'obsidian', finish: 'steel' })
+  expect(persist(prefs)).toBe(true)
+  expect(JSON.parse(localStorage.getItem('mp-room-v1')!)).toMatchObject({
+    lighting: 'night',
+    mood: 'obsidian',
+    finish: 'steel',
+  })
 })
 
 it.each([

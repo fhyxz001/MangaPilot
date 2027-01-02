@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import api from '@/api'
-import { loadAuthors, loadShelfPage } from '../catalog'
+import { clearShelfCatalogCache, loadAuthors, loadShelfPage } from '../catalog'
 
 vi.mock('@/api', () => ({ default: { get: vi.fn() } }))
 const get = vi.mocked(api.get)
 const filters = { page: 3, query: '  星海  ', author: '', sort: 'updated' } as const
 beforeEach(() => {
+  clearShelfCatalogCache()
   get.mockReset()
 })
 
@@ -38,6 +39,8 @@ it('在本地索引搜索第 49 部之后的系列，仅批量查询该页的阅
   )
   expect(result.total).toBe(52)
   expect(result.books.map(book => book.progress)).toEqual([0.75, 1, undefined])
+  expect(await loadShelfPage({ ...filters, source: 'local' })).toEqual(result)
+  expect(get).toHaveBeenCalledTimes(2)
 })
 
 it('进度接口异常不影响展示，空页无需查询进度', async () => {
@@ -48,7 +51,7 @@ it('进度接口异常不影响展示，空页无需查询进度', async () => {
   expect(result.books[0].title).toBe('星海')
   expect(result.books[0].progress).toBeUndefined()
   get.mockResolvedValueOnce({ items: [], total: 0 })
-  expect(await loadShelfPage({ ...filters, source: 'local' })).toEqual({ books: [], total: 0 })
+  expect(await loadShelfPage({ ...filters, source: 'local', page: 4 })).toEqual({ books: [], total: 0 })
   expect(get).toHaveBeenCalledTimes(3)
 })
 

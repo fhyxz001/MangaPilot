@@ -40,17 +40,22 @@ function item(id: number, file_path: string) {
 it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人志作品 ID 直达阅读器', async () => {
   const rows = Array.from({ length: 24 }, (_, i) => item(i + 1, `/doujin/A/${i}.zip`))
   const autumn = { ...item(25, '/doujin/B/秋 (17091)/秋.CBZ'), favorite: true, finished: true }
-  vi.mocked(api.get)
-    .mockResolvedValueOnce({ items: rows, total: 25 })
-    .mockResolvedValueOnce({
-      authors: [
-        { author: 'A', count: 24 },
-        { author: 'B', count: 1 },
-      ],
-    })
-    .mockResolvedValueOnce({ items: [autumn], total: 25 })
-    .mockResolvedValueOnce({ items: rows, total: 24 })
-    .mockResolvedValueOnce({ items: [autumn], total: 1 })
+  // 目录、作者和探索推荐并行加载，不能依赖请求顺序分配响应。
+  vi.mocked(api.get).mockImplementation(async (path, config) => {
+    if (path === 'manga/explore/list') return { items: [], total_pages: 1 }
+    if (path === 'doujin/authors') {
+      return {
+        authors: [
+          { author: 'A', count: 24 },
+          { author: 'B', count: 1 },
+        ],
+      }
+    }
+    if (path !== 'doujin/items') throw new Error(`未预期的请求：${path}`)
+    if (config?.params?.q === 'pages:>0 author:"A"$') return { items: rows, total: 24 }
+    if (config?.params?.q === 'pages:>0 author:"B"$') return { items: [autumn], total: 1 }
+    return { items: config?.params?.page === 2 ? [autumn] : rows, total: 25 }
+  })
   const wrapper = shallowMount(GlobalShelfOverlay, {
     props: { initialSource: 'doujin' },
     global: {
@@ -86,6 +91,9 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     expect(shelf().props('books')[0].title).toBe('秋')
     await authorFilter().setValue('A')
     await flushPromises()
+    expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
+      params: { page: 1, count: 24, q: 'pages:>0 author:"A"$', sort: 'title' },
+    })
     expect(shelf().props('books')).toHaveLength(24)
     await authorFilter().setValue('B')
     await flushPromises()
@@ -104,6 +112,7 @@ it('全屏书架默认展示全部作者，翻页后可筛选作者并按同人�
     expect(wrapper.emitted('close')).toHaveLength(1)
   } finally {
     wrapper.unmount()
+    vi.mocked(api.get).mockReset()
   }
 })
 it('按作者目录收录，排除相似根目录、散本与嵌套的普通压缩包', () => {
