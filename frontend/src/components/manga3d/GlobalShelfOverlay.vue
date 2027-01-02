@@ -394,6 +394,23 @@ function step(dir: -1 | 1) {
   const book = books.value[(index + dir + books.value.length) % books.value.length]
   if (book) select(book)
 }
+function searchAuthor(author: string) {
+  const term = author.trim()
+  if (!term) return
+  if (prefs.source === 'doujin') {
+    state.author = term
+    state.focusId = ''
+    state.page = 1
+  } else {
+    clearTimeout(searchTimer)
+    query.value = term
+    state.query = term
+    state.focusId = ''
+    state.page = 1
+  }
+  notice.value = `已按作者筛选：${term}`
+  putBack()
+}
 function togglePin() {
   const book = selected.value
   if (!book) return
@@ -855,6 +872,7 @@ onBeforeUnmount(() => {
           @navigate="navigate"
           @close="putBack"
           @step="step"
+          @search-author="searchAuthor"
         />
       </div>
     </div>

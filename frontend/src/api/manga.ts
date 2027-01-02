@@ -439,16 +439,40 @@ export interface ExploreVolume {
   size_epub_mb: number
 }
 
+export interface ExploreCategoryItem {
+  name: string
+  count?: number | null
+}
+
+export interface ExploreRatingBucket {
+  star: number
+  percent: number
+}
+
 export interface ExploreComicDetail {
   comic_id: string
   book_id: string
   title: string
+  alt_titles?: string[]
+  badges?: string[]
   authors: string[]
   status: string
   region: string
   language: string
+  last_publish?: string
+  last_update?: string
+  publisher?: string
+  scanner?: string
+  maintainer?: string
+  subscribe_count?: number | null
+  favorite_count?: number | null
+  read_count?: number | null
+  heat_score?: number | null
   categories: string[]
+  category_items?: ExploreCategoryItem[]
   score: number | null
+  rating_count?: number | null
+  rating_distribution?: ExploreRatingBucket[]
   cover_url: string
   description: string
   volumes: ExploreVolume[]

@@ -252,7 +252,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <div class="modern-store">
-    <WallEditor v-if="!fallback" ref="editor" @refresh="scene?.refreshWall(editor?.getStandee())" />
+    <WallEditor v-if="!fallback" ref="editor" :mood="mood" @refresh="scene?.refreshWall(editor?.getStandee())" />
     <div
       v-if="!fallback"
       ref="host"

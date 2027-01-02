@@ -143,17 +143,17 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
   const washBoost = profile.wash
 
   const surface = new THREE.MeshStandardMaterial({
-    color: light ? 0x2c323b : 0x1f242c,
+    color: light ? 0x2c323b : 0x2c3440,
     roughness: 0.44,
     metalness: 0.6,
-    envMapIntensity: light ? 0.55 : 0.45,
+    envMapIntensity: light ? 0.55 : 0.68,
     vertexColors: true,
   })
   const backing = new THREE.MeshStandardMaterial({
-    color: light ? 0xf2f4f7 : 0x353b45,
+    color: light ? 0xf2f4f7 : 0x4b5463,
     roughness: 0.68,
     metalness: 0.08,
-    envMapIntensity: 0.12,
+    envMapIntensity: light ? 0.12 : 0.24,
     vertexColors: true,
   })
   const trimMat = new THREE.MeshStandardMaterial({
@@ -164,9 +164,9 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
     vertexColors: true,
   })
   const stripMat = new THREE.MeshStandardMaterial({
-    color: light ? 0xffffff : 0xfff3d8,
-    emissive: new THREE.Color(light ? 0xf5f9ff : 0xffe8c2),
-    emissiveIntensity: light ? 0.35 : 0.85,
+    color: light ? 0xffffff : 0xfff5e4,
+    emissive: new THREE.Color(light ? 0xf5f9ff : 0xfff0d6),
+    emissiveIntensity: light ? 0.35 : 0.65,
     roughness: 0.35,
     side: THREE.DoubleSide,
   })
@@ -292,13 +292,13 @@ export function createRoomEnvMap(renderer: THREE.WebGLRenderer, mood: StageMood)
 
   const cleaners = [
     // 左前主软窗光
-    makePanel(12, 9, profile.sun, light ? 2.4 : 1.75, [-8, 4.5, 8], [0, 1, 0]),
+    makePanel(12, 9, profile.sun, light ? 2.4 : 2.1, [-8, 4.5, 8], [0, 1, 0]),
     // 右侧柔和反光板
-    makePanel(10, 7, light ? 0xefe9df : 0x6f655c, light ? 1.15 : 0.85, [9, 3, 6], [0, 1, 0]),
+    makePanel(10, 7, light ? 0xefe9df : 0x9aa6b8, light ? 1.15 : 1.05, [9, 3, 6], [0, 1, 0]),
     // 顶部灯槽漫反射
-    makePanel(14, 5, profile.strip, light ? 1.45 : 1.35, [0, 9, 1], [0, 0, 0]),
-    // 地面木色微弱反射
-    makePanel(16, 12, light ? 0xc3ad8f : 0x3b2c23, 0.75, [0, -5, 2], [0, 1, 0]),
+    makePanel(14, 5, profile.strip, light ? 1.45 : 1.5, [0, 9, 1], [0, 0, 0]),
+    // 地面中性微弱反射
+    makePanel(16, 12, light ? 0xc3ad8f : 0x4c5563, 0.75, [0, -5, 2], [0, 1, 0]),
   ]
 
   const target = pmrem.fromScene(envScene, 0.04)
@@ -338,7 +338,7 @@ export function createDaylight(scene: THREE.Scene) {
       windowLight.position.set(-5.5, mood === 'afternoon' ? 4.6 : 7.2, 8.8)
       windowLight.intensity = p.shelfKey
       shadow.intensity = p.shelfShadow
-      if (renderer) renderer.toneMappingExposure = mood === 'obsidian' ? 0.96 : 1
+      if (renderer) renderer.toneMappingExposure = mood === 'obsidian' ? 1.02 : 1
     },
     dispose() {
       shadow.dispose()

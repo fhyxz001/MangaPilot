@@ -12,6 +12,7 @@ from __future__ import annotations
 import html as html_lib
 import json
 import re
+import unicodedata
 from typing import Any, Optional
 from urllib.parse import quote, urljoin, urlparse
 
@@ -346,7 +347,22 @@ def _extract_js_variables(html: str) -> dict[str, str]:
         r'var\s+(\w+)\s*=\s*parseInt\s*\(\s*["\']([^"\']*)["\']',
         r"var\s+(\w+)\s*=\s*(\d+(?:\.\d+)?)\s*;",
     ]
-    targets = {"bookid", "uin", "ulevel", "is_vip", "quota_now", "bookstatus"}
+    targets = {
+        "bookid",
+        "uin",
+        "ulevel",
+        "is_vip",
+        "quota_now",
+        "bookstatus",
+        "is_jpn",
+        "is_eng",
+        "is_hd",
+        "is_color",
+        "is_r18",
+        "is_blocked",
+        "is_internal",
+        "is_watermark",
+    }
     for pattern in patterns:
         for match in re.finditer(pattern, html):
             name = match.group(1)
@@ -455,6 +471,289 @@ def _extract_volumes(html: str) -> list[dict[str, Any]]:
     return volumes
 
 
+_KNOWN_FIELD_LABELS = (
+    "狀態", "状态", "地區", "地区", "語言", "语言",
+    "最後出版", "最后出版", "出版年份", "最後發行", "最后发行",
+    "最近更新", "最後更新", "最后更新", "更新",
+    "版本", "出版社", "掃者", "扫者", "圖源", "图源",
+    "維護者", "维护者", "上傳者", "上传者",
+    "訂閱", "订阅", "收藏", "讀過", "读过", "已讀", "已读",
+    "熱度", "热度", "人氣", "人气", "分類", "分类", "作者",
+    "標籤", "标签", "投票", "簡介", "简介",
+)
+_SITE_BADGE_SET = {
+    "R15", "R18", "HD",
+    "點左翻頁", "点左翻页", "點右翻頁", "点右翻页",
+    "全彩", "彩頁", "彩页", "單話", "单话", "短篇",
+}
+_CATEGORY_NAV_NOISE = {
+    "全部", "首頁", "首页", "排行", "更新", "連載", "连载",
+    "完結", "完结", "分類", "分类", "書庫", "书库", "更多", "投票",
+}
+
+
+_LABEL_STOP_RE = r"(?=\s*(?:" + "|".join(re.escape(label) for label in _KNOWN_FIELD_LABELS) + r")\s*[：:]|$)"
+
+
+def _extract_labeled_value(text: str, labels: tuple[str, ...]) -> str:
+    joined = "|".join(re.escape(label) for label in labels)
+    match = re.search(rf"(?:{joined})\s*[：:]\s*([^\s|/；;，,]+)", text)
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    if not value or value.endswith((":", "：")):
+        return ""
+    prefix = re.split(r"[:：]", value, maxsplit=1)[0].strip()
+    if value in _KNOWN_FIELD_LABELS or prefix in _KNOWN_FIELD_LABELS:
+        return ""
+    return value
+
+
+def _extract_labeled_span(text: str, labels: tuple[str, ...]) -> str:
+    """读取允许含斜杠或多个空格分隔值的字段，例如版本「東立/講談社」与维护者「sammi 异步」。"""
+    joined = "|".join(re.escape(label) for label in labels)
+    match = re.search(rf"(?:{joined})\s*[：:]\s*(.{{0,160}}?){_LABEL_STOP_RE}", text, re.S)
+    if not match:
+        return ""
+    value = re.sub(r"\s+", " ", match.group(1)).strip(" |｜；;，,")
+    if not value or value.endswith((":", "：")) or value in _KNOWN_FIELD_LABELS:
+        return ""
+    return value
+
+
+def _extract_int_stat(text: str, labels: tuple[str, ...]) -> Optional[int]:
+    joined = "|".join(re.escape(label) for label in labels)
+    match = re.search(rf"(?:{joined})\s*[：:]\s*([\d,]+(?:\.\d+)?)\s*([kKwW萬万]?)", text)
+    if not match:
+        return None
+    raw_num = match.group(1).replace(",", "")
+    unit = match.group(2).lower()
+    try:
+        value = float(raw_num)
+    except ValueError:
+        return None
+    if unit == "k":
+        value *= 1000
+    elif unit in {"w", "萬", "万"}:
+        value *= 10000
+    return int(round(value))
+
+
+def _extract_badges(js_vars: dict[str, str], region: str, info_html: str) -> list[str]:
+    """按 kzz.moe 详情页 JS 开关还原可见徽章（R15/R18/HD/全彩/點左翻頁等）。"""
+    badges: list[str] = []
+    r18 = _to_int(js_vars.get("is_r18"), 0)
+    if r18 >= 2:
+        badges.append("R18")
+    elif r18 == 1:
+        badges.append("R15")
+    if _to_int(js_vars.get("is_jpn"), 0) >= 1:
+        badges.append("日語")
+    if _to_int(js_vars.get("is_eng"), 0) >= 1:
+        badges.append("英文")
+    if _to_int(js_vars.get("is_hd"), 0) >= 1:
+        badges.append("HD")
+    color = _to_int(js_vars.get("is_color"), 0)
+    if color >= 2:
+        badges.append("全彩")
+    elif color == 1:
+        badges.append("彩頁")
+    if region in {"日本", "港臺", "港台"}:
+        badges.append("點左翻頁")
+    if _to_int(js_vars.get("is_watermark"), 0) >= 1:
+        badges.append("水印")
+    if _to_int(js_vars.get("is_internal"), 0) >= 1:
+        badges.append("里區")
+    if not badges and info_html:
+        for inner in re.findall(
+            r"<(?:span|font|b|strong|a|div)[^>]*>([^<]{1,12})</(?:span|font|b|strong|a|div)>",
+            info_html,
+            re.I,
+        ):
+            token = html_lib.unescape(inner).strip()
+            if token in _SITE_BADGE_SET and token not in badges:
+                badges.append(token)
+    return badges
+
+
+def _extract_info_block(clean_html: str) -> str:
+    """精确截取详情头部 `<td class="author">...</td>`，避开导航栏、简介和投票表单。"""
+    marker = clean_html.find("<!-- IMG / HEAD / SCORE -->")
+    search_zone = clean_html[:marker] if marker > 0 else clean_html
+    match = re.search(
+        r'<td[^>]*class=["\'][^"\']*\bauthor\b[^"\']*["\'][^>]*>(.*?)</td>',
+        search_zone,
+        re.S | re.I,
+    )
+    if match:
+        return match.group(1)
+    return search_zone[:12000]
+
+
+def _extract_authors(info_html: str, initial_authors: list[str]) -> list[str]:
+    authors = [name for name in initial_authors if name]
+    block_match = re.search(r"作者\s*[：:](.*?)<br\s*/?>", info_html, re.S | re.I)
+    if not block_match:
+        return authors
+    author_html = block_match.group(1)
+    for font_attrs, inner in re.findall(r"<font([^>]*)>(.*?)</font>", author_html, re.S | re.I):
+        if re.search(r"display\s*:\s*none", font_attrs, re.I):
+            continue
+        for name in re.findall(r"<a[^>]*>(.*?)</a>", inner, re.S | re.I):
+            cleaned = _strip_tags(name)
+            if cleaned and cleaned not in authors:
+                authors.append(cleaned)
+    if len(authors) == len(initial_authors):
+        for name in re.findall(r"<a[^>]*>(.*?)</a>", author_html, re.S | re.I):
+            cleaned = _strip_tags(name)
+            if cleaned and cleaned not in authors:
+                authors.append(cleaned)
+    return authors
+
+
+def _extract_alt_titles(info_html: str, main_title: str) -> list[str]:
+    """从 `<td class="author">` 中提取紧接主标题之后、作者行之前的原名/别名行。"""
+    candidates: list[str] = []
+    main_lower = main_title.strip().lower()
+
+    def _push(raw: str) -> None:
+        cleaned = _strip_tags(raw)
+        if not cleaned or len(cleaned) > 160:
+            return
+        if cleaned in _SITE_BADGE_SET or cleaned in _KNOWN_FIELD_LABELS:
+            return
+        if any(cleaned.startswith(f"{label}:") or cleaned.startswith(f"{label}：") for label in _KNOWN_FIELD_LABELS):
+            return
+        if cleaned.lower() == main_lower:
+            return
+        if cleaned not in candidates:
+            candidates.append(cleaned)
+
+    # kzz.moe 真实结构：<font class="text_bglight_big">主标题</font>...<br /><font class="text_bglight">别名...</font><br />
+    after_title = re.search(
+        r'class=["\'][^"\']*text_bglight_big[^"\']*["\'][^>]*>.*?</font>.*?<br\s*/?>\s*<font[^>]*class=["\'][^"\']*text_bglight[^"\']*["\'][^>]*>(.*?)</font>',
+        info_html,
+        re.S | re.I,
+    )
+    if after_title:
+        raw_alt = after_title.group(1)
+        if not re.search(r"作者\s*[：:]", raw_alt):
+            for part in re.split(r"<br\s*/?>|\u3000{1,}|\s{2,}", raw_alt, flags=re.I):
+                _push(part)
+
+    if not candidates:
+        for block in re.findall(
+            r'<(?:div|p|span|td)[^>]+(?:id|class)=["\'][^"\']*(?:sub_?title|other_?name|alias|orig_?name|title_?sub)[^"\']*["\'][^>]*>(.*?)</(?:div|p|span|td)>',
+            info_html,
+            re.S | re.I,
+        ):
+            for part in re.split(r"<br\s*/?>|\u3000{1,}|\s{2,}", block, flags=re.I):
+                _push(part)
+
+    return candidates[:4]
+
+
+def _extract_categories(info_html: str, full_html: str) -> list[dict[str, Any]]:
+    """解析 `<font class="text_bglight">分類：<font ...>幽默<font class="filesize"> (20)</font></font>...</font>`。"""
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(name: str, count: Optional[int] = None) -> None:
+        cleaned = _strip_tags(name).lstrip("\u3000 ").strip()
+        if not cleaned or cleaned in seen or cleaned in _CATEGORY_NAV_NOISE or len(cleaned) > 16:
+            return
+        seen.add(cleaned)
+        items.append({"name": cleaned, "count": count})
+
+    section_match = re.search(
+        r"(?:分類|分类)\s*[：:](.{0,2200}?)(?:<a[^>]*id=[\"']bt_voteya|<div[^>]*id=[\"']div_tag_cate|<div class=[\"']hr_|<form|訂閱|订阅|$)",
+        info_html,
+        re.S | re.I,
+    )
+    if section_match:
+        section_html = section_match.group(1)
+        # 真实 kzz.moe 结构：无 <a> 标签，外层 <font> 带 display 样式，内层 <font class="filesize"> (20)</font>
+        for font_attrs, name, count_str in re.findall(
+            r'<font([^>]*)>([^<]+)<font[^>]*class=["\'][^"\']*filesize[^"\']*["\'][^>]*>\s*[（(]\s*(\d+)\s*[)）]\s*</font>\s*</font>',
+            section_html,
+            re.S | re.I,
+        ):
+            if re.search(r"display\s*:\s*none", font_attrs, re.I):
+                continue
+            _add(name, _to_int(count_str))
+        if not items:
+            for name, count_str in re.findall(
+                r"<a[^>]*>(.*?)</a>\s*(?:<[^>]+>\s*)*[（(]\s*(\d+)\s*[)）]",
+                section_html,
+                re.S | re.I,
+            ):
+                _add(name, _to_int(count_str))
+        if not items:
+            plain = _strip_tags(section_html)
+            for name, count_str in re.findall(r"([^\s()（）,，/]+)\s*[（(]\s*(\d+)\s*[)）]", plain):
+                _add(name, _to_int(count_str))
+
+    if not items:
+        for name in re.findall(r'<a[^>]+href=["\'][^"\']*/l/[^"\']*["\'][^>]*>(.*?)</a>', full_html, re.S | re.I):
+            _add(name)
+
+    return items[:16]
+
+
+def _extract_rating_info(html: str, body_text: str) -> tuple[Optional[float], Optional[int], list[dict[str, Any]]]:
+    score_block_match = re.search(
+        r'<table[^>]*class=["\'][^"\']*book_score[^"\']*["\'][^>]*>.*?</table>',
+        html,
+        re.S | re.I,
+    )
+    score_html = score_block_match.group(0) if score_block_match else ""
+    score_text = unicodedata.normalize("NFKC", _strip_tags(score_html) if score_html else body_text)
+    norm_body = unicodedata.normalize("NFKC", body_text)
+
+    score: Optional[float] = None
+    if score_html:
+        font_match = re.search(r"<font[^>]*>(.*?)</font>", score_html, re.S | re.I)
+        if font_match:
+            try:
+                score = float(_strip_tags(font_match.group(1)))
+            except (TypeError, ValueError):
+                score = None
+    if score is None:
+        fallback_score = re.search(r"(\d+(?:\.\d+)?)\s*分", score_text)
+        if fallback_score:
+            try:
+                candidate = float(fallback_score.group(1))
+                if 0 < candidate <= 10:
+                    score = candidate
+            except ValueError:
+                score = None
+
+    rating_count: Optional[int] = None
+    count_match = re.search(r"([\d,]+)\s*(?:人評價|人评价|人評分|人评分|次評價)", score_text)
+    if not count_match:
+        count_match = re.search(r"([\d,]+)\s*(?:人評價|人评价|人評分|人评分|次評價)", norm_body)
+    if count_match:
+        try:
+            rating_count = int(count_match.group(1).replace(",", ""))
+        except ValueError:
+            rating_count = None
+
+    # 真实 HTML 使用全角数字「５星」「４星」…，NFKC 归一化后统一匹配
+    distribution: list[dict[str, Any]] = []
+    source_for_dist = score_text if "星" in score_text else norm_body
+    found_any = False
+    for star in (5, 4, 3, 2, 1):
+        star_match = re.search(rf"{star}\s*星[^\d%]{{0,60}}(\d+(?:\.\d+)?)\s*%", source_for_dist)
+        pct = _to_float(star_match.group(1), -1.0) if star_match else -1.0
+        if pct >= 0:
+            found_any = True
+            distribution.append({"star": star, "percent": round(pct, 1)})
+        else:
+            distribution.append({"star": star, "percent": 0.0})
+
+    return score, rating_count, (distribution if found_any else [])
+
+
 def fetch_explore_detail(comic_id: str) -> dict[str, Any]:
     cid = str(comic_id or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]+", cid):
@@ -462,55 +761,66 @@ def fetch_explore_detail(comic_id: str) -> dict[str, Any]:
     html = _fetch_html(f"/c/{cid}.htm", allow_not_found=True)
 
     js_vars = _extract_js_variables(html)
-    title, authors = _extract_title_and_author(html)
+    title, initial_authors = _extract_title_and_author(html)
 
-    author_matches = re.findall(
-        r'<td[^>]*class=["\'][^"\']*author[^"\']*["\'][^>]*>.*?<a[^>]*>(.*?)</a>',
-        html,
-        re.S | re.I,
-    )
-    for name in author_matches:
-        cleaned = _strip_tags(name)
-        if cleaned and cleaned not in authors:
-            authors.append(cleaned)
+    clean_html = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.S | re.I)
+    clean_html = re.sub(r"<!--(?!\s*IMG / HEAD / SCORE\s*-->).*?-->", "", clean_html, flags=re.S)
+    info_html = _extract_info_block(clean_html)
+    info_text = _strip_tags(info_html)
+    body_text = _strip_tags(clean_html)
 
-    score: Optional[float] = None
-    score_match = re.search(
-        r'<table[^>]*class=["\'][^"\']*book_score[^"\']*["\'][^>]*>.*?<font[^>]*>(.*?)</font>',
-        html,
-        re.S | re.I,
-    )
-    if score_match:
-        try:
-            score = float(_strip_tags(score_match.group(1)))
-        except (TypeError, ValueError):
-            score = None
+    authors = _extract_authors(info_html, initial_authors)
+    score, rating_count, rating_distribution = _extract_rating_info(clean_html, body_text)
 
-    body_text = _strip_tags(re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.S | re.I))
-    region_match = re.search(r"(?:地區|地区)[：:]\s*([^\s|/]+)", body_text)
-    language_match = re.search(r"(?:語言|语言)[：:]\s*([^\s|/]+)", body_text)
-    region = region_match.group(1).strip() if region_match else ""
-    language = language_match.group(1).strip() if language_match else ""
+    meta_source = info_text if info_text else body_text
+    visible_status = _extract_labeled_value(meta_source, ("狀態", "状态"))
+    raw_status = js_vars.get("bookstatus", "").strip()
+    status = visible_status or ("" if raw_status.isdigit() else raw_status)
+    region = _extract_labeled_value(meta_source, ("地區", "地区"))
+    language = _extract_labeled_value(meta_source, ("語言", "语言"))
+    last_publish = _extract_labeled_value(meta_source, ("最後出版", "最后出版", "出版年份", "最後發行", "最后发行"))
+    last_update = _extract_labeled_value(meta_source, ("最近更新", "最後更新", "最后更新", "更新"))
+    publisher = _extract_labeled_span(meta_source, ("版本", "出版社"))
+    scanner = _extract_labeled_span(meta_source, ("掃者", "扫者", "圖源", "图源"))
+    maintainer = _extract_labeled_span(meta_source, ("維護者", "维护者", "上傳者", "上传者"))
 
-    cover_match = re.search(r'<img[^>]+src=["\']([^"\']*cover[^"\']*)["\']', html, re.I)
+    subscribe_count = _extract_int_stat(meta_source, ("訂閱", "订阅"))
+    favorite_count = _extract_int_stat(meta_source, ("收藏",))
+    read_count = _extract_int_stat(meta_source, ("讀過", "读过", "已讀", "已读"))
+    heat_score = _extract_int_stat(meta_source, ("熱度", "热度", "人氣", "人气"))
+
+    cover_match = re.search(r'<img[^>]+class=["\'][^"\']*img_book[^"\']*["\'][^>]+src=["\']([^"\']+)["\']', clean_html, re.I)
+    if not cover_match:
+        cover_match = re.search(r'<img[^>]+src=["\']([^"\']*cover[^"\']*)["\']', clean_html, re.I)
     cover_url = _normalize_cover_url(cover_match.group(1)) if cover_match else ""
 
-    categories: list[str] = []
-    for cat in re.findall(r'<a[^>]+href=["\'][^"\']*/l/[^"\']*["\'][^>]*>(.*?)</a>', html, re.S | re.I):
-        cleaned = _strip_tags(cat)
-        if cleaned and cleaned not in categories and cleaned not in {"全部"}:
-            categories.append(cleaned)
+    category_items = _extract_categories(info_html, clean_html)
+    categories = [item["name"] for item in category_items]
 
     return {
         "comic_id": cid,
         "book_id": js_vars.get("bookid", ""),
         "title": title,
+        "alt_titles": _extract_alt_titles(info_html, title),
+        "badges": _extract_badges(js_vars, region, info_html),
         "authors": authors,
-        "status": js_vars.get("bookstatus", ""),
+        "status": status,
         "region": region,
         "language": language,
-        "categories": categories[:12],
+        "last_publish": last_publish,
+        "last_update": last_update,
+        "publisher": publisher,
+        "scanner": scanner,
+        "maintainer": maintainer,
+        "subscribe_count": subscribe_count,
+        "favorite_count": favorite_count,
+        "read_count": read_count,
+        "heat_score": heat_score,
+        "categories": categories,
+        "category_items": category_items,
         "score": score,
+        "rating_count": rating_count,
+        "rating_distribution": rating_distribution,
         "cover_url": cover_url,
         "description": _extract_description(html),
         "volumes": _extract_volumes(html),
