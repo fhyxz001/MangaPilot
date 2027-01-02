@@ -425,7 +425,8 @@ export function createInteraction({
       return
     const hit = pick(e)
     if (hit && typeof hit === 'object' && 'exploreSort' in hit) {
-      changeExploreSort?.(hit.exploreSort)
+      const sort = hit.exploreSort
+      if (sort) changeExploreSort?.(sort)
       return
     }
     if (hit === 'spine') openSpine?.()

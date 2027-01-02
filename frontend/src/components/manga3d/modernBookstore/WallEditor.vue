@@ -805,14 +805,13 @@ function start(e: PointerEvent) {
     const mode = hitStandeeControl(item, x, y)
     if (!mode) return
     preview.value!.setPointerCapture(e.pointerId)
-    drag = { mode, id: e.pointerId, moved: false }
+    drag = { mode, id: e.pointerId, moved: mode === 'standee-rotate' }
     if (mode === 'standee-rotate') {
       item.angle = normalizeAngle(Math.atan2(x - STANDEE_COMPASS.x, y - STANDEE_COMPASS.y))
       if (e.shiftKey) {
         const step = (15 * Math.PI) / 180
         item.angle = Math.round(item.angle / step) * step
       }
-      drag.moved = true
       hoverCursor.value = 'crosshair'
       triggerRef(selected)
     } else {

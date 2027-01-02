@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import type { StoreFinish } from './shelfState'
 import type { StageMood } from './types'
 
 function mulberry32(seed: number) {
@@ -34,13 +33,14 @@ function tile(canvas: HTMLCanvasElement, anisotropy: number, color = true) {
 }
 
 // 缓存程序化离屏画布，避免切换主题时重复做百万级像素计算；每个 WebGL 实例仍独立持有 GPU 纹理。
+export type WoodFinish = 'oak' | 'ash' | 'walnut'
 const woodCanvasCache = new Map<
-  StoreFinish,
+  WoodFinish,
   { diffuse: HTMLCanvasElement; height: HTMLCanvasElement; rough: HTMLCanvasElement }
 >()
 
 /** 同一块拼接木皮连续包覆层板与倒角前沿，同步输出漫反射、高度与木蜡油粗糙度贴图。 */
-export function createWoodShelfTextures(_mood: StageMood, anisotropy: number, finish: StoreFinish = 'oak') {
+export function createWoodShelfTextures(_mood: StageMood, anisotropy: number, finish: WoodFinish = 'oak') {
   let cached = woodCanvasCache.get(finish)
   if (!cached) {
     const w = 1024
