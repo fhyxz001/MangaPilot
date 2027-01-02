@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
 import router from '@/router'
-import { getInitializationState } from '@/utils/initialization'
+import { getInitializationStatus } from '@/utils/initialization'
+import { useAuthStore } from '@/stores'
 import { listOffline } from '@/utils/offlineBooks'
 import { useTheme } from 'vuetify'
 
@@ -13,12 +14,13 @@ const themeClass = computed(() => 'service-status-page--' + theme.global.name.va
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
-/** 轮询后端初始化状态；首次连通后再根据明确结果进入登录或初始化页面。 */
+/** 轮询后端初始化状态；首次连通后再根据登录态进入登录页或仪表盘。 */
 async function checkServiceStatus() {
   try {
-    await getInitializationState(true)
+    const status = await getInitializationStatus(true)
     if (disposed) return
-    await router.replace('/dashboard')
+    const authStore = useAuthStore()
+    await router.replace(status.initialized && authStore.token ? '/dashboard' : '/login')
   } catch {
     if (disposed) return
     retryTimer = setTimeout(() => {

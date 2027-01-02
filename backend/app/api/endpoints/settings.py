@@ -54,7 +54,7 @@ async def get_setting(
     """
     查询系统设置（仅管理员）。
     """
-    if key in {SystemConfigKey.ChannelSettings.value, 'LLM_API_KEY'}:
+    if key in {SystemConfigKey.AuthAccounts.value, SystemConfigKey.ChannelSettings.value, 'LLM_API_KEY'}:
         raise HTTPException(status_code=404, detail="配置项不存在")
     if key == SystemConfigKey.Notifications.value:
         config = get_configured_system_config()
@@ -82,6 +82,8 @@ async def set_setting(
     """
     更新系统设置（仅管理员）。
     """
+    if key == SystemConfigKey.AuthAccounts.value:
+        raise HTTPException(status_code=403, detail="禁止通过通用设置接口修改认证数据")
     if key == SystemConfigKey.Notifications.value:
         return await _save_app_notifications(value)
     if key == SystemConfigKey.NotificationTemplates.value:

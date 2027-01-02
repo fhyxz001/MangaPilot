@@ -1,34 +1,90 @@
 import { defineStore } from 'pinia'
 import type { userState } from '@/stores/types'
 import { ADMIN_PERMISSIONS } from '@/utils/permission'
+import api from '@/api'
 
-// MangaPilot 无作者认证：固定默认管理员，全权限。persist 关闭，避免旧登录快照覆盖桩。
-function adminState(): userState {
+interface CurrentUserPayload {
+  id: number
+  name: string
+  avatar?: string | null
+  is_superuser?: boolean
+  permissions?: Record<string, unknown>
+}
+
+function emptyUserState(): userState {
   return {
-    superUser: true,
-    userID: 1,
-    userName: 'admin',
+    superUser: false,
+    userID: 0,
+    userName: '',
     avatar: '',
-    level: 2,
-    permissions: { ...ADMIN_PERMISSIONS, features: { ...ADMIN_PERMISSIONS.features } },
+    level: 1,
+    permissions: {},
   }
 }
 
+let pendingLoad: Promise<boolean> | null = null
+
 export const useUserStore = defineStore('user', {
-  state: (): userState => adminState(),
+  state: (): userState => emptyUserState(),
   persist: false,
   actions: {
-    setSuperUser(_superUser: boolean) { this.superUser = true },
-    setUserID(_userID: number) { this.userID = 1 },
-    setUserName(userName: string) { this.userName = userName || 'admin' },
-    setAvatar(avatar: string) { this.avatar = avatar },
-    setLevel(_level: number) { this.level = 2 },
-    setPermissions(_permissions: object) {
-      this.permissions = { ...ADMIN_PERMISSIONS, features: { ...ADMIN_PERMISSIONS.features } }
+    setSuperUser(superUser: boolean) {
+      this.superUser = superUser
     },
-    loginUser(_payload: userState) { Object.assign(this, adminState()) },
-    async ensureCurrentUserLoaded(): Promise<boolean> { Object.assign(this, adminState()); return true },
-    reset() { Object.assign(this, adminState()) },
+    setUserID(userID: number) {
+      this.userID = userID
+    },
+    setUserName(userName: string) {
+      this.userName = userName
+    },
+    setAvatar(avatar: string) {
+      this.avatar = avatar
+    },
+    setLevel(level: number) {
+      this.level = level
+    },
+    setPermissions(permissions: Record<string, unknown>) {
+      this.permissions = permissions
+    },
+    applyUser(payload: CurrentUserPayload) {
+      const isSuper = Boolean(payload.is_superuser)
+      this.superUser = isSuper
+      this.userID = Number(payload.id || 0)
+      this.userName = String(payload.name || '')
+      this.avatar = String(payload.avatar || '')
+      this.level = this.userID > 0 ? 2 : 1
+      this.permissions = isSuper
+        ? { ...ADMIN_PERMISSIONS, features: { ...ADMIN_PERMISSIONS.features } }
+        : { ...(payload.permissions || {}) }
+    },
+    loginUser(payload: userState) {
+      Object.assign(this, payload)
+    },
+    async ensureCurrentUserLoaded(force = false): Promise<boolean> {
+      if (!force && this.userID > 0 && this.userName) return true
+      if (!force && pendingLoad) return pendingLoad
+      const task = (async () => {
+        try {
+          const data = await api.get<CurrentUserPayload>('user/current', {
+            feedback: 'silent',
+            skipNavigationCancellation: true,
+          })
+          if (!data || !data.id) return false
+          this.applyUser(data)
+          return true
+        } catch {
+          return false
+        } finally {
+          if (pendingLoad === task) pendingLoad = null
+        }
+      })()
+      pendingLoad = task
+      return task
+    },
+    reset() {
+      pendingLoad = null
+      Object.assign(this, emptyUserState())
+    },
   },
   getters: {
     getSuperUser: state => state.superUser,

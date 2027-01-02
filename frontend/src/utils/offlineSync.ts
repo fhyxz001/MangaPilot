@@ -1,12 +1,13 @@
 import { readerApi } from '@/api/mangaReader'
 import { flushReadingLog } from '@/composables/useReadingLog'
+import { useAuthStore } from '@/stores'
 import { clearProgress, pendingProgress, updateOfflinePosition } from '@/utils/offlineBooks'
 
 let running = false
 
 /** 补传断网期间的进度和阅读时长；两端都有变化时保留读得更远的位置。 */
 export async function syncOfflineReading() {
-  if (running || !navigator.onLine) return
+  if (running || !navigator.onLine || !useAuthStore().token) return
   running = true
   try {
     await flushReadingLog()
@@ -21,7 +22,8 @@ export async function syncOfflineReading() {
       } catch (error) {
         const status = (error as { status?: number }).status
         // 卷册已移除或页码失效时不再重试，网络和服务端错误留待下次。
-        if (status && status >= 400 && status < 500) await clearProgress(entry.key)
+        // 卷册已移除或页码失效时不再重试；鉴权失效、网络和服务端错误留待下次。
+        if (status && status >= 400 && status < 500 && status !== 401 && status !== 403) await clearProgress(entry.key)
         else return
       }
     }

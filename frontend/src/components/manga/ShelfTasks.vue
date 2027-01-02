@@ -19,6 +19,7 @@ const kinds: Record<string, string> = {
   suwayomi: '在线章节入库',
   tracker: '阅读进度同步',
   backup: '完整备份',
+  bangumi_archive: 'Bangumi Archive 同步',
 }
 const scrapeStatusLabels: Record<string, string> = {
   matched: '已匹配',

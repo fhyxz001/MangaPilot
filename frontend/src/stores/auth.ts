@@ -4,26 +4,103 @@ import type { authState } from '@/stores/types'
 import { useUserStore } from '@/stores/user'
 import { invalidateSharedData } from '@/utils/sharedDataCache'
 
-// MangaPilot 无作者认证：token 仅占位，守卫不查、401 不跳登录。persist 关闭防旧值覆盖。
-export const LOCAL_ADMIN_TOKEN = 'mangapilot-local-admin'
+const TOKEN_LOCAL_KEY = 'mp-auth-token'
+const TOKEN_SESSION_KEY = 'mp-auth-token-session'
+const REMEMBER_KEY = 'mp-auth-remember'
+
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_LOCAL_KEY) || sessionStorage.getItem(TOKEN_SESSION_KEY) || null
+  } catch {
+    return null
+  }
+}
+
+function readStoredRemember(): boolean {
+  try {
+    const raw = localStorage.getItem(REMEMBER_KEY)
+    return raw === null ? true : raw === '1'
+  } catch {
+    return true
+  }
+}
+
+function writeStoredToken(token: string | null, remember: boolean) {
+  try {
+    localStorage.removeItem(TOKEN_LOCAL_KEY)
+    sessionStorage.removeItem(TOKEN_SESSION_KEY)
+    if (!token) return
+    if (remember) localStorage.setItem(TOKEN_LOCAL_KEY, token)
+    else sessionStorage.setItem(TOKEN_SESSION_KEY, token)
+  } catch {
+    // 浏览器禁用存储时保留内存登录态。
+  }
+}
+
+function writeStoredRemember(remember: boolean) {
+  try {
+    localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0')
+  } catch {
+    // 忽略存储异常。
+  }
+}
 
 export const useAuthStore = defineStore('auth', {
-  state: (): authState => ({ token: LOCAL_ADMIN_TOKEN, remember: true, originalPath: null }),
+  state: (): authState => ({
+    token: readStoredToken(),
+    remember: readStoredRemember(),
+    originalPath: null,
+  }),
   persist: false,
   actions: {
-    setToken(_token: string | null) { this.token = LOCAL_ADMIN_TOKEN },
-    clearToken() { this.token = LOCAL_ADMIN_TOKEN },
-    setRemember(remember: boolean) { this.remember = remember },
-    setOriginalPath(originalPath: string | null) { this.originalPath = originalPath },
-    login(_payload: authState) { this.token = LOCAL_ADMIN_TOKEN; this.remember = true },
+    setToken(token: string | null) {
+      this.token = token
+      writeStoredToken(token, this.remember)
+    },
+    clearToken() {
+      this.token = null
+      writeStoredToken(null, this.remember)
+    },
+    setRemember(remember: boolean) {
+      this.remember = remember
+      writeStoredRemember(remember)
+      if (this.token) writeStoredToken(this.token, remember)
+    },
+    setOriginalPath(originalPath: string | null) {
+      this.originalPath = originalPath
+    },
+    login(payload: authState) {
+      const remember = payload.remember ?? this.remember
+      this.remember = remember
+      writeStoredRemember(remember)
+      this.token = payload.token
+      writeStoredToken(payload.token, remember)
+    },
     resetSession() {
       clearSharedDialogs()
       invalidateSharedData()
-      this.token = LOCAL_ADMIN_TOKEN
-      this.setOriginalPath(null)
+      this.clearToken()
       useUserStore().reset()
     },
-    logout() { this.resetSession() },
+    async logout(allSessions = false) {
+      const currentToken = this.token
+      const baseUrl = String(import.meta.env.VITE_API_BASE_URL || '/api/v1/').replace(/\/$/, '')
+      try {
+        await fetch(`${baseUrl}/user/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({ all_sessions: allSessions }),
+        })
+      } catch {
+        // 网络不可达时仍清理本地会话状态。
+      }
+      this.resetSession()
+      this.setOriginalPath(null)
+    },
   },
   getters: {
     getToken: state => state.token,

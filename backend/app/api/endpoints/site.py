@@ -35,7 +35,7 @@ from app.application.site.protocol import site_domain
 from app.application.site.query import SiteQueryService
 
 # 站点目录由外部资源加载，静态检查无法解析其动态导出。
-from app.application.site.sites import SitesHelper  # pylint: disable=import-error,no-name-in-module
+from app.application.site.sites import SitesHelper, list_specialized_parsers  # pylint: disable=import-error,no-name-in-module
 from app.chain.site import SiteChain
 from app.chain.torrents import TorrentsChain
 from app.domain.site import indexer_supports_media_type, music_subscription_sites
@@ -876,6 +876,20 @@ async def support_sites(
     获取支持的站点列表
     """
     return SitesHelper().get_indexsites()
+
+
+@router.get(
+    "/parsers",
+    summary="获取内置专站搜索适配器列表",
+    response_model=_SchemaResponse[List[_SchemaJsonObject]],
+)
+async def read_site_parsers(
+    _: ApiPrincipal = Depends(require_web_operation_async("site.list")),
+) -> _SchemaResponse[list[dict[str, Any]]]:
+    """
+    返回系统内置的专站爬虫与默认域名映射，供站点配置页选择适配器。
+    """
+    return _SchemaResponse(success=True, data=list_specialized_parsers())
 
 
 @router.get("/{site_id}", summary="站点详情", response_model=_SchemaSite, response_model_exclude_none=True)

@@ -222,7 +222,9 @@ SPIDER_PARSER_CLASSES: dict[str, type[_PagedSpider]] = {
 _PROTOCOL_PARSER_ALIASES = {"MTorrent": "mTorrent", "TNode": "TNodeSpider"}
 _DOMAIN_CONNECTION_PARSERS = {
     "zhuque.in": "TNodeSpider", "m-team.io": "mTorrent", "m-team.cc": "mTorrent",
-    "yemapt.org": "Yema", "hddolby.com": "HDDolby", "hdarea.club": "HDArea",
+    "yemapt.org": "Yema", "hddolby.com": "HDDolby", "hdarea.club": "HDArea", "hdarea.co": "HDArea",
+    "colapt.com": "ColaPT", "stageabove.top": "StageAbove", "haidan.video": "Haidan",
+    "torrentleech.org": "TorrentLeech", "torrentleech.cc": "TorrentLeech", "torrentleech.me": "TorrentLeech",
     "rousi.pro": "RousiPro", "sunnypt.top": "SunnyPT", "piggo.me": "Piggo", "milkie.cc": "Milkie",
     "azusa.wiki": "NexusPhpSpider",
 }
@@ -628,7 +630,10 @@ class IndexerModule(_ModuleBase):
         """
         domain = IndexerModule.get_site_domain(site.get("domain") or site.get("url"))
         domain_parser = _DOMAIN_CONNECTION_PARSERS.get(domain)
-        parser_names = (domain_parser,) if domain_parser else (site.get("schema"), site.get("parser"))
+        if site.get("parser_explicit") and site.get("parser"):
+            parser_names = (site.get("parser"), domain_parser, site.get("schema"))
+        else:
+            parser_names = (domain_parser,) if domain_parser else (site.get("schema"), site.get("parser"))
         for value in parser_names:
             parser_name = str(value or "")
             parser_name = _PROTOCOL_PARSER_ALIASES.get(parser_name, parser_name)

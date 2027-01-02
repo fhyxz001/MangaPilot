@@ -5,6 +5,8 @@
 import time
 from collections.abc import Callable
 
+from sqlalchemy import select
+
 from app.application.manga.archive import _save_cover_bytes
 from app.application.manga.shelf_matching import match_explore_candidates
 from app.db.models.manga import MangaSeries
@@ -29,9 +31,11 @@ def ensure_series(
     summary: str = "",
     cover_key: str = "",
     fetch_cover: Callable[[], bytes] | None = None,
+    metadata_source: str | None = None,
+    metadata_id: str | None = None,
 ) -> tuple[int, bool]:
     """
-    按书名、别名和作者保守匹配本地系列，找不到时新建。
+    按元数据标识或书名、别名与作者保守匹配本地系列，找不到时新建。
 
     新系列不锁定元数据，后续仍可自动刮削。
 
@@ -43,6 +47,8 @@ def ensure_series(
     :param summary: 简介
     :param cover_key: 封面缓存键，为空时不保存封面
     :param fetch_cover: 仅在新建系列时调用的封面下载函数
+    :param metadata_source: 可选元数据源名称（如 ``bangumi``、``anilist``）
+    :param metadata_id: 可选元数据源条目编号
     :return: 系列编号，以及是否为本次新建
     :raises ValueError: 标题为空，或已有同名但作者不同的系列
     """
@@ -52,6 +58,15 @@ def ensure_series(
     names = list(dict.fromkeys(name.strip() for name in aliases or [] if name and name.strip() and name.strip() != title))
     people = list(dict.fromkeys(name.strip() for name in authors or [] if name and name.strip()))
     with SessionFactory() as db:
+        if metadata_source and metadata_id:
+            existing = db.scalar(
+                select(MangaSeries.id).where(
+                    MangaSeries.metadata_source == metadata_source,
+                    MangaSeries.metadata_id == str(metadata_id),
+                )
+            )
+            if existing is not None:
+                return int(existing), False
         candidates = all_series_for_matching(db)
     item = {"comic_id": "1", "title": title, "alt_titles": names, "authors": people}
     if found := match_explore_candidates([item], candidates).get("1"):
@@ -68,9 +83,18 @@ def ensure_series(
     now = time.time()
     with SessionFactory() as db:
         series = MangaSeries(
-            title=title, aliases=names, authors=people, circles=[], tags=list(dict.fromkeys(tags or [])),
-            status=_STATUS.get(status.strip().lower(), "unknown"), summary=summary.strip() or None,
-            cover_path=cover, created_at=now, updated_at=now,
+            title=title,
+            aliases=names,
+            authors=people,
+            circles=[],
+            tags=list(dict.fromkeys(tags or [])),
+            status=_STATUS.get(status.strip().lower(), "unknown"),
+            summary=summary.strip() or None,
+            cover_path=cover,
+            metadata_source=metadata_source or None,
+            metadata_id=str(metadata_id) if metadata_source and metadata_id else None,
+            created_at=now,
+            updated_at=now,
         )
         db.add(series)
         db.commit()

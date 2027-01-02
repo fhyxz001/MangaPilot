@@ -113,12 +113,27 @@ def _load_source(source: str, *, sid: str = "", keyword: str = "", limit: int = 
         scope = (_resolve_api_base(), token)
 
     def fetch() -> list[dict]:
-        """仅在缓存未命中时访问外部服务。"""
+        """仅在缓存未命中时访问外部服务；Bangumi 在线异常时可回退本地 Archive。"""
         if source != "bangumi":
             return fetch_candidates(source, sid=sid, keyword=keyword, limit=limit)
-        if sid:
-            return [fetch_bangumi_candidate(sid, token=token)]
-        return search_bangumi_candidates(keyword, limit=limit, token=token)
+        try:
+            if sid:
+                return [fetch_bangumi_candidate(sid, token=token)]
+            return search_bangumi_candidates(keyword, limit=limit, token=token)
+        except BangumiNotFound:
+            raise
+        except BangumiError:
+            from app.application.manga.bangumi_archive import get_archive_subject, search_archive_books
+
+            if sid and sid.isdigit():
+                archived = get_archive_subject(int(sid))
+                if archived is not None:
+                    return [archived]
+            elif keyword:
+                archived_rows = search_archive_books(keyword, limit=limit)
+                if archived_rows:
+                    return archived_rows
+            raise
 
     return cached_candidates(source, (scope, sid, keyword, limit), fetch, detail=bool(sid))
 

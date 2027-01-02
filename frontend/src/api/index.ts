@@ -1,5 +1,6 @@
 import type { AxiosInstance, AxiosRequestConfig } from 'axios'
 import { useToast } from 'vue-toastification'
+import router from '@/router'
 import { useAuthStore } from '@/stores'
 import { initializeRequestOptimizer } from '@/utils/requestOptimizer'
 import { invalidateSharedData } from '@/utils/sharedDataCache'
@@ -33,12 +34,39 @@ const fallbackMessageKeys: Record<ApiFallbackMessageKey, string> = {
   timeout: 'common.requestTimeout',
 }
 
-/** MangaPilot 无认证：401 不跳登录、不清会话，交请求层 toast 提示。 */
-function handleUnauthorized(): boolean {
+let redirectingToLogin = false
+
+/** 判断 401 是否属于外部站点（如 kzz.moe Cookie）或登录表单提交失败，避免误退本机登录态。 */
+function isUpstreamOrLogin401(error: ApiRequestError): boolean {
+  const headers = error.headers as Record<string, unknown> | undefined
+  if (headers?.['x-upstream-auth-error']) return true
+  const url = String(error.config?.url || '')
+  if (/(?:^|\/)user\/(?:login|setup|auth-status)(?:$|\?)/.test(url)) return true
+  if (headers?.['x-auth-error'] === 'unauthorized') return false
+  if (/(?:^|\/)manga\/(?:explore|suwayomi|115)\//.test(url)) return true
   return false
 }
 
-/** 为 Axios 实例挂载请求取消优化器、语言头、占位认证头与写入缓存失效逻辑。 */
+/** 拦截 MangaPilot 自身的 401 响应，清理失效会话并跳转到登录页。 */
+function handleUnauthorized(error: ApiRequestError): boolean {
+  if (isUpstreamOrLogin401(error)) return false
+  const authStore = useAuthStore()
+  const currentRoute = router.currentRoute.value
+  const currentPath = currentRoute?.fullPath || '/'
+  if (currentRoute?.path !== '/login' && currentRoute?.path !== '/service-status') {
+    authStore.setOriginalPath(currentPath)
+  }
+  authStore.resetSession()
+  if (currentRoute?.path !== '/login' && !redirectingToLogin) {
+    redirectingToLogin = true
+    void router.replace('/login').finally(() => {
+      redirectingToLogin = false
+    })
+  }
+  return true
+}
+
+/** 为 Axios 实例挂载请求取消优化器、语言头、Bearer 认证头与写入缓存失效逻辑。 */
 function initializeClient(instance: AxiosInstance) {
   initializeRequestOptimizer(instance)
 
@@ -64,6 +92,7 @@ function initializeClient(instance: AxiosInstance) {
 
 const { api } = createApiClients({
   baseURL: import.meta.env.VITE_API_BASE_URL,
+  withCredentials: true,
   setupInstance: initializeClient,
   hooks: {
     markServerOnline: globalOfflineStatus.markServerOnline,

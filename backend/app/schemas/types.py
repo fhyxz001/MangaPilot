@@ -354,6 +354,8 @@ class SystemConfigKey(Enum):
     """
 
     # 漫画书架扫描、元数据刮削与下载整理入库配置；包含可选 Bangumi Token 等敏感信息
+    # 本地认证账号与签名密钥；包含密码哈希和令牌密钥，禁止对外下发或通过通用设置接口访问
+    AuthAccounts = "AuthAccounts"
     MangaSettings = "MangaSettings"
     # 漫画 MCP 内网接入开关；不随普通书架配置导入或写回。
     MangaMcpEnabled = "MangaMcpEnabled"

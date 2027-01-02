@@ -29,6 +29,16 @@ from app.runtime.settings import get_runtime_setting
 DEFAULT_API_BASE = "https://api.bgm.tv"
 USER_AGENT = "MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)"
 _SUBJECT_TYPE_BOOK = 1
+SUBJECT_TYPE_LABELS: dict[int, str] = {
+    1: "书籍",
+    2: "动画",
+    3: "音乐",
+    4: "游戏",
+    6: "三次元",
+}
+_RELATION_CACHE_TTL = 600.0
+_relation_cache_lock = threading.Lock()
+_relation_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _DEFAULT_MIN_INTERVAL = 0.35
 _PROXY_IMAGE_PATH = "/api/v1/manga/proxy-image"
 _BANGUMI_IMAGE_HOSTS = frozenset({
@@ -730,6 +740,196 @@ class BangumiClient:
         except BangumiError as error:
             logger.debug(f"获取 Bangumi 条目 {sid} 制作人员失败（忽略）：{error}")
             return []
+
+    def get_subject_relations(self, subject_id: Any) -> list[dict[str, Any]]:
+        """
+        读取 Bangumi 条目的关联作品列表（``GET /v0/subjects/{id}/subjects``）。
+
+        :param subject_id: Bangumi 数字条目 ID
+        :return: 归一化后的关联条目字典列表
+        """
+        sid = str(subject_id).strip()
+        if not sid.isdigit():
+            raise BangumiError("Bangumi 条目 ID 必须为数字")
+        data = self._request("GET", f"/v0/subjects/{sid}/subjects")
+        if not isinstance(data, list):
+            return []
+        results: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for raw in data:
+            if not isinstance(raw, dict):
+                continue
+            rel_id = str(raw.get("id") or "").strip()
+            if not rel_id.isdigit():
+                continue
+            relation = str(raw.get("relation") or "").strip() or "关联"
+            dedupe_key = (rel_id, relation)
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            raw_type = raw.get("type")
+            try:
+                subject_type = int(raw_type) if raw_type is not None else 0
+            except (TypeError, ValueError):
+                subject_type = 0
+            name_ja = str(raw.get("name") or "").strip()
+            name_cn = str(raw.get("name_cn") or "").strip()
+            images = raw.get("images") if isinstance(raw.get("images"), dict) else {}
+            raw_cover = _normalize_cover(
+                images.get("common")
+                or images.get("medium")
+                or images.get("large")
+                or images.get("small")
+                or raw.get("image")
+            )
+            results.append({
+                "id": rel_id,
+                "type": subject_type,
+                "type_label": SUBJECT_TYPE_LABELS.get(subject_type, "其他"),
+                "relation": relation,
+                "is_volume_edition": relation in {"单行本", "單行本"},
+                "name": name_ja,
+                "name_cn": name_cn,
+                "title": name_cn or name_ja or f"条目 #{rel_id}",
+                "cover_url": _proxy_cover_url(raw_cover),
+                "remote_cover_url": raw_cover,
+                "score": None,
+                "date": "",
+                "url": f"https://bgm.tv/subject/{rel_id}",
+                "source": "api",
+            })
+        return results
+
+    def browse_subjects(
+        self,
+        *,
+        subject_type: int = _SUBJECT_TYPE_BOOK,
+        cat: Optional[int] = 1001,
+        series: Optional[bool] = True,
+        sort: str = "rank",
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        limit: int = 24,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """
+        调用 Bangumi v0 浏览接口（``GET /v0/subjects``），获取按排名或日期排序的条目列表。
+
+        :param subject_type: 条目类型（1 为书籍）
+        :param cat: 书籍子分类（1001 漫画、1002 小说、1003 画集，None 不限）
+        :param series: 是否仅返回系列条目（排除单行本）
+        :param sort: 排序方式（``rank`` 或 ``date``）
+        :param year: 可选出版年份
+        :param month: 可选出版月份
+        :param limit: 每页数量（1~50）
+        :param offset: 偏移量
+        :return: 含 ``data``、``total``、``limit``、``offset`` 的原始分页字典
+        """
+        params: dict[str, Any] = {
+            "type": int(subject_type),
+            "sort": "date" if sort == "date" else "rank",
+            "limit": max(1, min(int(limit), 50)),
+            "offset": max(0, int(offset)),
+        }
+        if cat is not None:
+            params["cat"] = int(cat)
+        if series is not None and int(subject_type) == _SUBJECT_TYPE_BOOK:
+            params["series"] = "true" if series else "false"
+        if year is not None and 1900 <= int(year) <= 2100:
+            params["year"] = int(year)
+        if month is not None and 1 <= int(month) <= 12:
+            params["month"] = int(month)
+        data = self._request("GET", "/v0/subjects", params=params)
+        if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+            raise BangumiError("Bangumi 排行接口响应格式异常")
+        return data
+
+    def search_subjects_filtered(
+        self,
+        *,
+        keyword: str = "",
+        sort: str = "rank",
+        tags: Optional[list[str]] = None,
+        meta_tags: Optional[list[str]] = None,
+        year: Optional[int] = None,
+        limit: int = 24,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """
+        调用 Bangumi v0 条件检索接口（``POST /v0/search/subjects``），支持热度、评分和标签排行。
+
+        :param keyword: 关键词，留空表示按条件浏览榜单
+        :param sort: 排序方式（``rank``、``heat``、``score`` 或 ``match``）
+        :param tags: 用户标签过滤
+        :param meta_tags: 公共元数据标签过滤（如 ``["漫画"]``）
+        :param year: 可选发售年份过滤
+        :param limit: 每页数量（1~50）
+        :param offset: 偏移量
+        :return: 含 ``data``、``total`` 的分页字典
+        """
+        safe_sort = sort if sort in {"rank", "heat", "score", "match"} else "rank"
+        filter_body: dict[str, Any] = {
+            "type": [_SUBJECT_TYPE_BOOK],
+            "nsfw": False,
+        }
+        clean_meta = [str(tag).strip() for tag in (meta_tags or []) if str(tag).strip()]
+        if clean_meta:
+            filter_body["meta_tags"] = clean_meta
+        clean_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
+        if clean_tags:
+            filter_body["tag"] = clean_tags
+        if year is not None and 1900 <= int(year) <= 2100:
+            filter_body["air_date"] = [f">={int(year)}-01-01", f"<={int(year)}-12-31"]
+        payload = {
+            "keyword": str(keyword or "").strip(),
+            "sort": safe_sort,
+            "filter": filter_body,
+        }
+        params = {
+            "limit": max(1, min(int(limit), 50)),
+            "offset": max(0, int(offset)),
+        }
+        data = self._request("POST", "/v0/search/subjects", json=payload, params=params)
+        if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+            raise BangumiError("Bangumi 榜单检索响应格式异常")
+        return data
+
+
+def fetch_bangumi_relations(
+    subject_id: Any,
+    *,
+    token: str = "",
+    force_refresh: bool = False,
+) -> list[dict[str, Any]]:
+    """
+    获取指定 Bangumi 条目的在线关联作品列表，带短时内存缓存。
+
+    :param subject_id: Bangumi 条目 ID
+    :param token: 可选 Bangumi Token
+    :param force_refresh: 为 True 时忽略缓存重新请求接口
+    :return: 归一化后的关联作品列表
+    """
+    sid = str(subject_id).strip()
+    if not sid.isdigit():
+        raise BangumiError("Bangumi 条目 ID 必须为数字")
+    cache_key = f"{_resolve_api_base()}:{sid}"
+    now = time.monotonic()
+    if not force_refresh:
+        with _relation_cache_lock:
+            cached = _relation_cache.get(cache_key)
+            if cached and cached[0] > now:
+                return [dict(item) for item in cached[1]]
+    with BangumiClient(token=token) as client:
+        rows = client.get_subject_relations(sid)
+    with _relation_cache_lock:
+        if len(_relation_cache) > 256:
+            expired = [k for k, (exp, _) in _relation_cache.items() if exp <= now]
+            for k in expired:
+                _relation_cache.pop(k, None)
+            if len(_relation_cache) > 256:
+                _relation_cache.clear()
+        _relation_cache[cache_key] = (now + _RELATION_CACHE_TTL, [dict(item) for item in rows])
+    return rows
 
 
 def search_bangumi_candidates(

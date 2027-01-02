@@ -512,24 +512,88 @@ export const mangaApi = {
   getIngestStatus: () => api.get<IngestStatus>('manga/ingest/status', { feedback: 'silent' }),
   getIngestRecords: (page = 1, count = 30) =>
     api.get<{ items: IngestRecord[]; total: number }>('manga/ingest/records', { params: { page, count } }),
+
+  getSeriesRelations: (seriesId: number, options: { refresh?: boolean; includeVolumes?: boolean } = {}) =>
+    api.get<SeriesRelationsResult>(`manga/series/${seriesId}/relations`, {
+      params: {
+        refresh: options.refresh ? true : undefined,
+        include_volumes: options.includeVolumes ? true : undefined,
+      },
+      feedback: 'silent',
+    }),
+  getBangumiArchiveStatus: () => api.get<BangumiArchiveStatus>('manga/bangumi-archive/status', { feedback: 'silent' }),
+  syncBangumiArchive: (localPath = '') =>
+    api.post<MangaTask>('manga/bangumi-archive/sync', { local_path: localPath }, { feedback: 'all' }),
+  clearBangumiArchive: () => api.delete<{ removed: boolean }>('manga/bangumi-archive', { feedback: 'all' }),
+}
+
+export type ExploreSource = 'kzz' | 'bangumi' | 'anilist'
+
+export interface BangumiRelationItem {
+  id: string
+  type: number
+  type_label: string
+  relation: string
+  is_volume_edition?: boolean
+  name?: string
+  name_cn?: string
+  title: string
+  cover_url?: string | null
+  score?: number | null
+  rank?: number | null
+  date?: string
+  url: string
+  source: 'api' | 'archive'
+  local_series_id?: number | null
+  local_series_title?: string | null
+  local_novel_series?: string | null
+  explore_source?: ExploreSource | null
+}
+
+export interface SeriesRelationsResult {
+  bound: boolean
+  bangumi_id: string | null
+  source: 'api' | 'archive' | null
+  archive_available: boolean
+  total: number
+  volume_count: number
+  items: BangumiRelationItem[]
+}
+
+export interface BangumiArchiveStatus {
+  installed: boolean
+  subject_count: number
+  book_count: number
+  relation_count: number
+  imported_at: number | null
+  release_tag: string
+  source: string
+  db_size: number
+  task?: MangaTask | null
 }
 
 export interface ExploreComic {
   comic_id: string
+  source?: ExploreSource
   title: string
   authors: string[]
   cover_url: string
   last_update: string
   score: number | null
+  rank?: number | null
   status: string
   language: string
+  source_url?: string
+  from_archive?: boolean
 }
 
 export interface ExploreList {
+  source?: ExploreSource
   items: ExploreComic[]
   total_pages: number
   current_page: number
   page: number
+  from_archive?: boolean
 }
 
 export interface ExploreVolume {
@@ -550,8 +614,20 @@ export interface ExploreRatingBucket {
   percent: number
 }
 
+export interface ExploreRelationItem {
+  id: string
+  type?: number
+  type_label?: string
+  relation: string
+  title: string
+  cover_url?: string | null
+  url?: string
+  explore_source?: ExploreSource | null
+}
+
 export interface ExploreComicDetail {
   comic_id: string
+  source?: ExploreSource
   book_id: string
   title: string
   alt_titles?: string[]
@@ -577,6 +653,7 @@ export interface ExploreComicDetail {
   cover_url: string
   description: string
   volumes: ExploreVolume[]
+  relations?: ExploreRelationItem[]
   source_url: string
 }
 
@@ -586,6 +663,7 @@ export interface ExploreSettings {
 }
 
 export interface ExploreListParams {
+  source?: ExploreSource
   page?: number
   category?: string
   region?: string
@@ -595,21 +673,35 @@ export interface ExploreListParams {
   size?: string
   color?: boolean
   hd?: boolean
+  year?: string
+  book_cat?: string
 }
 
 export const exploreApi = {
   getSettings: () => api.get<ExploreSettings>('manga/explore/settings', { feedback: 'silent' }),
   saveSettings: (cookie: string) => api.put<ExploreSettings>('manga/explore/settings', { cookie }, { feedback: 'all' }),
   list: (params: ExploreListParams = {}) => api.get<ExploreList>('manga/explore/list', { params, feedback: 'silent' }),
-  detail: (comicId: string) =>
-    api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, { feedback: 'silent' }),
+  detail: (comicId: string, source: ExploreSource = 'kzz') =>
+    api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, {
+      params: source !== 'kzz' ? { source } : undefined,
+      feedback: 'silent',
+    }),
   imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,
   /** 复用或建立本地系列，保存追更规则并立即检查一次。 */
-  follow: (comicId: string, options: { kind: 'volume' | 'chapter'; download: boolean }) =>
-    api.post<{ series_id: number; created: boolean }>(`manga/explore/follow/${encodeURIComponent(comicId)}`, options, {
-      feedback: 'silent',
-      timeout: 60000,
-    }),
+  follow: (
+    comicId: string,
+    options: { kind: 'volume' | 'chapter'; download: boolean },
+    source: ExploreSource = 'kzz',
+  ) =>
+    api.post<{ series_id: number; created: boolean }>(
+      `manga/explore/follow/${encodeURIComponent(comicId)}`,
+      { ...options, source },
+      {
+        params: source !== 'kzz' ? { source } : undefined,
+        feedback: 'silent',
+        timeout: 60000,
+      },
+    ),
   match: (items: { comic_id: string; title: string; alt_titles?: string[]; authors?: string[] }[]) => {
     if (!items.length) return Promise.resolve({} as Record<string, ExploreMatchResult | null>)
     return api.post<Record<string, ExploreMatchResult | null>>('manga/explore/match', { items }, { feedback: 'silent' })

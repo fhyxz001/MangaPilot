@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { mangaApi, type MangaSettings } from '@/api/manga'
+import { formatBytes, mangaApi, type BangumiArchiveStatus, type MangaSettings } from '@/api/manga'
 import { trackerApi, type TrackerSource } from '@/api/mangaTracker'
 import BackupPanel from '@/components/manga/BackupPanel.vue'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
 
 /** 仅在设置页首次切换到书库选项时读取，切换标签保留未提交的编辑。 */
 const props = defineProps<{ active: boolean }>()
@@ -22,6 +23,47 @@ const anilistUrl = computed(() =>
     : '',
 )
 const trackerBusy = ref('')
+const archiveStatus = ref<BangumiArchiveStatus | null>(null)
+const archiveLocalPath = ref('')
+const archiveBusy = ref(false)
+const archiveRunning = computed(() =>
+  Boolean(archiveStatus.value?.task && ['queued', 'running', 'pausing', 'cancelling'].includes(archiveStatus.value.task.status)),
+)
+const pollArchive = useVisiblePolling(async () => {
+  await loadArchiveStatus()
+  return archiveRunning.value
+}, 3000)
+
+async function loadArchiveStatus() {
+  try {
+    archiveStatus.value = await mangaApi.getBangumiArchiveStatus()
+  } catch {
+    // 静默忽略，待用户重试。
+  }
+}
+
+async function syncArchive(useLocal = false) {
+  if (archiveBusy.value || archiveRunning.value) return
+  archiveBusy.value = true
+  try {
+    await mangaApi.syncBangumiArchive(useLocal ? archiveLocalPath.value.trim() : '')
+    await loadArchiveStatus()
+    pollArchive(true)
+  } finally {
+    archiveBusy.value = false
+  }
+}
+
+async function removeArchive() {
+  if (archiveBusy.value || archiveRunning.value) return
+  archiveBusy.value = true
+  try {
+    await mangaApi.clearBangumiArchive()
+    await loadArchiveStatus()
+  } finally {
+    archiveBusy.value = false
+  }
+}
 /** 成功和失败均由请求层提示，此处只管理按钮状态。 */
 async function runTracker(action: TrackerSource | 'all') {
   if (trackerBusy.value) return
@@ -59,6 +101,11 @@ watch(
   () => props.active,
   active => {
     if (active && !settingsForm.value) void loadSettings()
+    if (active && !archiveStatus.value) {
+      void loadArchiveStatus().then(() => {
+        if (archiveRunning.value) pollArchive(true)
+      })
+    }
   },
   { immediate: true },
 )
@@ -195,6 +242,99 @@ async function saveSettings() {
                 color="success"
                 density="compact"
               />
+            </VCol>
+          </VRow>
+
+          <VDivider class="my-4" />
+          <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-2">
+            <div>
+              <div class="text-subtitle-2">Bangumi Archive 离线数据</div>
+              <p class="text-caption text-medium-emphasis mb-0">
+                导入官方 Bangumi 公开周更归档后，系列关联（前传、续集、番外、原作轻小说、动画化）可直接零限流离线查询，并在在线接口限流时自动兜底。
+              </p>
+            </div>
+            <VChip v-if="archiveStatus?.installed" size="small" color="success" variant="tonal">
+              已导入 · {{ formatBytes(archiveStatus.db_size) }}
+            </VChip>
+            <VChip v-else size="small" variant="tonal">未导入</VChip>
+          </div>
+
+          <div v-if="archiveStatus?.installed" class="text-body-2 mb-3">
+            已收录 {{ archiveStatus.subject_count.toLocaleString('zh-CN') }} 条目（书籍
+            {{ archiveStatus.book_count.toLocaleString('zh-CN') }}）、{{
+              archiveStatus.relation_count.toLocaleString('zh-CN')
+            }}
+            条关联
+            <span v-if="archiveStatus.release_tag" class="text-medium-emphasis">
+              · 版本 {{ archiveStatus.release_tag }}
+            </span>
+            <span v-if="archiveStatus.imported_at" class="text-medium-emphasis">
+              · 更新于 {{ new Date(archiveStatus.imported_at * 1000).toLocaleString() }}
+            </span>
+          </div>
+
+          <VAlert
+            v-if="archiveRunning"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            正在同步 Bangumi Archive：{{
+              archiveStatus?.task?.progress?.current_title || '排队处理中…'
+            }}
+          </VAlert>
+          <VAlert
+            v-else-if="archiveStatus?.task?.status === 'failed' && archiveStatus.task.error"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            最近一次导入失败：{{ archiveStatus.task.error }}
+          </VAlert>
+
+          <VRow dense class="align-center">
+            <VCol cols="12" md="7">
+              <VTextField
+                v-model="archiveLocalPath"
+                label="本地 Archive 路径（可选）"
+                placeholder="/data/dump-2026.zip 或包含 subject.jsonlines 的目录"
+                variant="outlined"
+                density="compact"
+                hide-details
+              />
+            </VCol>
+            <VCol cols="12" md="5" class="d-flex flex-wrap gap-2">
+              <VBtn
+                color="primary"
+                variant="flat"
+                size="small"
+                prepend-icon="mdi-cloud-download-outline"
+                :loading="archiveBusy || archiveRunning"
+                @click="syncArchive(false)"
+              >
+                下载 / 更新最新
+              </VBtn>
+              <VBtn
+                variant="tonal"
+                size="small"
+                prepend-icon="mdi-folder-zip-outline"
+                :disabled="!archiveLocalPath.trim() || archiveBusy || archiveRunning"
+                @click="syncArchive(true)"
+              >
+                本地导入
+              </VBtn>
+              <VBtn
+                v-if="archiveStatus?.installed"
+                color="error"
+                variant="text"
+                size="small"
+                :disabled="archiveBusy || archiveRunning"
+                @click="removeArchive"
+              >
+                清除
+              </VBtn>
             </VCol>
           </VRow>
         </section>

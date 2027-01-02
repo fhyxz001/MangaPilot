@@ -101,6 +101,10 @@ def _dispatch(kind: str, payload: dict) -> dict:
         from app.startup.composition.manga_backup import run_backup
 
         return run_backup()
+    if kind == "bangumi_archive":
+        from app.application.manga.bangumi_archive import sync_bangumi_archive
+
+        return sync_bangumi_archive(local_path=str(payload.get("local_path") or ""))
     raise ValueError("不支持的任务类型")
 
 

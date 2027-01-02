@@ -117,3 +117,10 @@ class SitesHelper:
         校验用户站点认证信息并返回状态与消息。
         """
         ...
+
+
+def list_specialized_parsers() -> list[dict[str, Any]]:
+    """
+    返回系统内置的专站搜索适配器列表。
+    """
+    ...

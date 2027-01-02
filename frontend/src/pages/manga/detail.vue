@@ -7,6 +7,7 @@ import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
 import SeriesMark from '@/components/manga/SeriesMark.vue'
 import SeriesRadarChart from '@/components/manga/SeriesRadarChart.vue'
+import SeriesRelations from '@/components/manga/SeriesRelations.vue'
 import { mangaU115Api } from '@/api/mangaU115'
 import { readerApi, type SeriesProgress } from '@/api/mangaReader'
 import { useUserStore } from '@/stores'
@@ -841,6 +842,12 @@ onBeforeUnmount(() => {
         </VCardActions>
       </VCard>
     </VDialog>
+    <SeriesRelations
+      v-if="series"
+      :series-id="series.id"
+      :metadata-source="series.metadata_source"
+      :metadata-id="series.metadata_id"
+    />
     <!-- 卷/话列表 -->
     <VCard v-if="series">
       <div class="chapter-heading d-flex flex-wrap align-center justify-space-between pa-3 gap-2">

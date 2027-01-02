@@ -1,18 +1,48 @@
 <script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
 import { useExploreSettings } from '@/composables/useExploreSettings'
-import { exploreApi, type ExploreComic } from '@/api/manga'
+import { exploreApi, type ExploreComic, type ExploreListParams, type ExploreSource } from '@/api/manga'
 import { getApiErrorMessage } from '@/api'
 import CoverSizeControl from '@/components/manga/CoverSizeControl.vue'
 import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
 import ShelfGrid from '@/components/manga/ShelfGrid.vue'
 import ShelfPager from '@/components/manga/ShelfPager.vue'
 
+const SOURCE_STORAGE_KEY = 'mp-explore-source-v1'
+const VALID_SOURCES: ExploreSource[] = ['bangumi', 'anilist', 'kzz']
+
+function parseSource(value: unknown): ExploreSource | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  return VALID_SOURCES.includes(raw as ExploreSource) ? (raw as ExploreSource) : null
+}
+
+function readSavedSource(): ExploreSource | null {
+  try {
+    return parseSource(localStorage.getItem(SOURCE_STORAGE_KEY))
+  } catch {
+    return null
+  }
+}
+
+function saveSource(source: ExploreSource) {
+  try {
+    localStorage.setItem(SOURCE_STORAGE_KEY, source)
+  } catch {
+    // 忽略浏览器存储异常。
+  }
+}
+
+const route = useRoute()
+const router = useRouter()
+
+const activeSource = ref<ExploreSource>(parseSource(route.query.source) || readSavedSource() || 'bangumi')
 const items = ref<ExploreComic[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
 const totalPages = ref(1)
 const loaded = ref(false)
+const fromArchive = ref(false)
 
 const { cookieConfigured, cookieValue, refreshCookie } = useExploreSettings(true)
 const cookieDialog = ref(false)
@@ -20,7 +50,8 @@ const showCookie = ref(false)
 const savingCookie = ref(false)
 const cookieError = ref('')
 
-interface ExploreFilters {
+// ==================== kzz.moe 筛选 ====================
+interface KzzFilters {
   category: string
   region: string
   status: string
@@ -31,7 +62,7 @@ interface ExploreFilters {
   hd: boolean
 }
 
-const defaultFilters: ExploreFilters = {
+const defaultKzzFilters: KzzFilters = {
   category: '',
   region: 'all',
   status: 'all',
@@ -42,7 +73,7 @@ const defaultFilters: ExploreFilters = {
   hd: false,
 }
 
-const filters = reactive<ExploreFilters>({ ...defaultFilters })
+const kzzFilters = reactive<KzzFilters>({ ...defaultKzzFilters })
 
 const categoryOptions = [
   { label: '幽默', value: '幽默' },
@@ -59,7 +90,7 @@ const categoryOptions = [
   { label: '战争', value: '戰爭' },
   { label: '生活', value: '生活' },
   { label: '励志', value: '勵志' },
-  { label: '校園', value: '校園' },
+  { label: '校园', value: '校園' },
   { label: '职场', value: '職場' },
   { label: '美食', value: '美食' },
   { label: '音乐舞蹈', value: '音樂' },
@@ -77,7 +108,7 @@ const categoryOptions = [
   { label: '青年', value: '青年' },
   { label: '少年', value: '少年' },
   { label: '少女', value: '少女' },
-  { label: '后宮', value: '後宮' },
+  { label: '后宫', value: '後宮' },
   { label: '百合', value: '百合' },
   { label: '伪娘', value: '偽娘' },
   { label: '性转换', value: '性轉' },
@@ -95,10 +126,10 @@ const categoryOptions = [
   { label: '连环画', value: '連環畫' },
 ]
 
-type OptionFilterKey = 'lang' | 'region' | 'size' | 'status' | 'sort'
+type KzzOptionFilterKey = 'lang' | 'region' | 'size' | 'status' | 'sort'
 
 interface FilterGroup {
-  key: OptionFilterKey
+  key: KzzOptionFilterKey
   label: string
   options: { label: string; value: string }[]
 }
@@ -139,39 +170,158 @@ const sortOptions = [
   { label: '综合排序', value: 'sortpoint' },
   { label: '评价排名', value: 'score' },
   { label: '热度排序', value: 'count_push' },
-  { label: '最近热門', value: 'count_rise' },
+  { label: '最近热门', value: 'count_rise' },
   { label: '随机列表', value: 'random' },
   { label: '最近收录', value: 'newadd' },
   { label: '最近更新', value: 'lastupdate' },
 ]
 
-const rowLanguageRegion: FilterGroup[] = [
+const advancedGroups: FilterGroup[] = [
   { key: 'lang', label: '语言', options: langOptions },
   { key: 'region', label: '地区', options: regionOptions },
-]
-
-const rowSizeStatus: FilterGroup[] = [
   { key: 'size', label: '篇幅', options: sizeOptions },
   { key: 'status', label: '状态', options: statusOptions },
 ]
 
 const moreFilters = ref(false)
-const advancedGroups = [...rowLanguageRegion, ...rowSizeStatus]
-const activeFilters = computed(() =>
+
+// ==================== Bangumi 排行筛选 ====================
+const defaultBangumiFilters = {
+  sort: 'rank',
+  book_cat: '1001',
+  category: '',
+  year: '',
+}
+const bangumiFilters = reactive({ ...defaultBangumiFilters })
+
+const bangumiSortOptions = [
+  { label: '综合排行', value: 'rank' },
+  { label: '评分最高', value: 'score' },
+  { label: '热门收藏', value: 'heat' },
+  { label: '最新出版', value: 'date' },
+]
+
+const bangumiBookCatOptions = [
+  { label: '漫画', value: '1001' },
+  { label: '画集', value: '1003' },
+  { label: '轻小说 / 小说', value: '1002' },
+  { label: '全部书籍', value: 'all' },
+]
+
+const bangumiTagOptions = [
+  { label: '全部题材', value: '' },
+  { label: '恋爱', value: '恋爱' },
+  { label: '奇幻', value: '奇幻' },
+  { label: '科幻', value: '科幻' },
+  { label: '悬疑', value: '悬疑' },
+  { label: '日常', value: '日常' },
+  { label: '搞笑', value: '搞笑' },
+  { label: '校园', value: '校园' },
+  { label: '冒险', value: '冒险' },
+  { label: '战斗', value: '战斗' },
+  { label: '治愈', value: '治愈' },
+  { label: '百合', value: '百合' },
+  { label: '耽美', value: '耽美' },
+  { label: '推理', value: '推理' },
+  { label: '恐怖', value: '恐怖' },
+  { label: '历史', value: '历史' },
+  { label: '运动', value: '运动' },
+  { label: '美食', value: '美食' },
+  { label: '职场', value: '职场' },
+  { label: '轻改', value: '轻改' },
+]
+
+const currentYear = new Date().getFullYear()
+const bangumiYearOptions = [
+  { label: '全部年份', value: '' },
+  ...Array.from({ length: 12 }, (_, idx) => {
+    const y = String(currentYear - idx)
+    return { label: `${y} 年`, value: y }
+  }),
+]
+
+// ==================== AniList 热门筛选 ====================
+const defaultAnilistFilters = {
+  sort: 'trending',
+  category: '',
+  region: 'all',
+  status: 'all',
+}
+const anilistFilters = reactive({ ...defaultAnilistFilters })
+
+const anilistSortOptions = [
+  { label: '近期热门', value: 'trending' },
+  { label: '历史人气', value: 'popularity' },
+  { label: '评分排行', value: 'score' },
+  { label: '最多收藏', value: 'favourites' },
+  { label: '最新连载', value: 'newest' },
+]
+
+const anilistGenreOptions = [
+  { label: '全部题材', value: '' },
+  { label: '动作 Action', value: 'Action' },
+  { label: '冒险 Adventure', value: 'Adventure' },
+  { label: '喜剧 Comedy', value: 'Comedy' },
+  { label: '剧情 Drama', value: 'Drama' },
+  { label: '奇幻 Fantasy', value: 'Fantasy' },
+  { label: '恐怖 Horror', value: 'Horror' },
+  { label: '悬疑 Mystery', value: 'Mystery' },
+  { label: '心理 Psychological', value: 'Psychological' },
+  { label: '恋爱 Romance', value: 'Romance' },
+  { label: '科幻 Sci-Fi', value: 'Sci-Fi' },
+  { label: '日常 Slice of Life', value: 'Slice of Life' },
+  { label: '运动 Sports', value: 'Sports' },
+  { label: '超自然 Supernatural', value: 'Supernatural' },
+  { label: '惊悚 Thriller', value: 'Thriller' },
+]
+
+const anilistRegionOptions = [
+  { label: '全部地区', value: 'all' },
+  { label: '日本漫画', value: 'JP' },
+  { label: '韩国漫画', value: 'KR' },
+  { label: '中国大陆', value: 'CN' },
+  { label: '中国台湾', value: 'TW' },
+]
+
+const anilistStatusOptions = [
+  { label: '全部状态', value: 'all' },
+  { label: '连载中', value: 'RELEASING' },
+  { label: '已完结', value: 'FINISHED' },
+  { label: '休刊', value: 'HIATUS' },
+  { label: '未发布', value: 'NOT_YET_RELEASED' },
+]
+
+const activeKzzFilters = computed(() =>
   [
     ...advancedGroups.map(
-      group => group.options.find(option => option.value !== 'all' && option.value === filters[group.key])?.label,
+      group => group.options.find(option => option.value !== 'all' && option.value === kzzFilters[group.key])?.label,
     ),
-    filters.color && '彩色',
-    filters.hd && '高清',
+    kzzFilters.color && '彩色',
+    kzzFilters.hd && '高清',
   ].filter(Boolean),
 )
-const hasActiveFilters = computed(() =>
-  Boolean(activeFilters.value.length || filters.category || filters.sort !== defaultFilters.sort),
-)
+
+const hasActiveFilters = computed(() => {
+  if (activeSource.value === 'bangumi') {
+    return (
+      bangumiFilters.sort !== defaultBangumiFilters.sort ||
+      bangumiFilters.book_cat !== defaultBangumiFilters.book_cat ||
+      Boolean(bangumiFilters.category || bangumiFilters.year)
+    )
+  }
+  if (activeSource.value === 'anilist') {
+    return (
+      anilistFilters.sort !== defaultAnilistFilters.sort ||
+      Boolean(anilistFilters.category) ||
+      anilistFilters.region !== 'all' ||
+      anilistFilters.status !== 'all'
+    )
+  }
+  return Boolean(activeKzzFilters.value.length || kzzFilters.category || kzzFilters.sort !== defaultKzzFilters.sort)
+})
+
 const settingsFailed = ref(false)
 const connecting = ref(true)
-
 let loadSeq = 0
 
 function coverSrc(url?: string | null): string {
@@ -179,14 +329,48 @@ function coverSrc(url?: string | null): string {
   return url.startsWith('/api/') ? url : exploreApi.imageUrl(url)
 }
 
+function buildParams(): ExploreListParams {
+  if (activeSource.value === 'bangumi') {
+    return {
+      source: 'bangumi',
+      page: page.value,
+      sort: bangumiFilters.sort,
+      book_cat: bangumiFilters.book_cat,
+      category: bangumiFilters.category,
+      year: bangumiFilters.year,
+    }
+  }
+  if (activeSource.value === 'anilist') {
+    return {
+      source: 'anilist',
+      page: page.value,
+      sort: anilistFilters.sort,
+      category: anilistFilters.category,
+      region: anilistFilters.region,
+      status: anilistFilters.status,
+    }
+  }
+  return {
+    source: 'kzz',
+    page: page.value,
+    ...kzzFilters,
+  }
+}
+
 async function connect() {
   connecting.value = true
   settingsFailed.value = false
   try {
     await refreshCookie()
+    // 首次未指定来源时，若已配置 kzz Cookie 则沿用 kzz，否则直接进入 Bangumi 排行免配置浏览。
+    if (!parseSource(route.query.source) && !readSavedSource()) {
+      activeSource.value = cookieConfigured.value ? 'kzz' : 'bangumi'
+    }
   } catch {
-    settingsFailed.value = true
-    return
+    if (activeSource.value === 'kzz') {
+      settingsFailed.value = true
+      return
+    }
   } finally {
     connecting.value = false
   }
@@ -194,24 +378,32 @@ async function connect() {
 }
 
 async function loadList() {
-  if (!cookieConfigured.value) {
+  if (activeSource.value === 'kzz' && !cookieConfigured.value) {
     error.value = ''
+    items.value = []
+    fromArchive.value = false
     loaded.value = true
     return
   }
   loading.value = true
   error.value = ''
+  fromArchive.value = false
   const seq = ++loadSeq
   try {
-    const data = await exploreApi.list({ page: page.value, ...filters })
+    const data = await exploreApi.list(buildParams())
     if (seq !== loadSeq) return
     items.value = data.items || []
     totalPages.value = Math.max(1, data.total_pages || 1)
     page.value = data.current_page || page.value
+    fromArchive.value = Boolean(data.from_archive)
     loaded.value = true
   } catch (cause) {
     if (seq !== loadSeq) return
-    error.value = getApiErrorMessage(cause) || '加载探索内容失败，请检查网络或站点登录状态。'
+    error.value =
+      getApiErrorMessage(cause) ||
+      (activeSource.value === 'kzz'
+        ? '加载探索内容失败，请检查网络或站点登录状态。'
+        : '加载榜单失败，请检查网络或代理设置后重试。')
     items.value = []
     loaded.value = true
   } finally {
@@ -219,23 +411,39 @@ async function loadList() {
   }
 }
 
+function switchSource(next: ExploreSource) {
+  if (!next || next === activeSource.value) return
+  activeSource.value = next
+  saveSource(next)
+  page.value = 1
+  items.value = []
+  error.value = ''
+  fromArchive.value = false
+  if (route.query.source !== next) {
+    void router.replace({ query: { ...route.query, source: next } })
+  }
+  void loadList()
+}
+
 function applyFilterChange() {
   page.value = 1
   items.value = []
-  loadList()
+  void loadList()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function resetFilters() {
   if (!hasActiveFilters.value) return
-  Object.assign(filters, defaultFilters)
+  if (activeSource.value === 'bangumi') Object.assign(bangumiFilters, defaultBangumiFilters)
+  else if (activeSource.value === 'anilist') Object.assign(anilistFilters, defaultAnilistFilters)
+  else Object.assign(kzzFilters, defaultKzzFilters)
   applyFilterChange()
 }
 
 function goPage(target: number) {
   if (loading.value || target < 1 || target > totalPages.value || target === page.value) return
   page.value = target
-  loadList()
+  void loadList()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
@@ -252,7 +460,7 @@ async function saveCookie() {
     await refreshCookie(true)
     cookieDialog.value = false
     page.value = 1
-    await loadList()
+    if (activeSource.value === 'kzz') await loadList()
   } catch (cause) {
     cookieError.value = getApiErrorMessage(cause) || '保存 Cookie 失败，请稍后重试'
   } finally {
@@ -265,33 +473,164 @@ function formatScore(score?: number | null): string {
   return Number(score).toFixed(1)
 }
 
+watch(
+  () => route.query.source,
+  val => {
+    const parsed = parseSource(val)
+    if (parsed && parsed !== activeSource.value) {
+      activeSource.value = parsed
+      saveSource(parsed)
+      page.value = 1
+      items.value = []
+      void loadList()
+    }
+  },
+)
+
 onMounted(connect)
 </script>
 
 <template>
   <div class="explore-page">
     <header class="explore-header">
-      <h1 class="text-h5 font-weight-bold">探索</h1>
-      <div v-if="cookieConfigured" class="d-flex flex-wrap align-center gap-3">
+      <div class="d-flex flex-wrap align-center gap-3">
+        <h1 class="text-h5 font-weight-bold">探索</h1>
+        <VBtnToggle
+          :model-value="activeSource"
+          mandatory
+          density="compact"
+          color="primary"
+          variant="outlined"
+          divided
+          @update:model-value="switchSource"
+        >
+          <VBtn value="bangumi" prepend-icon="mdi-trophy-outline">Bangumi 排行</VBtn>
+          <VBtn value="anilist" prepend-icon="mdi-fire">AniList 热门</VBtn>
+          <VBtn value="kzz" prepend-icon="mdi-book-open-page-variant-outline">kzz.moe</VBtn>
+        </VBtnToggle>
+      </div>
+      <div class="d-flex flex-wrap align-center gap-3">
         <CoverSizeControl />
-        <VBtn variant="text" prepend-icon="mdi-cog-outline" @click="openCookieDialog">连接设置</VBtn>
+        <VBtn
+          v-if="activeSource === 'kzz'"
+          variant="text"
+          prepend-icon="mdi-cog-outline"
+          @click="openCookieDialog"
+        >
+          连接设置
+        </VBtn>
       </div>
     </header>
-    <VProgressLinear v-if="connecting" indeterminate aria-label="读取站点设置" />
-    <VAlert v-else-if="settingsFailed" type="warning" variant="tonal">
-      无法读取站点设置。<VBtn variant="text" @click="connect">重试</VBtn>
+
+    <VProgressLinear v-if="connecting" indeterminate aria-label="读取探索配置" />
+    <VAlert v-else-if="activeSource === 'kzz' && settingsFailed" type="warning" variant="tonal">
+      无法读取 kzz.moe 站点设置。<VBtn variant="text" @click="connect">重试</VBtn>
     </VAlert>
-    <VCard v-else-if="!cookieConfigured" variant="outlined" class="explore-empty">
+    <VCard v-else-if="activeSource === 'kzz' && !cookieConfigured" variant="outlined" class="explore-empty">
       <div class="explore-empty__icon"><VIcon icon="mdi-book-open-page-variant" size="42" /></div>
-      <h2 class="text-h6 mb-2">发现新漫画</h2>
-      <p class="text-body-2 text-medium-emphasis mb-5">连接 kzz.moe 后，即可按题材浏览漫画、查看热门榜和最近更新。</p>
-      <VBtn color="primary" variant="flat" @click="openCookieDialog">连接站点</VBtn>
+      <h2 class="text-h6 mb-2">连接 kzz.moe</h2>
+      <p class="text-body-2 text-medium-emphasis mb-5">
+        配置 kzz.moe Cookie 后即可浏览该站分类与热门榜，或直接切换到上方的「Bangumi 排行」与「AniList 热门」免配置探索。
+      </p>
+      <div class="d-flex flex-wrap justify-center gap-2">
+        <VBtn color="primary" variant="flat" @click="openCookieDialog">连接站点</VBtn>
+        <VBtn variant="tonal" @click="switchSource('bangumi')">看 Bangumi 排行</VBtn>
+        <VBtn variant="tonal" @click="switchSource('anilist')">看 AniList 热门</VBtn>
+      </div>
     </VCard>
+
     <template v-else>
-      <VCard variant="outlined" class="explore-filters">
+      <!-- Bangumi 排行筛选 -->
+      <VCard v-if="activeSource === 'bangumi'" variant="outlined" class="explore-filters">
         <div class="filter-bar">
           <VSelect
-            v-model="filters.category"
+            v-model="bangumiFilters.sort"
+            label="榜单"
+            :items="bangumiSortOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="bangumiFilters.book_cat"
+            label="类别"
+            :items="bangumiBookCatOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="bangumiFilters.category"
+            label="题材标签"
+            :items="bangumiTagOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="bangumiFilters.year"
+            label="年份"
+            :items="bangumiYearOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VBtn v-if="hasActiveFilters" variant="text" @click="resetFilters">重置筛选</VBtn>
+        </div>
+      </VCard>
+
+      <!-- AniList 热门筛选 -->
+      <VCard v-else-if="activeSource === 'anilist'" variant="outlined" class="explore-filters">
+        <div class="filter-bar">
+          <VSelect
+            v-model="anilistFilters.sort"
+            label="榜单"
+            :items="anilistSortOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="anilistFilters.category"
+            label="题材"
+            :items="anilistGenreOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="anilistFilters.region"
+            label="地区"
+            :items="anilistRegionOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VSelect
+            v-model="anilistFilters.status"
+            label="状态"
+            :items="anilistStatusOptions"
+            item-title="label"
+            density="compact"
+            hide-details
+            @update:model-value="applyFilterChange"
+          />
+          <VBtn v-if="hasActiveFilters" variant="text" @click="resetFilters">重置筛选</VBtn>
+        </div>
+      </VCard>
+
+      <!-- kzz.moe 筛选 -->
+      <VCard v-else variant="outlined" class="explore-filters">
+        <div class="filter-bar">
+          <VSelect
+            v-model="kzzFilters.category"
             label="题材"
             :items="[{ label: '全部题材', value: '' }, ...categoryOptions]"
             item-title="label"
@@ -300,7 +639,7 @@ onMounted(connect)
             @update:model-value="applyFilterChange"
           />
           <VSelect
-            v-model="filters.sort"
+            v-model="kzzFilters.sort"
             label="排序"
             :items="sortOptions"
             item-title="label"
@@ -317,7 +656,7 @@ onMounted(connect)
           <VSelect
             v-for="group in advancedGroups"
             :key="group.key"
-            v-model="filters[group.key]"
+            v-model="kzzFilters[group.key]"
             :label="group.label"
             :items="group.options"
             item-title="label"
@@ -326,28 +665,35 @@ onMounted(connect)
             @update:model-value="applyFilterChange"
           />
           <VCheckbox
-            v-model="filters.color"
+            v-model="kzzFilters.color"
             label="彩色"
             density="compact"
             hide-details
             @update:model-value="applyFilterChange"
           />
           <VCheckbox
-            v-model="filters.hd"
+            v-model="kzzFilters.hd"
             label="高清"
             density="compact"
             hide-details
             @update:model-value="applyFilterChange"
           />
         </div>
-        <p v-else-if="activeFilters.length" class="mt-2 text-caption text-medium-emphasis">
-          已选：{{ activeFilters.join(' · ') }}
+        <p v-else-if="activeKzzFilters.length" class="mt-2 text-caption text-medium-emphasis">
+          已选：{{ activeKzzFilters.join(' · ') }}
         </p>
       </VCard>
-      <VAlert v-if="error" type="warning" variant="tonal">
-        {{ error }} <VBtn variant="text" @click="loadList">重试</VBtn>
-        <VBtn variant="text" @click="openCookieDialog">更新登录信息</VBtn>
+
+      <VAlert v-if="fromArchive" type="info" variant="tonal" density="compact" class="mb-3">
+        Bangumi 在线接口暂时不可用，当前正在浏览本地 Bangumi Archive 离线排行数据。
       </VAlert>
+
+      <VAlert v-if="error" type="warning" variant="tonal" class="mb-3">
+        {{ error }}
+        <VBtn variant="text" @click="loadList">重试</VBtn>
+        <VBtn v-if="activeSource === 'kzz'" variant="text" @click="openCookieDialog">更新登录信息</VBtn>
+      </VAlert>
+
       <VProgressLinear
         v-if="loading && items.length"
         indeterminate
@@ -358,7 +704,7 @@ onMounted(connect)
       <ShelfGrid v-if="loading && !items.length" loading label="探索列表" />
 
       <div v-else-if="!items.length && loaded && !error" class="explore-empty" role="status">
-        <span class="mp-empty-bubble">{{ hasActiveFilters ? '没有符合筛选条件的漫画' : '站点暂时没有返回漫画' }}</span>
+        <span class="mp-empty-bubble">{{ hasActiveFilters ? '没有符合筛选条件的漫画' : '数据源暂时没有返回漫画' }}</span>
         <VBtn v-if="hasActiveFilters" class="mt-5" variant="outlined" @click="resetFilters">重置筛选</VBtn>
       </div>
 
@@ -366,16 +712,17 @@ onMounted(connect)
         <ShelfGrid label="探索列表">
           <MangaCoverCard
             v-for="item in items"
-            :key="item.comic_id"
+            :key="`${activeSource}-${item.comic_id}`"
             :title="item.title"
-            :subtitle="item.authors?.join(' / ') || '未知作者'"
+            :subtitle="item.authors?.join(' / ') || (item.last_update || '未知作者')"
             :cover="coverSrc(item.cover_url)"
-            :to="{ path: '/explore/detail', query: { id: item.comic_id } }"
+            :to="{ path: '/explore/detail', query: { id: item.comic_id, source: activeSource } }"
           >
             <template #badges>
+              <span v-if="item.rank" class="mp-speech-badge num">#{{ item.rank }}</span>
               <span v-if="formatScore(item.score)" class="mp-speech-badge num">★ {{ formatScore(item.score) }}</span>
               <span v-if="item.status" class="mp-speech-badge">{{ item.status }}</span>
-              <span v-if="item.language" class="mp-speech-badge">{{ item.language }}</span>
+              <span v-if="item.language && activeSource === 'kzz'" class="mp-speech-badge">{{ item.language }}</span>
             </template>
           </MangaCoverCard>
         </ShelfGrid>

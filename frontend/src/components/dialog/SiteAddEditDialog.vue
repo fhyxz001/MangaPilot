@@ -65,6 +65,103 @@ const priorityItems = ref(
 // 下载器选项
 const downloaderOptions = ref<{ title: string; value: string }[]>([])
 
+interface SiteParserOption {
+  name: string
+  label: string
+  schema: string
+  auth_mode: string
+  domains: string[]
+  description: string
+}
+
+const parserSpecs = ref<SiteParserOption[]>([])
+const selectedParser = ref('auto')
+const customApiUrl = ref('')
+
+const parserSelectItems = computed(() => [
+  { title: '自动识别（按域名匹配专站）', value: 'auto' },
+  ...parserSpecs.value.map(item => ({ title: item.label, value: item.name })),
+])
+
+const detectedParser = computed<SiteParserOption | null>(() => {
+  if (!parserSpecs.value.length) return null
+  if (selectedParser.value && selectedParser.value !== 'auto') {
+    return parserSpecs.value.find(item => item.name === selectedParser.value) ?? null
+  }
+  const rawUrl = String(siteForm.value.url || siteForm.value.domain || '').trim().toLowerCase()
+  let host = ''
+  if (rawUrl) {
+    try {
+      host = new URL(rawUrl.includes('://') ? rawUrl : `https://${rawUrl}`).hostname.toLowerCase()
+    } catch {
+      host = rawUrl.replace(/^https?:\/\//, '').split('/')[0]
+    }
+  }
+  if (host) {
+    const matched = parserSpecs.value.find(spec =>
+      spec.domains.some(domain => host === domain || host.endsWith(`.${domain}`)),
+    )
+    if (matched) return matched
+  }
+  const cred = String(siteForm.value.apikey || siteForm.value.token || '').trim()
+  if (cred.startsWith('fxo_')) {
+    return parserSpecs.value.find(item => item.name === 'FluxTorrent') ?? null
+  }
+  return parserSpecs.value.find(item => item.name === 'NexusPhpSpider') ?? null
+})
+
+const parserHint = computed(() => {
+  const spec = detectedParser.value
+  if (!spec) return '留作自动识别时将按域名自动选择专站爬虫，否则回退通用 NexusPHP'
+  const prefix = selectedParser.value === 'auto' ? `当前自动匹配：${spec.label}` : `已指定：${spec.label}`
+  return spec.description ? `${prefix} · ${spec.description}` : prefix
+})
+
+async function loadParserOptions() {
+  try {
+    const list = await api.get<SiteParserOption[]>('site/parsers', { feedback: 'silent' })
+    if (Array.isArray(list)) parserSpecs.value = list
+  } catch (error) {
+    console.error('Failed to load site parsers', error)
+  }
+}
+
+function hydrateParserFromNote() {
+  const note = (siteForm.value as Site & { note?: unknown }).note
+  if (note && typeof note === 'object' && !Array.isArray(note)) {
+    const record = note as Record<string, unknown>
+    selectedParser.value = typeof record.parser === 'string' && record.parser.trim() ? record.parser.trim() : 'auto'
+    customApiUrl.value = typeof record.api_url === 'string' ? record.api_url : ''
+  } else {
+    selectedParser.value = 'auto'
+    customApiUrl.value = ''
+  }
+}
+
+function syncParserToNote() {
+  const existing = (siteForm.value as Site & { note?: unknown }).note
+  const base: Record<string, unknown> =
+    existing && typeof existing === 'object' && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : {}
+  if (selectedParser.value && selectedParser.value !== 'auto') {
+    base.parser = selectedParser.value
+  } else {
+    delete base.parser
+  }
+  const cleanApi = customApiUrl.value.trim()
+  if (cleanApi) {
+    base.api_url = cleanApi
+  } else {
+    delete base.api_url
+  }
+  if (Object.keys(base).length > 0) {
+    ;(siteForm.value as Site & { note?: unknown }).note = base
+  } else if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+    ;(siteForm.value as Site & { note?: unknown }).note = null
+  }
+}
+
 async function loadDownloaderSetting() {
   try {
     const downloaders: DownloaderConf[] = await api.get('download/clients')
@@ -86,6 +183,7 @@ async function fetchSiteInfo() {
     siteForm.value = await api.get(`site/${props.siteid}`)
     siteForm.value.proxy = siteForm.value.proxy === 1
     siteForm.value.render = siteForm.value.render === 1
+    hydrateParserFromNote()
   } catch (error) {
     console.error(error)
   }
@@ -94,6 +192,7 @@ async function fetchSiteInfo() {
 // 调用API 新增站点
 async function addSite() {
   if (!siteForm.value?.url) return
+  syncParserToNote()
   startNProgress()
   try {
     await api.post('site/', siteForm.value, { feedback: 'silent' })
@@ -109,6 +208,7 @@ async function addSite() {
 
 // 调用API更新站点信息
 async function updateSiteInfo() {
+  syncParserToNote()
   startNProgress()
   try {
     if (isLimit.value) {
@@ -136,6 +236,7 @@ async function updateSiteInfo() {
 }
 
 onMounted(async () => {
+  await loadParserOptions()
   if (props.oper !== 'add') {
     await fetchSiteInfo()
     if (siteForm.value.limit_interval || siteForm.value.limit_count || siteForm.value.limit_seconds)
@@ -223,6 +324,16 @@ onMounted(async () => {
                 prepend-inner-icon="mdi-download"
               />
             </VCol>
+            <VCol cols="12">
+              <VSelect
+                v-model="selectedParser"
+                label="搜索适配器（专站爬虫）"
+                :items="parserSelectItems"
+                :hint="parserHint"
+                persistent-hint
+                prepend-inner-icon="mdi-spider-web"
+              />
+            </VCol>
           </VRow>
           <VTabs v-model="siteType" show-arrows class="v-tabs-pill mt-3">
             <VTab value="cookie" selected-class="v-tab--selected">
@@ -279,6 +390,16 @@ onMounted(async () => {
                     :hint="t('site.hints.apiKey')"
                     persistent-hint
                     prepend-inner-icon="mdi-api"
+                  />
+                </VCol>
+                <VCol cols="12">
+                  <VTextField
+                    v-model="customApiUrl"
+                    label="自定义 API 地址（可选）"
+                    placeholder="留空按站点地址自动推导，如 https://api.m-team.cc"
+                    hint="仅在专站使用独立或反代 API 域名时填写"
+                    persistent-hint
+                    prepend-inner-icon="mdi-link-variant"
                   />
                 </VCol>
               </VRow>

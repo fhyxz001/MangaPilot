@@ -1,9 +1,9 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { configureNProgress } from '@/api/nprogress'
-import { setNavigatingState as setRequestNavigatingState } from '@/utils/requestOptimizer'
-import { getInitializationState } from '@/utils/initialization'
+import { setRequestNavigatingState } from '@/utils/requestOptimizer'
+import { getInitializationStatus } from '@/utils/initialization'
 import { PERMISSION_FEATURE } from '@/utils/permission'
-import { useGlobalSettingsStore } from '@/stores'
+import { useAuthStore, useGlobalSettingsStore, useUserStore } from '@/stores'
 import { listOffline } from '@/utils/offlineBooks'
 
 configureNProgress()
@@ -11,7 +11,7 @@ configureNProgress()
 /** 服务端不可达时，只有这两个页面能完全依靠本机数据工作。 */
 const offlineShelf = { path: '/manga/history', query: { view: 'offline' } }
 
-// MangaPilot 保留路由：dashboard / manga / resource / explore / downloading / filemanager / site / setting。
+// MangaPilot 保留路由：login / dashboard / manga / novel / resource / explore / downloading / filemanager / site / setting。
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
   scrollBehavior(to, from, savedPosition) {
@@ -165,36 +165,30 @@ const router = createRouter({
       path: '/',
       component: () => import('../layouts/blank.vue'),
       children: [
-        { path: 'service-status', component: () => import('../pages/service-status.vue') },
+        { path: 'login', component: () => import('../pages/login.vue'), meta: { public: true } },
+        { path: 'service-status', component: () => import('../pages/service-status.vue'), meta: { public: true } },
         { path: '/:pathMatch(.*)*', component: () => import('../pages/[...all].vue') },
       ],
     },
   ],
 })
 
-// 无认证守卫：仅保留后端不可达时转 service-status 的兜底。
 router.beforeEach(async (to, _from, next) => {
-  if (to.path.startsWith('/manga/doujin')) {
-    // 首次从书签直达时，应用的全局设置可能尚未加载。
-    const settings = useGlobalSettingsStore()
-    if (!settings.isInitialized) await settings.initialize()
-    if (settings.get('DOUJIN_GLOBAL_ENABLED') === false) {
-      next('/manga')
-      return
-    }
-  }
   // 兼容收藏夹和旧客户端指向「漫画管理 → 我的阅读」的链接。
   if (to.path === '/manga/manage' && to.query.tab === 'reading') {
     next({ path: '/manga/history', query: { view: to.query.view }, replace: true })
     return
   }
+
   setRequestNavigatingState(true)
   if (to.path === '/service-status') {
     next()
     return
   }
+
+  let initStatus
   try {
-    await getInitializationState()
+    initStatus = await getInitializationStatus()
   } catch {
     setRequestNavigatingState(false)
     const downloaded = await listOffline()
@@ -207,6 +201,63 @@ router.beforeEach(async (to, _from, next) => {
     else next('/service-status')
     return
   }
+
+  const authStore = useAuthStore()
+  const userStore = useUserStore()
+
+  // 未初始化账号时强制进入首次初始化登录页。
+  if (!initStatus.initialized) {
+    if (authStore.token) authStore.resetSession()
+    if (to.path === '/login') {
+      next()
+      return
+    }
+    if (to.fullPath && to.fullPath !== '/') authStore.setOriginalPath(to.fullPath)
+    next('/login')
+    return
+  }
+
+  // 已初始化但未登录时跳转登录页。
+  if (!authStore.token) {
+    if (to.path === '/login') {
+      next()
+      return
+    }
+    if (to.fullPath && to.fullPath !== '/') authStore.setOriginalPath(to.fullPath)
+    next('/login')
+    return
+  }
+
+  // 校验已保存令牌并拉取当前用户资料（顺带在必要时续期资源 Cookie）。
+  const validSession = await userStore.ensureCurrentUserLoaded()
+  if (!validSession) {
+    authStore.resetSession()
+    if (to.path === '/login') {
+      next()
+      return
+    }
+    if (to.fullPath && to.fullPath !== '/') authStore.setOriginalPath(to.fullPath)
+    next('/login')
+    return
+  }
+
+  if (to.path === '/login') {
+    const target =
+      authStore.originalPath && !authStore.originalPath.startsWith('/login') ? authStore.originalPath : '/dashboard'
+    authStore.setOriginalPath(null)
+    next(target)
+    return
+  }
+
+  if (to.path.startsWith('/manga/doujin')) {
+    const settings = useGlobalSettingsStore()
+    if (!settings.isInitialized) await settings.initialize()
+    if (settings.get('DOUJIN_GLOBAL_ENABLED') === false) {
+      next('/manga')
+      return
+    }
+  }
+
   next()
 })
 

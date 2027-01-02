@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Integer, cast, desc, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.adapters.web.security.access import verify_resource_token
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints import (
     manga_backup,
@@ -32,6 +33,7 @@ from app.api.endpoints import (
     manga_online,
     manga_quality,
     manga_reader,
+    manga_relations,
     manga_rename,
     manga_social,
     manga_stats,
@@ -52,13 +54,19 @@ from app.application.manga.ingest import (
     get_ingest_status,
     list_completed_candidates,
 )
+from app.application.manga.explore_sources import (
+    ExploreSource,
+    ExploreSourceError,
+    ExploreSourceNotFound,
+    fetch_multi_explore_cover_bytes,
+    fetch_multi_explore_detail,
+    fetch_multi_explore_list,
+)
 from app.application.manga.kzz import (
     KzzAuthError,
     KzzError,
     KzzNotFound,
-    fetch_explore_detail,
     fetch_explore_image,
-    fetch_explore_list,
     load_kzz_settings,
     save_kzz_settings,
 )
@@ -124,6 +132,7 @@ router.include_router(manga_online.router)
 router.include_router(manga_stats.router)
 router.include_router(manga_trackers.router)
 router.include_router(manga_backup.router)
+router.include_router(manga_relations.router)
 
 
 def _serialize_series(
@@ -368,22 +377,26 @@ def update_explore_settings(
     )
 
 
-@router.get("/explore/list", summary="获取 kzz.moe 探索海报墙列表")
+@router.get("/explore/list", summary="获取多源探索海报墙列表（kzz / Bangumi 排行 / AniList 热门）")
 def explore_list(
+    source: ExploreSource = Query("kzz", description="数据源：kzz/bangumi/anilist"),
     page: int = Query(1, ge=1, le=999),
-    category: str = Query("", description="分类，如 幽默/熱血，空为全部"),
-    region: str = Query("all", description="地区：all/日本/歐美/港臺/大陸/韓國"),
-    status: str = Query("all", description="状态：all/完結/連載"),
-    sort: str = Query("sortpoint", description="排序：sortpoint/score/count_push/count_rise/random/newadd/lastupdate"),
-    lang: str = Query("all", description="语言：all/chn/cht/chs/jpn/eng/oth"),
-    size: str = Query("all", description="篇幅：all/s/m/l"),
-    color: bool = Query(False, description="彩色"),
-    hd: bool = Query(False, description="高清"),
+    category: str = Query("", description="分类或标签，空为全部"),
+    region: str = Query("all", description="地区过滤"),
+    status: str = Query("all", description="连载状态过滤"),
+    sort: str = Query("", description="排序字段，留空使用各数据源默认榜单"),
+    lang: str = Query("all", description="语言过滤（kzz）"),
+    size: str = Query("all", description="篇幅过滤（kzz）"),
+    color: bool = Query(False, description="彩色（kzz）"),
+    hd: bool = Query(False, description="高清（kzz）"),
+    year: str = Query("", description="年份过滤（bangumi）"),
+    book_cat: str = Query("1001", description="书籍分类（bangumi：1001漫画/1002小说/1003画集/all）"),
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
     try:
-        data = fetch_explore_list(
-            page,
+        data = fetch_multi_explore_list(
+            source,
+            page=page,
             category=category,
             region=region,
             status=status,
@@ -392,10 +405,16 @@ def explore_list(
             size=size,
             color=color,
             hd=hd,
+            year=year,
+            book_cat=book_cat,
         )
     except KzzAuthError as error:
-        raise HTTPException(status_code=401, detail=str(error)) from error
-    except KzzError as error:
+        raise HTTPException(
+            status_code=401,
+            detail=str(error),
+            headers={"X-Upstream-Auth-Error": "kzz"},
+        ) from error
+    except (KzzError, ExploreSourceError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return _SchemaResponse(success=True, data=data)
 
@@ -483,18 +502,23 @@ def explore_match(
         return _SchemaResponse(success=True, data={"matches": matches})
 
 
-@router.get("/explore/detail/{comic_id}", summary="获取 kzz.moe 漫画详情")
+@router.get("/explore/detail/{comic_id}", summary="获取探索漫画详情（kzz / Bangumi / AniList）")
 def explore_detail(
     comic_id: str,
+    source: ExploreSource = Query("kzz", description="数据源：kzz/bangumi/anilist"),
     _: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
     try:
-        data = fetch_explore_detail(comic_id)
+        data = fetch_multi_explore_detail(source, comic_id)
     except KzzAuthError as error:
-        raise HTTPException(status_code=401, detail=str(error)) from error
-    except KzzNotFound as error:
+        raise HTTPException(
+            status_code=401,
+            detail=str(error),
+            headers={"X-Upstream-Auth-Error": "kzz"},
+        ) from error
+    except (KzzNotFound, ExploreSourceNotFound) as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
-    except KzzError as error:
+    except (KzzError, ExploreSourceError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return _SchemaResponse(success=True, data=data)
 
@@ -505,36 +529,49 @@ class ExploreFollowRequest(BaseModel):
 
     :ivar kind: 按单行本或连载话检查
     :ivar download: 发现匹配资源后是否自动提交下载
+    :ivar source: 可选探索来源覆盖
     """
 
     kind: Literal["volume", "chapter"] = Field(default="volume", description="按单行本或连载话检查")
     download: bool = Field(default=False, description="发现匹配资源后自动提交下载")
+    source: Optional[ExploreSource] = Field(default=None, description="数据源：kzz/bangumi/anilist")
 
 
 @router.post("/explore/follow/{comic_id}", summary="将探索条目加入本地追更")
 def explore_follow(
     comic_id: str,
     payload: ExploreFollowRequest,
+    source: ExploreSource = Query("kzz", description="数据源：kzz/bangumi/anilist"),
     user: Any = Depends(get_current_active_superuser),
 ) -> _SchemaResponse[dict[str, Any]]:
     """
     复用或建立本地系列，保存追更规则并立即检查一次。
 
-    :param comic_id: kzz.moe 条目编号，作品资料由服务端重新读取
+    :param comic_id: 对应数据源的条目编号，作品资料由服务端重新读取
     :param payload: 追更单位和自动下载开关
+    :param source: 数据源名称
     :param user: 当前管理员
     :return: 系列编号，以及是否为新建系列
     """
     from app.startup.composition.manga_catalog import ensure_series
     from app.startup.composition.manga_follow import FollowRule, configure, enqueue, overview
 
-    detail = explore_detail(comic_id, user).data or {}
-    cover = detail.get("cover_url") or ""
+    resolved_source: ExploreSource = payload.source or source
+    detail = explore_detail(comic_id, source=resolved_source, _=user).data or {}
+    has_cover = bool(detail.get("cover_url") or detail.get("remote_cover_url"))
+    meta_source = resolved_source if resolved_source in {"bangumi", "anilist"} else None
     try:
         sid, created = ensure_series(
-            detail["title"], aliases=detail["alt_titles"], authors=detail["authors"], tags=detail["categories"],
-            status=detail["status"], summary=detail["description"], cover_key=f"kzz:{comic_id}" if cover else "",
-            fetch_cover=lambda: fetch_explore_image(cover)[0],
+            detail["title"],
+            aliases=detail.get("alt_titles") or [],
+            authors=detail.get("authors") or [],
+            tags=detail.get("categories") or [],
+            status=detail.get("status") or "",
+            summary=detail.get("description") or "",
+            cover_key=f"{resolved_source}:{comic_id}" if has_cover else "",
+            fetch_cover=lambda: fetch_multi_explore_cover_bytes(resolved_source, detail),
+            metadata_source=meta_source,
+            metadata_id=comic_id if meta_source else None,
         )
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
@@ -659,7 +696,10 @@ def get_stats(
 
 
 @router.get("/covers/{filename}", summary="读取提取的封面缩略图")
-def get_cover(filename: str) -> FileResponse:
+def get_cover(
+    filename: str,
+    _: Any = Depends(verify_resource_token),
+) -> FileResponse:
     safe_name = Path(filename).name
     if safe_name != filename or ".." in filename or "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="非法封面文件名")
@@ -671,7 +711,10 @@ def get_cover(filename: str) -> FileResponse:
 
 
 @router.get("/proxy-image", summary="代理加载外部刮削源封面缩略图（解决 ORB/防盗链拦截）")
-def proxy_cover_image(url: str = Query(..., min_length=8)) -> FastAPIResponse:
+def proxy_cover_image(
+    url: str = Query(..., min_length=8),
+    _: Any = Depends(verify_resource_token),
+) -> FastAPIResponse:
     try:
         content, ctype = fetch_cover_image(url, timeout=10.0)
         return FastAPIResponse(

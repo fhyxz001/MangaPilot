@@ -2,9 +2,9 @@
 import { useToast } from 'vue-toastification'
 import router from '@/router'
 import avatar1 from '@images/avatars/avatar-1.png'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import { openSharedDialog } from '@/composables/useSharedDialog'
-import { useUserStore } from '@/stores'
+import { useAuthStore, useUserStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
 import type { ThemeSwitcherTheme } from '@layouts/types'
@@ -28,8 +28,73 @@ const AboutDialog = defineAsyncComponent(() => import('@/components/dialog/About
 const CustomCssDialog = defineAsyncComponent(() => import('@/components/dialog/CustomCssDialog.vue'))
 const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
 
-// 用户 Store
+// 用户与认证 Store
+const authStore = useAuthStore()
 const userStore = useUserStore()
+
+// 修改密码弹窗状态
+const passwordDialog = ref(false)
+const currentPassword = ref('')
+const newPassword = ref('')
+const confirmNewPassword = ref('')
+const passwordError = ref('')
+const changingPassword = ref(false)
+const loggingOut = ref(false)
+
+function openPasswordDialog() {
+  showUserMenu.value = false
+  currentPassword.value = ''
+  newPassword.value = ''
+  confirmNewPassword.value = ''
+  passwordError.value = ''
+  passwordDialog.value = true
+}
+
+async function submitChangePassword() {
+  if (changingPassword.value) return
+  passwordError.value = ''
+  if (!currentPassword.value || !newPassword.value) {
+    passwordError.value = '请完整填写当前密码和新密码'
+    return
+  }
+  if (newPassword.value.length < 6) {
+    passwordError.value = '新密码长度不能少于 6 位'
+    return
+  }
+  if (newPassword.value !== confirmNewPassword.value) {
+    passwordError.value = '两次输入的新密码不一致'
+    return
+  }
+  changingPassword.value = true
+  try {
+    const result = await api.post<{ access_token: string }>(
+      'user/password',
+      { current_password: currentPassword.value, new_password: newPassword.value },
+      { feedback: 'silent' },
+    )
+    if (result?.access_token) {
+      authStore.setToken(result.access_token)
+    }
+    passwordDialog.value = false
+    $toast.success('密码已修改，其他设备会话已失效')
+  } catch (error) {
+    passwordError.value = getApiErrorMessage(error) || '修改密码失败，请核对当前密码'
+  } finally {
+    changingPassword.value = false
+  }
+}
+
+async function handleLogout() {
+  if (loggingOut.value) return
+  showUserMenu.value = false
+  loggingOut.value = true
+  try {
+    await authStore.logout()
+    await router.replace('/login')
+  } finally {
+    loggingOut.value = false
+  }
+}
 // 国际化
 const { t } = useI18n()
 // PWA
@@ -76,14 +141,14 @@ let customCssDialogController: ReturnType<typeof openSharedDialog> | null = null
 // 确认框
 const { createConfirm } = useConfirm()
 
-/** 重启恢复后回到仪表盘（无认证，无会话清理）。 */
+/** 重启恢复后校验登录态并跳转。 */
 function resetSession() {
   finishSystemRestart()
   if (restartPollingId.value) {
     clearTimeout(restartPollingId.value)
     restartPollingId.value = null
   }
-  void router.push('/dashboard')
+  void router.push(authStore.token ? '/dashboard' : '/login')
 }
 
 /** 打开重启进度共享弹窗。 */
@@ -621,10 +686,73 @@ onUnmounted(() => {
               </VListItem>
             </VList>
           </VMenu>
+
+          <VDivider class="my-2" />
+
+          <VListItem link class="mb-1 rounded-lg" hover @click="openPasswordDialog">
+            <template #prepend>
+              <VIcon icon="mdi-lock-reset" />
+            </template>
+            <VListItemTitle>修改密码</VListItemTitle>
+          </VListItem>
+
+          <VListItem link class="rounded-lg text-error" hover :disabled="loggingOut" @click="handleLogout">
+            <template #prepend>
+              <VIcon icon="mdi-logout" color="error" />
+            </template>
+            <VListItemTitle>{{ t('app.logout') }}</VListItemTitle>
+          </VListItem>
         </div>
       </VList>
     </VMenu>
     <!-- !SECTION -->
+
+    <VDialog v-model="passwordDialog" max-width="440">
+      <VCard>
+        <VCardTitle>修改登录密码</VCardTitle>
+        <VCardText>
+          <p class="text-caption text-medium-emphasis mb-3">
+            修改密码后，其他设备上的历史登录会话将立即失效。
+          </p>
+          <VForm @submit.prevent="submitChangePassword">
+            <VTextField
+              v-model="currentPassword"
+              label="当前密码"
+              type="password"
+              variant="outlined"
+              density="compact"
+              autocomplete="current-password"
+              class="mb-3"
+            />
+            <VTextField
+              v-model="newPassword"
+              label="新密码（至少 6 位）"
+              type="password"
+              variant="outlined"
+              density="compact"
+              autocomplete="new-password"
+              class="mb-3"
+            />
+            <VTextField
+              v-model="confirmNewPassword"
+              label="确认新密码"
+              type="password"
+              variant="outlined"
+              density="compact"
+              autocomplete="new-password"
+            />
+            <VAlert v-if="passwordError" type="error" variant="tonal" density="compact" class="mt-3">
+              {{ passwordError }}
+            </VAlert>
+          </VForm>
+        </VCardText>
+        <VCardActions>
+          <VSpacer />
+          <VBtn variant="text" :disabled="changingPassword" @click="passwordDialog = false">取消</VBtn>
+          <VBtn color="primary" variant="flat" :loading="changingPassword" @click="submitChangePassword">保存</VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
   </VAvatar>
 </template>
 

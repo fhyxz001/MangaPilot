@@ -33,6 +33,8 @@ _SECRET_FIELD_NAMES = frozenset(
 _SECRET_FIELD_ENDINGS = tuple(f"_{name}" for name in _SECRET_FIELD_NAMES)
 _SECRET_SETTING_NAMES = frozenset(
     {
+        # 本地认证账号及签名密钥禁止进入任何普通设置快照或日志。
+        "auth_accounts",
         # 旧实例可能仍保留已下线服务的凭据，继续整体脱敏。
         "cookiecloud_key",
         "app_push_credentials",

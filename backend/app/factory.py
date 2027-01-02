@@ -401,7 +401,13 @@ def create_app() -> FastAPI:
         allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-MangaPilot-Agent-Control", "X-MangaPilot-Agent-History", "X-MangaPilot-Agent-Continue"],
+        expose_headers=[
+            "X-MangaPilot-Agent-Control",
+            "X-MangaPilot-Agent-History",
+            "X-MangaPilot-Agent-Continue",
+            "X-Auth-Error",
+            "X-Upstream-Auth-Error",
+        ],
     )
     _app.add_middleware(CorrelationIdMiddleware)
     _app.add_middleware(ExecutionPriorityMiddleware)

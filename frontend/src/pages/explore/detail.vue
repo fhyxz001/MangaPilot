@@ -1,12 +1,27 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { exploreApi, type ExploreCategoryItem, type ExploreComicDetail } from '@/api/manga'
+import {
+  exploreApi,
+  type ExploreCategoryItem,
+  type ExploreComicDetail,
+  type ExploreRelationItem,
+  type ExploreSource,
+} from '@/api/manga'
 import { getApiErrorMessage } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
 
 const comicId = computed(() => String(route.query.id || ''))
+const source = computed<ExploreSource>(() => {
+  const raw = Array.isArray(route.query.source) ? route.query.source[0] : route.query.source
+  return raw === 'bangumi' || raw === 'anilist' ? raw : 'kzz'
+})
+const sourceLabel = computed(() => {
+  if (source.value === 'bangumi') return 'Bangumi'
+  if (source.value === 'anilist') return 'AniList'
+  return 'kzz.moe'
+})
 const followOpen = ref(false)
 const followKind = ref<'volume' | 'chapter'>('volume')
 const followDownload = ref(false)
@@ -20,7 +35,11 @@ async function follow() {
   following.value = true
   followError.value = ''
   try {
-    const result = await exploreApi.follow(comicId.value, { kind: followKind.value, download: followDownload.value })
+    const result = await exploreApi.follow(
+      comicId.value,
+      { kind: followKind.value, download: followDownload.value },
+      source.value,
+    )
     followedSeries.value = result.series_id
     followOpen.value = false
   } catch (cause) {
@@ -107,17 +126,27 @@ async function loadDetail() {
   loading.value = true
   error.value = ''
   try {
-    detail.value = await exploreApi.detail(comicId.value)
+    detail.value = await exploreApi.detail(comicId.value, source.value)
   } catch (cause) {
     detail.value = null
-    error.value = getApiErrorMessage(cause) || '加载漫画详情失败，请检查 Cookie 设置后重试'
+    error.value =
+      getApiErrorMessage(cause) ||
+      (source.value === 'kzz' ? '加载漫画详情失败，请检查 Cookie 设置后重试' : '加载漫画详情失败，请检查网络后重试')
   } finally {
     loading.value = false
   }
 }
 
 function goBack() {
-  router.push('/explore')
+  router.push({ path: '/explore', query: { source: source.value } })
+}
+
+function openRelation(rel: ExploreRelationItem) {
+  if (rel.explore_source) {
+    void router.push({ path: '/explore/detail', query: { id: rel.id, source: rel.explore_source } })
+  } else if (rel.url) {
+    openSource(rel.url)
+  }
 }
 
 function openSource(url?: string) {
@@ -130,7 +159,7 @@ function searchManga(keyword?: string) {
   router.push({ path: '/resource', query: { keyword: query } })
 }
 
-watch(comicId, () => {
+watch([comicId, source], () => {
   followedSeries.value = undefined
   followOpen.value = false
   loadDetail()
@@ -180,7 +209,7 @@ onMounted(loadDetail)
           prepend-icon="mdi-open-in-new"
           @click="openSource(detail.source_url)"
         >
-          在 kzz.moe 查看
+          在 {{ sourceLabel }} 查看
         </VBtn>
       </div>
     </div>
@@ -347,6 +376,28 @@ onMounted(loadDetail)
           <p v-if="detail.description" class="detail-description">{{ detail.description }}</p>
           <p v-else class="text-body-2 text-medium-emphasis mb-0">暂无简介</p>
         </div>
+
+        <template v-if="detail.relations?.length">
+          <VDivider />
+          <div class="detail-section">
+            <h2 class="text-subtitle-1 font-weight-bold mb-3">关联作品</h2>
+            <div class="d-flex flex-wrap gap-2">
+              <VChip
+                v-for="rel in detail.relations"
+                :key="`${rel.id}-${rel.relation}`"
+                variant="tonal"
+                color="primary"
+                class="cursor-pointer"
+                :prepend-icon="rel.explore_source ? 'mdi-book-open-variant' : 'mdi-open-in-new'"
+                @click="openRelation(rel)"
+              >
+                <span class="me-1 font-weight-bold">[{{ rel.relation }}]</span>
+                <span>{{ rel.title }}</span>
+                <span v-if="rel.type_label" class="ms-1 text-caption opacity-75">· {{ rel.type_label }}</span>
+              </VChip>
+            </div>
+          </div>
+        </template>
       </VCard>
     </template>
 
