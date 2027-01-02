@@ -429,4 +429,4 @@ Python 3.14 还会在平台支持时输出 C 栈；关闭 GIL 时只转储当前
 
 ## 漫画书库发布检查
 
-在仓库根目录的 `.github/workflows/docker-publish.yml` 中，发布前使用前端锁文件执行 `yarn build:icons`、`yarn typecheck`、`yarn test:run --serial`，后端使用隔离的临时 `CONFIG_DIR`、`uv sync --locked --no-install-project` 和 `uv run --locked --no-sync python -m pytest -q`。构建完成后先在本机加载候选镜像，使用空卷启动并轮询 `/health/ready` 与 Nginx 首页，验证通过才登录 GHCR 并推送同一镜像。书库配置和旧路径兼容说明见 `../../MANGA_UPGRADE.md`。
+在仓库根目录的 `.github/workflows/docker-publish.yml` 中，发布前使用前端锁文件执行 `yarn build:icons`、`yarn typecheck`、`yarn test:run --serial`，后端使用隔离的临时 `CONFIG_DIR`、`uv sync --locked --no-install-project` 和 `uv run --locked --no-sync python -m pytest -q`。构建完成后先在本机加载候选镜像，使用空卷启动并轮询 `/health/ready` 与 Nginx 首页，验证通过才登录 GHCR 并推送同一镜像。书库挂载配置见 [Docker Compose](../../docker-compose.yml)，同人志目录结构与重扫规则见[同人志扫描与阅读](../../docs/DOUJIN-SCAN.md)。
