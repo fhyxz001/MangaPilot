@@ -56,6 +56,7 @@ export function preferences() {
   let pins: ShelfBookData[] = []
   let lighting: StoreLight | undefined
   let finish: StoreFinish | undefined
+  let decorated = true
   try {
     const savedMode = localStorage.getItem('mp-3d-layout-mode')
     mode =
@@ -69,6 +70,7 @@ export function preferences() {
     if (['oak', 'walnut', 'ash'].includes(saved.finish)) finish = saved.finish
     if (['low', 'standard', 'high'].includes(saved.quality)) quality = saved.quality
     instant = saved.instant === true
+    decorated = saved.decorated !== false
     if (Array.isArray(saved.pins))
       pins = saved.pins.filter(
         (book: ShelfBookData) =>
@@ -91,6 +93,7 @@ export function preferences() {
     instant,
     pins,
     storeLight,
+    decorated,
     finish,
     get mood() {
       return moods[this.storeLight]
@@ -116,6 +119,7 @@ export function persist(prefs: ReturnType<typeof preferences>, fixedSource = fal
         instant: prefs.instant,
         pins,
         lighting: prefs.storeLight,
+        decorated: prefs.decorated,
         finish: prefs.finish,
       }),
     )

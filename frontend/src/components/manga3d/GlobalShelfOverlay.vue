@@ -13,7 +13,6 @@ import {
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
 import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
-import type { StoreView } from './modernBookstore/interaction'
 import { provideShelfRuntime } from './useShelfRuntime'
 import { requestShelfFrame } from './shelfMetrics'
 import { useSceneHandoff, type BookOrigin } from './sceneHandoff'
@@ -506,6 +505,7 @@ onBeforeUnmount(() => {
             :arrive-from="arriveFrom"
             ref="storeRef"
             v-model:walking="walking"
+            :decorated="prefs.decorated"
             :finish="prefs.finish"
             @available="storeReady = $event"
             :books="books"
@@ -653,7 +653,11 @@ onBeforeUnmount(() => {
                   <option value="ash">白蜡木</option>
                 </select>
               </label>
-              <button v-if="modern && storeReady" class="ghost-btn compact" @click="storeRef?.openEditor()">
+              <label v-if="modern" class="toggle-item">
+                <input v-model="prefs.decorated" type="checkbox" />
+                <span>日式陈列</span>
+              </label>
+              <button v-if="modern && storeRef?.canEdit" class="ghost-btn compact" @click="storeRef?.openEditor()">
                 布置书店
               </button>
               <label class="field-item">

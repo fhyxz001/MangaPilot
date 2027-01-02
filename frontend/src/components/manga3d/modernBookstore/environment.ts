@@ -1,4 +1,9 @@
 import * as THREE from 'three'
+import type { CoverCache } from '../coverCache'
+import { addStoreDecor } from './decor'
+import { addPiles } from './piles'
+import { addPosters } from './posters'
+import { addWallStock } from './stock'
 import type { Quality, StoreFinish } from '../shelfState'
 import { stageLighting } from '../stageLighting'
 import type { StageMood } from '../types'
@@ -7,7 +12,13 @@ import { createMaterials, type StoreMaterials } from './materials'
 import { addShelves, boxBatch } from './shelves'
 import { wallSize } from './wallStickers'
 
-function addRoom(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, shadows: boolean) {
+function addRoom(
+  root: THREE.Group,
+  m: StoreMaterials,
+  cube: THREE.BoxGeometry,
+  shadows: boolean,
+  ceiling?: THREE.MeshBasicMaterial,
+) {
   const { width: w, depth: d, height: h } = store
   // 竖屏全景的下缘会看到入口前方，地板向入口外延伸，后墙位置不变。
   const front = d / 2 + 3
@@ -26,7 +37,13 @@ function addRoom(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, 
   back.position.set(0, h / 2, z - 0.06)
   back.userData.region = 'wall'
   root.add(back)
-  box(m.wall, w, 0.12, d, 0, h + 0.06, 0)
+  if (ceiling) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceiling)
+    panel.rotation.x = Math.PI / 2
+    panel.position.y = h
+    panel.raycast = () => {}
+    root.add(panel)
+  } else box(m.wall, w, 0.12, d, 0, h + 0.06, 0)
   box(m.oak, w, 0.092, 0.018, 0, 0.046, z + 0.009)
   for (const side of [-1, 1]) {
     box(m.wall, 0.12, h, d, side * (w / 2 + 0.06), h / 2, 0)
@@ -74,6 +91,75 @@ function addFixtures(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeomet
   }
 }
 
+/** 装饰使用同一封面缓存和按需调度器，不持有运行时。 */
+interface Merchandising {
+  covers: CoverCache
+  invalidate: () => void
+  pinIds?: ReadonlySet<string>
+}
+
+// 书墙密度、展台轮廓、印刷文案和主海报的失效条件不同。切换精选不重建建筑或背景书墙。
+function displays(root: THREE.Group, quality: Quality, wall: HTMLCanvasElement, options: Merchandising) {
+  let count = -1
+  let pileKey = '',
+    cardKey = '',
+    posterKey = ''
+  let stock: (() => void) | undefined
+  let piles: (() => void) | undefined
+  let cards: (() => void) | undefined
+  let posters: ReturnType<typeof addPosters> | undefined
+  function update(slots: BookSlot[], pins: ReadonlySet<string> = new Set()) {
+    if (slots.length !== count) {
+      stock?.()
+      stock = addWallStock(root, slots, quality)
+      count = slots.length
+    }
+    const geometry = JSON.stringify(slots.map(({ book, ...slot }) => [slot, book.bgPrimary]))
+    if (geometry !== pileKey) {
+      piles?.()
+      piles = addPiles(root, slots, quality)
+      pileKey = geometry
+    }
+    const text = JSON.stringify(
+      slots.map(({ book, region }) => [
+        book.source,
+        book.id,
+        region,
+        book.title,
+        book.author,
+        book.volumeLabel,
+        (book.progress ?? 0) > 0 && (book.progress ?? 0) < 1,
+        pins.has(book.id),
+      ]),
+    )
+    if (text !== cardKey) {
+      cards?.()
+      cards = addStoreDecor(root, slots, pins, quality)
+      cardKey = text
+    }
+    const art = JSON.stringify(
+      slots
+        .filter(({ book }) => pins.has(book.id))
+        .map(({ book }) => [book.source, book.id, book.title, book.coverUrl]),
+    )
+    if (art !== posterKey) {
+      posters?.dispose()
+      posters = addPosters(root, slots, pins, quality, wall, options.covers, options.invalidate)
+      posterKey = art
+    }
+  }
+  return {
+    update,
+    refreshWall: () => posters?.refreshWall(),
+    dispose() {
+      posters?.dispose()
+      cards?.()
+      piles?.()
+      stock?.()
+    },
+  }
+}
+
 /** 创建展厅，统一管理室内几何体、材质和灯光。 */
 export function createEnvironment(
   scene: THREE.Scene,
@@ -82,14 +168,15 @@ export function createEnvironment(
   wall: HTMLCanvasElement,
   slots: BookSlot[],
   finish?: StoreFinish,
+  options?: Merchandising,
 ) {
   const root = new THREE.Group()
   root.name = 'modern-bookstore'
-  const palette = createMaterials(quality, mood, slots, finish)
+  const palette = createMaterials(quality, mood, slots, finish, !!options)
   const profile = stageLighting(mood)
   const cube = new THREE.BoxGeometry()
   const shadows = quality !== 'low'
-  const wallZ = addRoom(root, palette.materials, cube, shadows)
+  const wallZ = addRoom(root, palette.materials, cube, shadows, palette.ceiling)
   const map = new THREE.CanvasTexture(wall)
   map.colorSpace = THREE.SRGBColorSpace
   const paper = new THREE.MeshBasicMaterial({ map, color: profile.poster })
@@ -118,9 +205,17 @@ export function createEnvironment(
   }
   root.add(fill, key, key.target)
   scene.add(root)
+  const display = options && displays(root, quality, wall, options)
+  try {
+    display?.update(slots, options?.pinIds)
+  } catch (error) {
+    dispose()
+    throw error
+  }
 
   function dispose() {
     root.removeFromParent()
+    display?.dispose()
     map.dispose()
     paper.dispose()
     const geometries = new Set<THREE.BufferGeometry>()
@@ -135,9 +230,13 @@ export function createEnvironment(
   }
   return {
     dispose,
-    updateCatalog: palette.updateCatalog,
+    updateCatalog(next: BookSlot[], pins?: ReadonlySet<string>) {
+      palette.updateCatalog(next)
+      display?.update(next, pins)
+    },
     refreshWall: () => {
       map.needsUpdate = true
+      display?.refreshWall()
     },
   }
 }

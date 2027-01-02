@@ -25,10 +25,12 @@ it('优先迁移书店照明并让各布局共用同一时段，保留独立木�
   localStorage.setItem('mp-room-v1', JSON.stringify({ lighting: 'afternoon', mood: 'obsidian', finish: 'ash' }))
   const prefs = preferences()
   expect(prefs.mood).toBe('afternoon')
+  expect(prefs.decorated).toBe(true)
+  prefs.decorated = false
   prefs.storeLight = 'night'
   expect(prefs.mood).toBe('obsidian')
   persist(prefs)
-  expect(preferences()).toMatchObject({ storeLight: 'night', mood: 'obsidian', finish: 'ash' })
+  expect(preferences()).toMatchObject({ storeLight: 'night', mood: 'obsidian', finish: 'ash', decorated: false })
 })
 
 it.each([

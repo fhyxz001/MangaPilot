@@ -17,6 +17,8 @@ const props = withDefaults(
     pinIds?: ReadonlySet<string>
     mood?: StageMood
     finish?: StoreFinish
+    /** 关闭时恢复无背景书墙、无堆叠的基础陈列。 */
+    decorated?: boolean
     quality?: Quality
     focusId?: string
     initialView?: StoreView
@@ -27,7 +29,7 @@ const props = withDefaults(
     /** 仅第一次挂载时由近景拉回，换页和切换画质均不重播。 */
     arriveFrom?: ShelfLayoutMode
   }>(),
-  { mood: 'alabaster', quality: 'standard', focusId: '' },
+  { mood: 'alabaster', quality: 'standard', focusId: '', decorated: true },
 )
 const emit = defineEmits<{
   'hover-change': [book: ShelfBookData | null]
@@ -43,7 +45,7 @@ const host = ref<HTMLElement>()
 const editor = ref<InstanceType<typeof WallEditor>>()
 const gallery = ref<HTMLElement>()
 const fallback = ref(false)
-const slots = computed(() => planModernBookstoreLayout(props.books, undefined, props.pinIds))
+const slots = computed(() => planModernBookstoreLayout(props.books, undefined, props.pinIds, props.decorated))
 const sections = computed(() =>
   (Object.keys(regions) as DisplayRegion[])
     .map(region => ({
@@ -58,6 +60,7 @@ let clicked = ''
 
 /** 切换布局前由上层同步读取镜头；无 WebGL 时不覆盖已有的有效记录。 */
 defineExpose({
+  canEdit: computed(() => !fallback.value && !!editor.value),
   snapshot: () => controls?.snapshot(),
   openEditor: () => editor.value?.open(),
   bookOrigin(id: string) {
@@ -124,7 +127,7 @@ function build() {
       props.paused,
     )
     const saved = controls?.snapshot() ?? props.initialView
-    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds, props.finish)
+    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds, props.finish, props.decorated)
     controls.hold(props.heldId)
     if (props.heldId) focus(props.heldId)
     else if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))

@@ -122,6 +122,23 @@ export function paintFloorDetails(ctx: Brush) {
     }
     ctx.restore()
   }
+  // 两侧小箭头对应展台编号，直接套印在地板上。
+  for (const side of [-1, 1]) {
+    ctx.save()
+    ctx.translate(side * 0.36, 2.2)
+    ctx.scale(0.01, 0.01)
+    ctx.fillStyle = '#493321ab'
+    ctx.font = 'bold 14px Georgia, serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(side < 0 ? '01' : '02', 0, 5)
+    ctx.scale(side, 1)
+    ctx.beginPath()
+    ctx.moveTo(14, -4)
+    ctx.lineTo(22, 0)
+    ctx.lineTo(14, 4)
+    ctx.fill()
+    ctx.restore()
+  }
   ctx.translate(0, store.depth / 2 - 0.72)
   ctx.fillStyle = '#322f2a'
   ctx.fillRect(-1.15, -0.59, 2.3, 1.18)

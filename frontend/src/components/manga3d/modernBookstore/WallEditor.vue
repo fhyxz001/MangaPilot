@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef } from 'vue'
-import { defaults, height, importSticker, kinds, makeSticker, places, wallStorage, width, type Kind, type Place, type PropImage } from './wallStickers'
+import {
+  defaults,
+  height,
+  importSticker,
+  kinds,
+  makeSticker,
+  places,
+  wallStorage,
+  width,
+  type Kind,
+  type Place,
+  type PropImage,
+} from './wallStickers'
 import { paintPlaster } from './plaster'
+import { setWallBounds } from './posters'
 
 const emit = defineEmits<{ refresh: [] }>()
 type Sticker = Awaited<ReturnType<typeof makeSticker>>
@@ -80,14 +93,18 @@ function draw(target = preview.value) {
       ctx.strokeRect(left, top, w, h)
     }
   }
-  if (target === board) emit('refresh')
+  if (target === board) {
+    setWallBounds(board, saved)
+    emit('refresh')
+  }
 }
 // 拖动只在下一帧重绘一次，既不重新处理图片也不触发三维场景刷新。
 function scheduleDraw() {
-  if (!raf) raf = requestAnimationFrame(() => {
-    raf = 0
-    draw()
-  })
+  if (!raf)
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      draw()
+    })
 }
 function switchPlace(next: Place) {
   drag = undefined
@@ -161,8 +178,8 @@ function start(e: PointerEvent) {
   draw()
 }
 function clampPosition(item: Sticker, x: number, y: number) {
-  const halfW = item.canvas.width * item.scale / 2
-  const halfH = item.canvas.height * item.scale / 2
+  const halfW = (item.canvas.width * item.scale) / 2
+  const halfH = (item.canvas.height * item.scale) / 2
   item.x = Math.max(halfW, Math.min(width - halfW, x))
   item.y = Math.max(halfH, Math.min(height - halfH, y))
 }
@@ -231,7 +248,17 @@ async function upload() {
   const current = session
   try {
     const source = await importSticker(file)
-    const item = await makeSticker({ source, x: width / 2, y: height / 2, size: 490, angle: 0, place: place.value, kind: kind.value, scale: old?.scale, offset: old?.offset })
+    const item = await makeSticker({
+      source,
+      x: width / 2,
+      y: height / 2,
+      size: 490,
+      angle: 0,
+      place: place.value,
+      kind: kind.value,
+      scale: old?.scale,
+      offset: old?.offset,
+    })
     if (current !== session || !dialog.value?.open) return
     if (old) draft[draft.indexOf(old)] = item
     else draft.push(item)
@@ -264,7 +291,19 @@ async function save() {
   busy.value = true
   saving.value = true
   try {
-    await wallStorage(draft.map(({ source, x, y, size, angle, kind, place, scale, offset }) => ({ source, x, y, size, angle, kind, place, scale, offset })))
+    await wallStorage(
+      draft.map(({ source, x, y, size, angle, kind, place, scale, offset }) => ({
+        source,
+        x,
+        y,
+        size,
+        angle,
+        kind,
+        place,
+        scale,
+        offset,
+      })),
+    )
     saved = draft
     draw(board)
     dialog.value?.close()
@@ -308,6 +347,20 @@ function close() {
     </div>
     <footer>
       <span role="status">{{ message || '拖动贴纸调整位置 · 仅保存在此浏览器' }}</span>
+      <select aria-label="墙饰样式" :value="kind" :disabled="busy" @change="changeKind">
+        <option v-for="(name, key) in kinds" :key="key" :value="key">{{ name }}</option>
+      </select>
+      <input
+        v-if="selected"
+        type="range"
+        aria-label="墙饰缩放"
+        :value="selected.scale"
+        min="0.4"
+        max="1.5"
+        step="0.05"
+        :disabled="busy"
+        @input="adjust('scale', $event)"
+      />
       <input ref="chooser" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="upload" />
       <button :disabled="busy" @click="chooser?.click()">＋ 上传图片</button>
       <button :disabled="busy || !selected" @click="remove">移除选中</button>

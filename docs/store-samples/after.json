@@ -1,0 +1,244 @@
+{
+  "1348-entry": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 33,
+    "triangles": 11778,
+    "textures": 18,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-left": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 30,
+    "triangles": 11332,
+    "textures": 18,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-right": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 30,
+    "triangles": 11568,
+    "textures": 18,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-island": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 107,
+    "triangles": 11776,
+    "textures": 52,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-featured": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 80,
+    "triangles": 11568,
+    "textures": 62,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-ceiling": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 29,
+    "triangles": 11566,
+    "textures": 62,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "1348-floor": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 25,
+    "triangles": 11108,
+    "textures": 62,
+    "geometries": 19,
+    "extra": 0,
+    "first": 549
+  },
+  "cycles": [
+    {
+      "mode": "modern-bookstore",
+      "dpr": 0.75,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 27,
+      "triangles": 4020,
+      "textures": 57,
+      "geometries": 13
+    },
+    {
+      "mode": "modern-bookstore",
+      "dpr": 1,
+      "calls": 33,
+      "triangles": 11778,
+      "textures": 62,
+      "geometries": 19
+    }
+  ],
+  "390-entry": {
+    "mode": "modern-bookstore",
+    "dpr": 1,
+    "calls": 33,
+    "triangles": 11778,
+    "textures": 18,
+    "geometries": 19,
+    "extra": 0,
+    "first": 473
+  }
+}

@@ -4,6 +4,8 @@ import { bookAppearance } from '../bookAppearance'
 import { drawRealImageOnFrontCover } from '../coverArt'
 import type { CoverCache } from '../coverCache'
 import { createBooks } from '../modernBookstore/books'
+import { createEnvironment } from '../modernBookstore/environment'
+import { setWallBounds } from '../modernBookstore/posters'
 import { planModernBookstoreLayout } from '../modernBookstore/layout'
 import { createMaterials } from '../modernBookstore/materials'
 import type { ShelfBookData } from '../types'
@@ -29,6 +31,11 @@ const slots = planModernBookstoreLayout(books)
 beforeEach(() => {
   const gradient = () => ({ addColorStop: vi.fn() })
   const ctx = {
+    canvas: { width: 1024, height: 1024 },
+    rect: vi.fn(),
+    clip: vi.fn(),
+    ellipse: vi.fn(),
+    quadraticCurveTo: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
     resetTransform: vi.fn(),
@@ -175,6 +182,45 @@ it('替换封面只释放旧贴图和旧请求，迟到的回调不会污染新�
   expect(request.mock.calls.at(-1)?.[0]).toBe('/new')
   collection.dispose()
   expect(release).toHaveBeenCalledOnce()
+})
+
+it('切换精选只更新陈列，墙贴占满后取消海报请求，离场释放背景批次', () => {
+  const scene = new THREE.Scene()
+  const wall = document.createElement('canvas')
+  const cancel = vi.fn()
+  const request = vi.fn<CoverCache['request']>(() => cancel)
+  const invalidate = vi.fn()
+  const catalog = planModernBookstoreLayout(books, undefined, undefined, true)
+  const room = createEnvironment(scene, 'standard', 'afternoon', wall, catalog, 'ash', {
+    covers: { request, dispose: vi.fn(), setQuality: vi.fn(), setPaused: vi.fn() },
+    invalidate,
+  })
+  const stock = scene.getObjectByName('wall-stock') as THREE.Mesh
+  const piles = scene.getObjectByName('display-piles')
+  const cards = scene.getObjectByName('store-decor')
+  const free = vi.spyOn(stock.geometry, 'dispose')
+  expect(request).not.toHaveBeenCalled()
+  room.updateCatalog(catalog, new Set(['a']))
+  expect(request.mock.calls.map(call => call[0])).toEqual(['/a'])
+  expect(scene.getObjectByName('wall-stock')).toBe(stock)
+  expect(scene.getObjectByName('display-piles')).toBe(piles)
+  expect(cards?.parent).toBeNull()
+  const art = scene.getObjectByName('bookstore-posters')!
+  expect(art.visible).toBe(true)
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 3.55, 0), new THREE.Vector3(0, 0, -1))
+  scene.updateMatrixWorld()
+  expect(ray.intersectObjects(scene.children, true)[0].object.userData.region).toBe('wall')
+  setWallBounds(wall, [{ x: 1024, y: 580, canvas: wall, scale: 14, place: 'wall' }])
+  room.refreshWall()
+  expect(art.visible).toBe(false)
+  expect(cancel).toHaveBeenCalledOnce()
+  request.mock.calls[0][2](new Image())
+  expect(invalidate).not.toHaveBeenCalled()
+  room.updateCatalog([])
+  expect(scene.getObjectByName('wall-stock')).toBeUndefined()
+  room.dispose()
+  expect(scene.children).toHaveLength(0)
+  expect(free).toHaveBeenCalledOnce()
 })
 
 it('更新目录只原位重绘受影响的展台阴影，不替换建筑贴图', () => {

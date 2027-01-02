@@ -37,6 +37,8 @@ export interface BookSlot {
   width: number
   height: number
   depth: number
+  /** 岛台陈列副本，不是馆藏数量。copies 含可拿取的顶册，height 仅计下层。 */
+  pile?: { copies: number; height: number; rotationY: number }
 }
 
 const columns = 6
@@ -46,6 +48,7 @@ export function planModernBookstoreLayout(
   books: ShelfBookData[],
   { island, featured }: StoreDimensions = store,
   pinIds?: ReadonlySet<string>,
+  decorated = false,
 ): BookSlot[] {
   const unique = new Map<string, ShelfBookData>()
   for (const book of books) if (!unique.has(book.id)) unique.set(book.id, book)
@@ -77,7 +80,7 @@ export function planModernBookstoreLayout(
     const length = Math.min(columns, flatCount - row * columns)
     const x = (((flat++ % columns) - (length - 1) / 2) * island.width) / columns
     const z = island.z + (((rows - 1) / 2 - row) * island.depth) / 3
-    return {
+    const slot: BookSlot = {
       ...size,
       book,
       region: 'island',
@@ -85,5 +88,23 @@ export function planModernBookstoreLayout(
       rotationY: turn,
       position: [island.x + x, island.height + size.depth / 2, z + offset],
     }
+    if (decorated) {
+      // 旋转后宽度至多增加 h × |角度|，给相邻书堆和台沿留缝。顶册与下层略微错转。
+      const clearance = Math.max(
+        0,
+        Math.min(
+          (island.width / columns - size.width - 0.012) / size.height,
+          (island.depth / 3 - size.height - 2 * Math.abs(offset) - 0.012) / size.width,
+        ),
+      )
+      slot.rotationY = Math.min(clearance, Math.abs(turn)) * Math.sign(turn)
+      // 靠近过道的首排压低，后排逐步放宽；变化由书目稳定生成的偏移决定。
+      const variation = Math.max(0, Math.min(0.999, zJitter / 0.12 + 0.5))
+      const copies = 3 + Math.floor(variation * (4 + Math.min(2, row)))
+      const height = (copies - 1) * Math.min(0.034, size.depth * 0.72)
+      slot.pile = { copies, height, rotationY: slot.rotationY * 0.28 }
+      slot.position[1] += height
+    }
+    return slot
   })
 }

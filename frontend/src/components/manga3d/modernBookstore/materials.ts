@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Quality, StoreFinish } from '../shelfState'
 import { stageLighting } from '../stageLighting'
+import { createCeiling, paintFloorDetails } from './architecture'
 import { createWoodShelfTextures } from '../shelfTextures'
 import { store, wallShelf, type BookSlot, type DisplayRegion } from './layout'
 import type { StageMood } from '../types'
@@ -16,7 +17,7 @@ function paint(width: number, height: number, draw: (ctx: CanvasRenderingContext
 }
 
 // 使用原有分辨率覆盖整片地面，贴图上方对应后墙。柜脚阴影不再占用透明面片。
-function floorMap(source: HTMLCanvasElement, anisotropy: number) {
+function floorMap(source: HTMLCanvasElement, anisotropy: number, decorated: boolean) {
   const map = paint(1024, 1024, ctx => {
     ctx.fillStyle = '#81674c'
     ctx.fillRect(0, 0, 1024, 1024)
@@ -70,6 +71,7 @@ function floorMap(source: HTMLCanvasElement, anisotropy: number) {
         ctx.fillRect(x, y, w, d)
       }
     }
+    if (decorated) paintFloorDetails(ctx)
   })
   map.anisotropy = anisotropy
   return map
@@ -112,9 +114,10 @@ function counterMap(source: HTMLCanvasElement, region: DisplayRegion, resolution
     // 只比较阴影轮廓；书名、封面和阅读进度不会触发台面重绘。
     const local = slots.filter(slot => slot.region === region)
     const signature = JSON.stringify(
-      local.map(({ position, rotationY, width, style, height, depth }) => [
-        position,
-        rotationY,
+      local.map(({ position, rotationY, width, style, height, depth, pile }) => [
+        position[0],
+        position[2],
+        pile?.rotationY ?? rotationY,
         width,
         style === 'flat' ? height : depth,
       ]),
@@ -131,7 +134,7 @@ function counterMap(source: HTMLCanvasElement, region: DisplayRegion, resolution
       const d = slot.style === 'flat' ? slot.height : slot.depth
       ctx.save()
       ctx.translate(slot.position[0] - table.x, slot.position[2] - table.z)
-      ctx.rotate(-slot.rotationY)
+      ctx.rotate(-(slot.pile?.rotationY ?? slot.rotationY))
       // 宽而淡的环境遮蔽叠加紧贴书底的短阴影，低画质关投影后仍有落点。
       ctx.shadowBlur = pixels * 0.045
       ctx.fillStyle = '#4a2b1724'
@@ -168,13 +171,21 @@ function nameplate(region: DisplayRegion) {
 }
 
 /** 展厅独占材质实例，木皮来源和灯光色温与近景一致。 */
-export function createMaterials(quality: Quality, mood: StageMood, slots: BookSlot[], finish?: StoreFinish) {
+export function createMaterials(
+  quality: Quality,
+  mood: StageMood,
+  slots: BookSlot[],
+  finish?: StoreFinish,
+  decorated = false,
+) {
   const profile = stageLighting(mood)
   const dark = mood === 'obsidian'
   const anisotropy = { low: 1, standard: 4, high: 8 }[quality]
   const grain = createWoodShelfTextures(mood, anisotropy, finish)
   const source = grain.map.image as HTMLCanvasElement
-  const floor = floorMap(source, anisotropy)
+  const floor = floorMap(source, anisotropy, decorated)
+  const ceiling = decorated ? createCeiling(quality) : undefined
+  ceiling?.color.setHex(profile.poster)
   const lining = shelfLining(source)
   lining.wrapS = lining.wrapT = THREE.RepeatWrapping
   lining.repeat.set(wallShelf.bays, wallShelf.rows)
@@ -208,8 +219,11 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
   }
   return {
     materials,
+    ceiling,
     updateCatalog,
     dispose() {
+      ceiling?.map?.dispose()
+      ceiling?.dispose()
       Object.values(materials).forEach(material => material.dispose())
       grain.dispose()
       for (const map of [floor, lining, island.map, featured.map, islandTag, featuredTag]) map.dispose()

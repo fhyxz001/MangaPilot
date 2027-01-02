@@ -35,6 +35,8 @@ export function createStoreScene(
   let previousQuality: Quality | undefined
   let previousMood: StageMood | undefined
   let previousFinish: StoreFinish | undefined
+  let previousDecorated = false
+  let previousPins: ReadonlySet<string> | undefined
   const lastPose = new THREE.Matrix4()
   let lastFov = 0
   let previousSlots: BookSlot[] | undefined
@@ -67,6 +69,7 @@ export function createStoreScene(
     mood: StageMood,
     pinIds?: ReadonlySet<string>,
     finish?: StoreFinish,
+    decorated = false,
   ) {
     runtime.covers.setQuality(quality)
     renderer.shadowMap.enabled = quality !== 'low'
@@ -74,10 +77,26 @@ export function createStoreScene(
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
     renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
-    if (!environment || previousQuality !== quality || previousMood !== mood || previousFinish !== finish) {
+    const catalogChanged = previousSlots !== slots || previousPins !== pinIds
+    if (
+      !environment ||
+      previousQuality !== quality ||
+      previousMood !== mood ||
+      previousFinish !== finish ||
+      previousDecorated !== decorated
+    ) {
       environment?.dispose()
-      environment = createEnvironment(scene, quality, mood, wall, slots, finish)
-    } else if (previousSlots !== slots) environment.updateCatalog(slots)
+      environment = undefined
+      environment = createEnvironment(
+        scene,
+        quality,
+        mood,
+        wall,
+        slots,
+        finish,
+        decorated ? { covers: runtime.covers, invalidate, pinIds } : undefined,
+      )
+    } else if (catalogChanged) environment.updateCatalog(slots, pinIds)
     if (!books || previousQuality !== quality) {
       controls?.dispose()
       books?.dispose()
@@ -91,7 +110,9 @@ export function createStoreScene(
         invalidate,
         instant: quality === 'low',
       })
-    } else if (slots !== previousSlots) books.reconcile(slots, pinIds)
+    } else if (catalogChanged) books.reconcile(slots, pinIds)
+    previousDecorated = decorated
+    previousPins = pinIds
     previousQuality = quality
     previousMood = mood
     previousFinish = finish
