@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import type { Quality } from '../shelfState'
+import type { Quality, StoreFinish } from '../shelfState'
+import { stageLighting } from '../stageLighting'
 import type { StageMood } from '../types'
 import { store, type BookSlot } from './layout'
 import { createMaterials, type StoreMaterials } from './materials'
@@ -80,16 +81,18 @@ export function createEnvironment(
   mood: StageMood,
   wall: HTMLCanvasElement,
   slots: BookSlot[],
+  finish?: StoreFinish,
 ) {
   const root = new THREE.Group()
   root.name = 'modern-bookstore'
-  const palette = createMaterials(quality, mood, slots)
+  const palette = createMaterials(quality, mood, slots, finish)
+  const profile = stageLighting(mood)
   const cube = new THREE.BoxGeometry()
   const shadows = quality !== 'low'
   const wallZ = addRoom(root, palette.materials, cube, shadows)
   const map = new THREE.CanvasTexture(wall)
   map.colorSpace = THREE.SRGBColorSpace
-  const paper = new THREE.MeshBasicMaterial({ map, color: mood === 'obsidian' ? 0xdac6ae : 0xffffff })
+  const paper = new THREE.MeshBasicMaterial({ map, color: profile.poster })
   const stickers = new THREE.Mesh(new THREE.PlaneGeometry(wallSize.width, wallSize.height), paper)
   stickers.position.set(0, store.height - wallSize.height / 2, wallZ + 0.005)
   stickers.userData.region = 'wall'
@@ -98,10 +101,9 @@ export function createEnvironment(
   addShelves(root, palette.materials, quality, cube)
 
   // 两组轨道灯共用大面积补光和一个投影源。
-  const night = mood === 'obsidian'
-  const fill = new THREE.HemisphereLight(0xfffcf6, 0xffeedc, night ? 1.75 : 2.32)
-  const key = new THREE.DirectionalLight(night ? 0xffebcf : 0xfff9f0, night ? 1.08 : 1.26)
-  key.position.set(-3, 10, 8)
+  const fill = new THREE.HemisphereLight(profile.sky, profile.ground, profile.storeFill)
+  const key = new THREE.DirectionalLight(profile.sun, profile.storeKey)
+  key.position.set(-3, mood === 'afternoon' ? 7 : 10, 8)
   key.target.position.set(0, 1.2, -1)
   if (shadows) {
     key.castShadow = true
@@ -112,7 +114,7 @@ export function createEnvironment(
     key.shadow.normalBias = 0.015
     key.shadow.bias = -0.0002
     key.shadow.radius = high ? 3 : 1
-    key.shadow.intensity = 0.56
+    key.shadow.intensity = profile.storeShadow
   }
   root.add(fill, key, key.target)
   scene.add(root)

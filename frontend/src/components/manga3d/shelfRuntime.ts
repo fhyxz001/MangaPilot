@@ -15,12 +15,17 @@ export function createShelfRuntime() {
   let active: Layer | undefined
   let observer: ResizeObserver | undefined
   let raf: number | undefined
+  let restore: ReturnType<typeof setTimeout> | undefined
+  let lastMotion = -Infinity
   let paused = false
   let unavailable = false
   // 在提交 WebGL 帧的同一任务内复制，避免开启 preserveDrawingBuffer。
   const painted = new Set<(canvas: HTMLCanvasElement) => void>()
 
   function cancel() {
+    clearTimeout(restore)
+    restore = undefined
+    lastMotion = -Infinity
     if (raf !== undefined) cancelAnimationFrame(raf)
     raf = undefined
   }
@@ -62,6 +67,7 @@ export function createShelfRuntime() {
     observer?.disconnect()
     window.removeEventListener('resize', resize)
     document.removeEventListener('visibilitychange', visibility)
+    // 上下文丢失后，DOM 预览仍使用封面队列；不能让它随已释放的层永久暂停。
     covers.setPaused(false)
     renderer?.domElement.remove()
     active = undefined
@@ -75,7 +81,7 @@ export function createShelfRuntime() {
         const context = canvas.getContext('webgl2', {
           antialias: true,
           alpha: false,
-          powerPreference: 'high-performance',
+          powerPreference: quality === 'low' ? 'low-power' : 'default',
         })
         if (!context) throw new Error('WebGL2 unavailable')
         renderer = new WebGLRenderer({ canvas, context })
@@ -105,8 +111,50 @@ export function createShelfRuntime() {
       observer.observe(host)
     } else window.addEventListener('resize', resize)
     document.addEventListener('visibilitychange', visibility)
+    let width = 0
+    let height = 0
+    let ratio = 0
+    let profile = quality
+    // 仅改变绘制缓冲区，CSS 尺寸、投影和拾取坐标不随降采样抖动。
+    function resolution(moving: boolean) {
+      if (active !== layer || !renderer || !width || !height || unavailable || paused || document.hidden) return
+      const now = performance.now()
+      if (moving) lastMotion = now
+      const reduced = now - lastMotion < 110
+      const full = Math.min(window.devicePixelRatio || 1, { low: 1, standard: 1.5, high: 2 }[profile])
+      const next = reduced ? full * (profile === 'high' ? 0.8 : 0.75) : full
+      if (next !== ratio) {
+        renderer.setDrawingBufferSize(width, height, next)
+        ratio = next
+      }
+      // 快速连续操作只保留一个唤醒点，不为等待高清帧而空转。
+      if (reduced && restore === undefined) {
+        const wake = () => {
+          const remaining = lastMotion + 110 - performance.now()
+          if (remaining > 0) restore = setTimeout(wake, Math.ceil(remaining))
+          else {
+            restore = undefined
+            schedule(layer)
+          }
+        }
+        restore = setTimeout(wake, 110)
+      } else if (!reduced && restore !== undefined) {
+        clearTimeout(restore)
+        restore = undefined
+      }
+    }
     return {
       renderer,
+      resolution,
+      setViewport(w: number, h: number, quality: Quality) {
+        if (active !== layer) return
+        if (width !== w || height !== h) ratio = 0
+        width = w
+        height = h
+        profile = quality
+        resolution(false)
+        schedule(layer)
+      },
       invalidate: () => schedule(layer),
       pause(value: boolean) {
         if (active !== layer || paused === value) return

@@ -21,6 +21,16 @@ it('默认打开展廊，保留本机保存的主题和画质', () => {
   expect(preferences()).toMatchObject({ mode: 'gallery', mood: 'alabaster', quality: 'standard' })
 })
 
+it('优先迁移书店照明并让各布局共用同一时段，保留独立木饰面', () => {
+  localStorage.setItem('mp-room-v1', JSON.stringify({ lighting: 'afternoon', mood: 'obsidian', finish: 'ash' }))
+  const prefs = preferences()
+  expect(prefs.mood).toBe('afternoon')
+  prefs.storeLight = 'night'
+  expect(prefs.mood).toBe('obsidian')
+  persist(prefs)
+  expect(preferences()).toMatchObject({ storeLight: 'night', mood: 'obsidian', finish: 'ash' })
+})
+
 it.each([
   ['room', 'gallery'],
   ['bookstore', 'modern-bookstore'],

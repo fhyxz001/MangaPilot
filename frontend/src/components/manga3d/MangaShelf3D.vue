@@ -4,7 +4,8 @@ import { sampleShelfFrame } from './shelfMetrics'
 import { createShelfRuntime } from './shelfRuntime'
 import { useShelfRuntime } from './useShelfRuntime'
 import { bookModelKey, groupBookFaces } from './bookMeshes'
-import { bookAppearance } from './bookAppearance'
+import { bookAppearance, bookmarkColor, printReadingMark } from './bookAppearance'
+import { buildBookBody, createBookProjection, JACKET_T, SPINE_LIP, type NearBookLevel } from './nearBookLod'
 import { projectShelfBook, startShelfMotion } from './shelfMotion'
 import {
   drawRealImageOnFrontCover,
@@ -33,12 +34,14 @@ import {
   createPageBlockTextures,
 } from './shelfTextures'
 import type { ShelfBookData, ShelfLayoutMode, StageMood, WavePreset } from './types'
+import type { StoreFinish } from './shelfState'
 
 const props = withDefaults(
   defineProps<{
     books: ShelfBookData[]
     layoutMode?: ShelfLayoutMode
     stageMood?: StageMood
+    finish?: StoreFinish
     wavePreset?: WavePreset
     paused?: boolean
     /** 预览只取走一本书，其他书保持原位；共享封面队列仍可继续为预览加载。 */
@@ -63,15 +66,12 @@ const emit = defineEmits<{
 
 // 可见正面不能被逐出；仅将剩余显存预算给离开视野的最近使用贴图。
 const profiles = {
-  low: { dpr: 1, width: 320, budgetMiB: 6 },
-  standard: { dpr: 1.5, width: 480, budgetMiB: 20 },
-  high: { dpr: 2, width: 720, budgetMiB: 48 },
+  low: { width: 320, budgetMiB: 6 },
+  standard: { width: 480, budgetMiB: 20 },
+  high: { width: 720, budgetMiB: 48 },
 }
 
 // 参考真实日本漫画单行本：平装无线胶订 + 外包护封（カバー），零飘口、无精装堵头布。
-const JACKET_T = 0.0055
-const SPINE_WRAP_T = 0.012
-const SPINE_LIP = 0.002
 const SPINE_LIFT = 0.34
 // 未读新书底部环绕腰封（帯 / おび）纸带浮起间隙与高度占比
 const OBI_OFFSET = 0.0085
@@ -124,24 +124,15 @@ interface BookTemplate {
   d: number
   zJitter: number
   leanZ: number
-  spineTex: THREE.CanvasTexture
+  spineTex?: THREE.CanvasTexture
+  anisotropy: number
+  appearance: ReturnType<typeof bookAppearance>
   frontFaceMat: THREE.MeshStandardMaterial
   spineMat: THREE.MeshStandardMaterial
   edgeMat: THREE.MeshStandardMaterial
   // Shared per-template geometries
-  boardGeom: THREE.BoxGeometry
-  spineGeom: THREE.BoxGeometry
-  pageGeom: THREE.BoxGeometry
   hitGeom: THREE.BoxGeometry
   aoGeom: THREE.PlaneGeometry
-  obiGeom?: THREE.BoxGeometry
-  obiFrontTex?: THREE.CanvasTexture
-  obiSpineTex?: THREE.CanvasTexture
-  obiBackTex?: THREE.CanvasTexture
-  obiEdgeMat?: THREE.MeshStandardMaterial
-  obiFrontMat?: THREE.MeshStandardMaterial
-  obiSpineMat?: THREE.MeshStandardMaterial
-  obiBackMat?: THREE.MeshStandardMaterial
 }
 
 interface SpringState {
@@ -164,6 +155,9 @@ interface BookInstance {
   template: BookTemplate
   trackBase: number
   group: THREE.Group
+  level?: NearBookLevel
+  bodies: Partial<Record<NearBookLevel, ReturnType<typeof buildBookBody>>>
+  releaseDetails?: () => void
   aoMesh: THREE.Mesh
   aoMat: THREE.MeshBasicMaterial
   hitMesh: THREE.Mesh
@@ -218,6 +212,8 @@ function invalidate() {
 let disposed = false
 
 const raycaster = new THREE.Raycaster()
+const projection = createBookProjection()
+const hitTargets: THREE.Mesh[] = []
 const pointerNdc = new THREE.Vector2(99, 99)
 let pointerInStage = false
 
@@ -269,21 +265,27 @@ function releaseSpine(tpl: BookTemplate) {
 }
 function requestJacket(tpl: BookTemplate, priority: number) {
   const url = tpl.book.coverUrl
-  if (!url || subscriptions.has(tpl) || printed.has(frontCache.get(tpl) ?? tpl.spineTex)) return
+  const spine = tpl.spineTex
+  if (!url || !spine || subscriptions.has(tpl)) return
+  // 封面和书脊分别淘汰；其中一张仍驻留时也要补印另一张。
+  if (printed.has(spine) && printed.has(frontCache.get(tpl) ?? spine)) return
   const stop = runtime.covers.request(url, priority, image => {
     subscriptions.delete(tpl)
     const front = frontCache.get(tpl)
     // 失败保留生成书衣，避免每帧重新排队。
-    if (front) {
-      if (image) drawRealImageOnFrontCover(front.image, image)
+    if (front && !printed.has(front)) {
+      if (image) {
+        drawRealImageOnFrontCover(front.image, image)
+        if (tpl.appearance.finished) printReadingMark(front.image, tpl.book)
+      }
       printed.add(front)
       front.needsUpdate = true
     }
-    if (image && !printed.has(tpl.spineTex)) {
-      drawRealImageOnSpine(tpl.spineTex.image, image)
-      tpl.spineTex.needsUpdate = true
+    if (image && !printed.has(spine)) {
+      drawRealImageOnSpine(spine.image, image)
+      spine.needsUpdate = true
     }
-    printed.add(tpl.spineTex)
+    printed.add(spine)
     if (image) scheduleFrame()
   })
   subscriptions.set(tpl, stop)
@@ -294,7 +296,8 @@ function useCover(tpl: BookTemplate) {
   else {
     texture = new THREE.CanvasTexture(generateFrontCoverCanvas(tpl.book, profiles[props.quality].width))
     texture.colorSpace = THREE.SRGBColorSpace
-    texture.anisotropy = tpl.spineTex.anisotropy
+    texture.anisotropy = tpl.anisotropy
+    if (tpl.appearance.finished) printReadingMark(texture.image, tpl.book)
     tpl.frontFaceMat.color.set(0xffffff)
     tpl.frontFaceMat.map = texture
     tpl.frontFaceMat.needsUpdate = true
@@ -380,7 +383,7 @@ function buildCabinet() {
   } else {
     scene.environment = null
   }
-  cabinet = createCabinet(props.stageMood, props.layoutMode === 'arc', maxAniso)
+  cabinet = createCabinet(props.stageMood, props.layoutMode === 'arc', maxAniso, props.finish)
   scene.add(cabinet.group)
   if (shelfGroup) {
     bookends = createBookendPair(props.stageMood, maxAniso)
@@ -396,7 +399,25 @@ let templateQuality = props.quality
 const modelKeys = new WeakMap<BookTemplate, string>()
 let agedTopMat: THREE.MeshStandardMaterial | undefined
 let agedSideMat: THREE.MeshStandardMaterial | undefined
+// 只保留刚离场的一小段，避免滚完大书库后所有书脊、腰封与三档几何仍驻留。
+const restingBooks = new Set<BookInstance>()
+function releaseBookBody(inst: BookInstance) {
+  restingBooks.delete(inst)
+  for (const body of Object.values(inst.bodies)) body.dispose()
+  inst.bodies = {}
+  inst.level = undefined
+  inst.releaseDetails?.()
+  inst.releaseDetails = undefined
+  inst.group.clear()
+  const tpl = inst.template
+  releaseSpine(tpl)
+  tpl.spineTex?.dispose()
+  tpl.spineTex = undefined
+  tpl.spineMat.map = tpl.spineMat.emissiveMap = null
+}
+
 function disposeInstance(inst: BookInstance) {
+  releaseBookBody(inst)
   inst.group.removeFromParent()
   inst.aoMesh.removeFromParent()
   inst.hitMesh.removeFromParent()
@@ -405,27 +426,15 @@ function disposeInstance(inst: BookInstance) {
 
 function disposeTemplate(tpl: BookTemplate) {
   releaseCover(tpl)
-  releaseSpine(tpl)
-  tpl.spineTex.dispose()
   tpl.frontFaceMat.dispose()
   tpl.spineMat.dispose()
   tpl.edgeMat.dispose()
-  tpl.boardGeom.dispose()
-  tpl.spineGeom.dispose()
-  tpl.pageGeom.dispose()
   tpl.hitGeom.dispose()
   tpl.aoGeom.dispose()
-  tpl.obiGeom?.dispose()
-  tpl.obiFrontTex?.dispose()
-  tpl.obiSpineTex?.dispose()
-  tpl.obiBackTex?.dispose()
-  tpl.obiEdgeMat?.dispose()
-  tpl.obiFrontMat?.dispose()
-  tpl.obiSpineMat?.dispose()
-  tpl.obiBackMat?.dispose()
 }
 
 function disposeTemplatesAndInstances() {
+  hitTargets.length = 0
   setHoveredSlot(null)
   for (const inst of instances) disposeInstance(inst)
   instances = []
@@ -492,7 +501,7 @@ function buildTemplates() {
   })
 
   bookmarkMat ??= new THREE.MeshStandardMaterial({
-    color: 0xb53c36,
+    color: bookmarkColor,
     roughness: 0.88,
     metalness: 0.0,
     side: THREE.DoubleSide,
@@ -515,13 +524,8 @@ function buildTemplates() {
       previous.bookIndex = bookIndex
       return previous
     }
-    const { w, h, d, zJitter, leanZ, hasObi, roughness } = bookAppearance(book)
-
-    const spineCanvas = generateSpineCanvas(book)
-
-    const spineTex = new THREE.CanvasTexture(spineCanvas)
-    spineTex.colorSpace = THREE.SRGBColorSpace
-    spineTex.anisotropy = maxAniso
+    const appearance = bookAppearance(book)
+    const { w, h, d, zJitter, leanZ, roughness } = appearance
 
     // 外包护封（カバー）采用轻光泽半哑光 PP 加工纸感，还原真实书店单行本的反光与折痕。
     const edgeMat = new THREE.MeshStandardMaterial({
@@ -540,17 +544,16 @@ function buildTemplates() {
       envMapIntensity: 0.26,
     })
     const spineMat = new THREE.MeshStandardMaterial({
-      map: spineTex,
+      // 书脊为窄面，限制镜面反光，保留纸白与黑字的局部反差。
+      emissive: 0xffffff,
+      emissiveIntensity: 0.075,
       roughnessMap: coverRoughness,
-      roughness: jacketRoughness,
-      envMapIntensity: 0.28,
+      roughness: Math.max(1.15, jacketRoughness),
+      envMapIntensity: 0.16,
     })
 
-    // 平装极薄护封前后片 + 胶装方脊微圆角（角背）+ 三边齐平无飘口再生纸芯。
-    const boardGeom = new RoundedBoxGeometry(w, h, JACKET_T, 2, JACKET_T * 0.45)
-    const spineGeom = new RoundedBoxGeometry(SPINE_WRAP_T, h, d + 0.001, 2, Math.min(0.006, d * 0.03))
-    const pageGeom = new THREE.BoxGeometry(w - JACKET_T * 2, h - 0.006, d - JACKET_T * 2)
-    const hitGeom = new THREE.BoxGeometry(w + 0.016, h + 0.03, d + 0.014)
+    // 紧排时每侧只补半条 0.008 的缝，不侵入相邻书脊。
+    const hitGeom = new THREE.BoxGeometry(w + 0.016, h + 0.03, d + 0.008)
     const aoGeom = new THREE.PlaneGeometry(w * 1.24, d * 2.8)
 
     const tpl: BookTemplate = {
@@ -561,61 +564,30 @@ function buildTemplates() {
       d,
       zJitter,
       leanZ,
-      spineTex,
+      anisotropy: maxAniso,
+      appearance,
       frontFaceMat,
       spineMat,
       edgeMat,
-      boardGeom,
-      spineGeom,
-      pageGeom,
       hitGeom,
       aoGeom,
-    }
-
-    // 仅为未读新书构建环绕底部的哑光上质纸腰封（帯），与半光泽 PP 护封形成真实材质反差。
-    if (hasObi) {
-      const obiPal = getObiPalette(book)
-      const obiH = h * OBI_RATIO
-      const obiFrontTex = new THREE.CanvasTexture(generateObiFrontCanvas(book))
-      obiFrontTex.colorSpace = THREE.SRGBColorSpace
-      obiFrontTex.anisotropy = maxAniso
-      const obiSpineTex = new THREE.CanvasTexture(generateObiSpineCanvas(book))
-      obiSpineTex.colorSpace = THREE.SRGBColorSpace
-      obiSpineTex.anisotropy = maxAniso
-      const obiBackTex = new THREE.CanvasTexture(generateObiBackCanvas(book))
-      obiBackTex.colorSpace = THREE.SRGBColorSpace
-      obiBackTex.anisotropy = maxAniso
-
-      tpl.obiGeom = new RoundedBoxGeometry(w + OBI_OFFSET * 2, obiH, d + OBI_OFFSET * 2, 1, 0.005)
-      tpl.obiFrontTex = obiFrontTex
-      tpl.obiSpineTex = obiSpineTex
-      tpl.obiBackTex = obiBackTex
-      tpl.obiEdgeMat = new THREE.MeshStandardMaterial({
-        color: obiPal.bg,
-        roughness: 0.86,
-        envMapIntensity: 0.1,
-      })
-      tpl.obiFrontMat = new THREE.MeshStandardMaterial({
-        map: obiFrontTex,
-        roughness: 0.86,
-        envMapIntensity: 0.12,
-      })
-      tpl.obiSpineMat = new THREE.MeshStandardMaterial({
-        map: obiSpineTex,
-        roughness: 0.86,
-        envMapIntensity: 0.12,
-      })
-      tpl.obiBackMat = new THREE.MeshStandardMaterial({
-        map: obiBackTex,
-        roughness: 0.86,
-        envMapIntensity: 0.12,
-      })
     }
 
     modelKeys.set(tpl, key)
     return tpl
   })
   for (const copies of available.values()) for (const tpl of copies) disposeTemplate(tpl)
+}
+
+// 只为进入视野的册创建书脊和腰封，层级切换时不重复生成印刷画布。
+function preparePrint(tpl: BookTemplate) {
+  const { book } = tpl
+  const canvas = generateSpineCanvas(book)
+  if (tpl.appearance.finished) printReadingMark(canvas, book, true)
+  const spine = new THREE.CanvasTexture(canvas)
+  spine.colorSpace = THREE.SRGBColorSpace
+  spine.anisotropy = tpl.anisotropy
+  tpl.spineTex = tpl.spineMat.map = tpl.spineMat.emissiveMap = spine
 }
 
 function visibleRadius() {
@@ -660,6 +632,7 @@ function centerInstance() {
   )
 }
 function buildEndlessRing(centerId?: string) {
+  hitTargets.length = 0
   if (!shelfGroup || !hitGroup || !templates.length) return
 
   // 切换排法时保持当前视野中央的书，不把旧布局的滚动距离当作新书位。
@@ -702,81 +675,65 @@ function buildEndlessRing(centerId?: string) {
   invalidate()
 }
 
-function createBookInstance(tpl: BookTemplate): BookInstance {
-  const group = new THREE.Group()
-
-  // 前护封（外包薄铜版纸）
-  const frontMesh = new THREE.Mesh(
-    tpl.boardGeom,
-    groupBookFaces(tpl.boardGeom, [tpl.edgeMat, tpl.edgeMat, tpl.edgeMat, tpl.edgeMat, tpl.frontFaceMat, tpl.edgeMat]),
-  )
-  frontMesh.position.set(0, tpl.h / 2, tpl.d / 2 - JACKET_T / 2)
-  frontMesh.castShadow = true
-  frontMesh.receiveShadow = true
-  group.add(frontMesh)
-
-  // 后护封（书架视角看不到封底，使用统一书衣底色）
-  const backMesh = new THREE.Mesh(tpl.boardGeom, tpl.edgeMat)
-  backMesh.position.set(0, tpl.h / 2, -(tpl.d / 2 - JACKET_T / 2))
-  backMesh.castShadow = true
-  backMesh.receiveShadow = true
-  group.add(backMesh)
-
-  // 平装胶装方脊（角背微圆角）：-X 面贴白底五段式日漫方脊图文，其余棱边统一微暖白纸色。
-  const spineMesh = new THREE.Mesh(
-    tpl.spineGeom,
-    groupBookFaces(tpl.spineGeom, [
-      spineEdgeMat!,
-      tpl.spineMat,
-      spineEdgeMat!,
-      spineEdgeMat!,
-      spineEdgeMat!,
-      spineEdgeMat!,
-    ]),
-  )
-  spineMesh.position.set(-tpl.w / 2 + SPINE_WRAP_T / 2 - SPINE_LIP, tpl.h / 2, 0)
-  spineMesh.castShadow = true
-  spineMesh.receiveShadow = true
-  group.add(spineMesh)
-
-  // 三边齐平的微黄再生纸芯（顶/底含折口缝隙与背胶线，无精装飘口与堵头布）
-  const { aged, paperColor } = bookAppearance(tpl.book)
-  const top = aged ? (agedTopMat ??= shelfPageTopMat!.clone()) : shelfPageTopMat!
-  const side = aged ? (agedSideMat ??= shelfPageSideMat!.clone()) : shelfPageSideMat!
-  top.color.setHex(paperColor)
-  side.color.setHex(paperColor)
-  const pageMesh = new THREE.Mesh(tpl.pageGeom, groupBookFaces(tpl.pageGeom, [side, side, top, top, side, side]))
-  pageMesh.position.set(0, tpl.h / 2, 0)
-  pageMesh.receiveShadow = true
-  group.add(pageMesh)
-
-  // 未读新书底部环绕独立腰封（帯），打开阅读后自然摘除露出底部护封与出版社标。
-  if (tpl.obiGeom && tpl.obiEdgeMat && tpl.obiFrontMat && tpl.obiSpineMat && tpl.obiBackMat) {
-    const obiH = tpl.h * OBI_RATIO
-    const obiMesh = new THREE.Mesh(
-      tpl.obiGeom,
-      groupBookFaces(tpl.obiGeom, [
-        tpl.obiEdgeMat,
-        tpl.obiSpineMat,
-        tpl.obiEdgeMat,
-        tpl.obiEdgeMat,
-        tpl.obiFrontMat,
-        tpl.obiBackMat,
-      ]),
-    )
-    obiMesh.position.set(0, obiH / 2 + 0.002, 0)
-    obiMesh.receiveShadow = true
-    group.add(obiMesh)
+function showBookLevel(inst: BookInstance, level: NearBookLevel) {
+  if (inst.level === level) return
+  const { template: tpl, group, bodies } = inst
+  if (!tpl.spineTex) {
+    preparePrint(tpl)
+    inst.releaseDetails = addReadingDetails(tpl, group)
   }
+  if (inst.level) bodies[inst.level]?.group.removeFromParent()
+  let body = bodies[level]
+  if (!body) {
+    const { aged, paperColor } = tpl.appearance
+    const top = aged ? (agedTopMat ??= shelfPageTopMat!.clone()) : shelfPageTopMat!
+    const side = aged ? (agedSideMat ??= shelfPageSideMat!.clone()) : shelfPageSideMat!
+    top.color.setHex(paperColor)
+    side.color.setHex(paperColor)
+    body = bodies[level] = buildBookBody(level, tpl, top, side, spineEdgeMat!)
+  }
+  group.add(body.group)
+  inst.level = level
+}
 
-  const progress = tpl.book.progress ?? 0
-  if (progress > 0 && progress < 1) {
+function addReadingDetails(tpl: BookTemplate, group: THREE.Group) {
+  const progress = tpl.appearance.bookmark
+  if (progress !== null) {
     const ribbon = new THREE.Mesh(bookmarkGeom!, bookmarkMat!)
     ribbon.position.set(tpl.w * 0.24, tpl.h + 0.045, (0.5 - progress) * (tpl.d - 2 * JACKET_T))
     ribbon.rotation.set(-0.1, -0.28, -0.06)
     group.add(ribbon)
   }
+  if (!tpl.appearance.hasObi) return
+  const { book, w, h, d } = tpl
+  const obiH = h * OBI_RATIO
+  const geometry = new RoundedBoxGeometry(w + OBI_OFFSET * 2, obiH, d + OBI_OFFSET * 2, 1, 0.005)
+  const edge = new THREE.MeshStandardMaterial({ color: getObiPalette(book).bg, roughness: 0.86, envMapIntensity: 0.1 })
+  const print = (canvas: HTMLCanvasElement) => {
+    const map = new THREE.CanvasTexture(canvas)
+    map.colorSpace = THREE.SRGBColorSpace
+    map.anisotropy = tpl.anisotropy
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.86, envMapIntensity: 0.12 })
+  }
+  const spine = print(generateObiSpineCanvas(book))
+  const front = print(generateObiFrontCanvas(book))
+  const back = print(generateObiBackCanvas(book))
+  const materials = groupBookFaces(geometry, [edge, spine, edge, edge, front, back])
+  const obi = new THREE.Mesh(geometry, materials)
+  obi.position.set(0, obiH / 2 + 0.002, 0)
+  obi.receiveShadow = true
+  group.add(obi)
+  return () => {
+    geometry.dispose()
+    for (const material of materials) {
+      material.map?.dispose()
+      material.dispose()
+    }
+  }
+}
 
+function createBookInstance(tpl: BookTemplate): BookInstance {
+  const group = new THREE.Group()
   // Contact AO strip resting on shelf wood surface directly beneath this volume
   const aoMat = new THREE.MeshBasicMaterial({
     map: contactAoTex!,
@@ -798,6 +755,7 @@ function createBookInstance(tpl: BookTemplate): BookInstance {
     template: tpl,
     trackBase: 0,
     group,
+    bodies: {},
     aoMesh,
     aoMat,
     hitMesh,
@@ -839,9 +797,7 @@ function resizeRenderer() {
   if (!container || !renderer || !camera) return
   const w = Math.max(container.clientWidth, 1)
   const h = Math.max(container.clientHeight, 1)
-  const dpr = Math.min(window.devicePixelRatio || 1, profiles[props.quality].dpr)
-  renderer.setPixelRatio(dpr)
-  renderer.setSize(w, h, false)
+  layer?.setViewport(w, h, props.quality)
   finishMotion()
   updateCameraFraming()
   if (instances.length && loops !== ringTotalLen > visibleRadius() * 2) buildEndlessRing()
@@ -860,16 +816,19 @@ function finishMotion() {
   updateCameraFraming()
 }
 
+let drawnScroll = 0
 /** 冻结时只补画一本书留下的空位。绘制后还原可见性，方便放回动画查询真实投影。 */
 function drawScene() {
   if (!renderer || !scene || !camera) return
+  layer?.resolution(hasFrame && !props.heldId && (!!motion || Math.abs(scrollDist - drawnScroll) > 0.001))
+  drawnScroll = scrollDist
   const held = props.heldId && instances.find(inst => inst.template.book.id === props.heldId)
   const hide = held && held.group.visible
   if (held && hide) held.group.visible = held.aoMesh.visible = false
   renderer.render(scene, camera)
   if (held && hide) held.group.visible = held.aoMesh.visible = true
   hasFrame = true
-  if (import.meta.env.DEV) sampleShelfFrame(props.layoutMode, renderer.info)
+  if (import.meta.env.DEV) sampleShelfFrame(props.layoutMode, renderer.info, renderer.getPixelRatio())
 }
 
 function stepSpring(
@@ -913,7 +872,7 @@ function setHoveredSlot(slot: number | null) {
 function updateRaycast() {
   if (blocked.value || !camera || !hitGroup || !pointerInStage || isDragging) return
   raycaster.setFromCamera(pointerNdc, camera)
-  const hits = raycaster.intersectObjects(hitGroup.children, false)
+  const hits = raycaster.intersectObjects(hitTargets, false)
   if (hits.length > 0) {
     const idx = Number(hits[0].object.userData.slotIndex)
     if (Number.isInteger(idx) && idx >= 0 && idx < instances.length) {
@@ -982,6 +941,8 @@ function renderLoop(now: number) {
 
   // 先求实时姿态，再将其同时用于命中和实体，避免切换过程中误选已移开的书。
   const animated = motion ? new Map<BookInstance, ReturnType<typeof getSlotPlacement> & { rotX: number }>() : undefined
+  hitTargets.length = 0
+  projection.begin(camera, renderer)
   for (let i = 0; i < count; i += 1) {
     const inst = instances[i]
     const wrapped = trackAt(inst.trackBase)
@@ -992,7 +953,8 @@ function renderLoop(now: number) {
     const place = interpolated ?? target
     // 大书库的首尾册不能从弧背绕回视野或被误选。
     inst.group.visible = inst.aoMesh.visible = inView || !!interpolated
-    inst.hitMesh.layers.mask = inst.group.visible ? 1 : 0
+    if (!inst.group.visible) continue
+    hitTargets.push(inst.hitMesh)
     const offset = SPINE_LIP / 2
     // 抬升后保留原书位的命中范围，同时允许点击伸出的一截书脊。
     const raised = !interpolated && mode === 'spine' && hoveredSlot === i ? Math.max(0, inst.spring.y) : 0
@@ -1003,9 +965,9 @@ function renderLoop(now: number) {
       place.z + Math.sin(place.rotY) * offset,
     )
     inst.hitMesh.rotation.set(interpolated?.rotX ?? 0, place.rotY, place.rotZ)
+    inst.hitMesh.updateMatrixWorld()
   }
 
-  hitGroup?.updateMatrixWorld()
   if (!motion && pointerInStage && !isDragging && Math.abs(scrollVelocity) < 4.5) {
     updateRaycast()
   }
@@ -1019,15 +981,12 @@ function renderLoop(now: number) {
     const wrapped = trackAt(inst.trackBase)
     if (!inst.group.visible) {
       if (subscriptions.has(tpl)) releaseSpine(tpl)
+      if (inst.level) restingBooks.add(inst)
       inst.lastWrapped = Infinity
       continue
     }
+    restingBooks.delete(inst)
     const inView = Math.abs(wrapped) < radius
-    if (mode !== 'spine' && inView) {
-      useCover(tpl)
-      visibleCovers++
-    }
-    if (inView) requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
     const moving = animated?.get(inst)
     const place = moving ?? getSlotPlacement(wrapped, tpl, mode)
 
@@ -1099,6 +1058,15 @@ function renderLoop(now: number) {
     const ry = s.ry
     inst.group.position.set(x, s.y, s.z)
     inst.group.rotation.set(s.rx, ry, s.rz)
+    const spine = mode === 'spine' && !moving
+    const level = projection.level(inst.group, tpl, spine, activeIdx === i, props.quality === 'low', inst.level)
+    showBookLevel(inst, level)
+    // 转入紧排时保留尚未侧转完的封面，不因过预算而在中途变回纯色。
+    if ((inView && mode !== 'spine') || (moving && frontCache.has(tpl))) {
+      useCover(tpl)
+      visibleCovers++
+    }
+    if (inView) requestJacket(tpl, i === activeIdx ? -1 : Math.abs(wrapped))
 
     const lift = THREE.MathUtils.clamp(s.y / 0.2, 0, 1)
     const angle = wrapped / ARC_RADIUS
@@ -1116,6 +1084,11 @@ function renderLoop(now: number) {
     inst.aoMat.opacity = (mode === 'spine' ? 0.34 : 0.5) * (1 - lift * 0.85) * contact
   }
 
+  const restingLimit = props.quality === 'low' ? 6 : 16
+  for (const inst of restingBooks) {
+    if (restingBooks.size <= restingLimit) break
+    releaseBookBody(inst)
+  }
   for (const tpl of frontCache.keys()) {
     if (frontCache.size <= visibleCovers || frontBytes <= profiles[props.quality].budgetMiB * 1024 * 1024) break
     releaseCover(tpl)
@@ -1141,14 +1114,13 @@ function initScene() {
   renderer = layer.renderer
   // NeutralToneMapping 在高光区柔和压缩同时避免偏色，忠实还原真实封面原色。
   renderer.toneMapping = THREE.NeutralToneMapping
-  renderer.toneMappingExposure = props.stageMood === 'alabaster' ? 1.0 : 0.96
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(22, 1, 0.1, 60)
   daylight = createDaylight(scene)
   shelfGroup = new THREE.Group()
   hitGroup = new THREE.Group()
   scene.add(shelfGroup)
-  scene.add(hitGroup)
+  // 代理独立于渲染树，仅更新参与拾取的书位，不随书体 LOD 或阴影通道重复遍历。
 
   buildCabinet()
   resizeRenderer()
@@ -1393,6 +1365,7 @@ const vPrint = {
     canvas.width = print.width
     canvas.height = print.height
     canvas.getContext('2d')?.drawImage(print, 0, 0)
+    if (bookAppearance(book).finished) printReadingMark(canvas, book, isSpine)
     if (isSpine && book.coverUrl) {
       printRequests.set(
         canvas,
@@ -1526,14 +1499,11 @@ watch(
   { flush: 'post' },
 )
 
-watch(
-  () => props.stageMood,
-  () => {
-    if (!webglSupported.value || !scene || !renderer) return
-    finishMotion()
-    buildCabinet()
-  },
-)
+watch([() => props.stageMood, () => props.finish], () => {
+  if (!webglSupported.value || !scene || !renderer) return
+  finishMotion()
+  buildCabinet()
+})
 
 defineExpose({ focusStep, clearFocus, currentBook, bookOrigin })
 
@@ -1603,7 +1573,7 @@ function releaseScene() {
       <div ref="fallbackRow" class="fallback-row" @scroll="onFallbackScroll" @mouseleave="updateHover(null)">
         <button
           v-for="(book, idx) in books"
-          :key="`${book.id}-${layoutMode}`"
+          :key="`${book.id}-${layoutMode}-${book.progress}`"
           type="button"
           class="fallback-book"
           :aria-label="book.title"

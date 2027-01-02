@@ -9,6 +9,7 @@ import {
 import type { CoverCache } from '../coverCache'
 import type { Quality } from '../shelfState'
 import { createPageBlockTextures } from '../shelfTextures'
+import { createBookAtlas } from './bookAtlas'
 import { jacketFinish, printJacketFinish } from './jacketFinish'
 import { store, wallShelf, type BookSlot } from './layout'
 
@@ -20,6 +21,15 @@ const resolution = {
 
 type Finish = ReturnType<typeof jacketFinish>
 type BookMesh = THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial[]>
+type ProxyMesh = THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>
+
+// 远景图集、缩略图简模、完整书衣、特写。回退阈值略低，避免临界处反复切换。
+function lod(ratio: number, previous: number) {
+  if (ratio >= (previous >= 3 ? 0.31 : 0.36)) return 3
+  if (ratio >= (previous >= 2 ? 0.14 : 0.17)) return 2
+  if (ratio >= (previous >= 1 ? 0.055 : 0.07)) return 1
+  return 0
+}
 
 function resizeSpine(canvas: HTMLCanvasElement, width: number) {
   if (width >= canvas.width) return canvas
@@ -42,7 +52,7 @@ function wallGeometry() {
 }
 
 // 按目录顺序从左架排到右架。更新时从绝对姿态开始，防止多次重排累加旋转。
-function placeWall(mesh: BookMesh, slot: BookSlot, index: number, total: number) {
+function placeWall(mesh: ProxyMesh, slot: BookSlot, index: number, total: number) {
   const { start, span, pitch, base, depth } = wallShelf
   const split = Math.ceil(total / 2)
   const side = index < split ? -1 : 1
@@ -78,6 +88,7 @@ function artworkKey({ book }: BookSlot, finish: Finish) {
     book.bgPrimary,
     book.bgSecondary,
     finish.band,
+    finish.readingState,
   ])
 }
 
@@ -116,7 +127,10 @@ export function createBooks(
   const agedCut = paper(side, true)
   const agedEdges = paper(top, true)
   const plain = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.65 })
-  const targets: BookMesh[] = []
+  // 材质不参与绘制，射线仍命中完整盒体。动画、拿放和推镜只读写代理。
+  const pickMaterial = new THREE.MeshBasicMaterial({ visible: false })
+  const targets: ProxyMesh[] = []
+  let atlas: ReturnType<typeof createBookAtlas>
   let disposed = false
 
   function cover(canvas: HTMLCanvasElement, finish: Finish, spine = false) {
@@ -132,11 +146,17 @@ export function createBooks(
     slot: BookSlot
     key: string
     finish: Finish
+    index: number
+    displayProxy: ProxyMesh
+    wallProxy: ProxyMesh
+    displayLevel: number
+    wallLevel: number
     mesh: BookMesh
     wall: BookMesh
     jacket?: {
       front: ReturnType<typeof cover>
       spine: ReturnType<typeof cover>
+      level: number
       settled: boolean
       cancel?: () => void
     }
@@ -152,6 +172,7 @@ export function createBooks(
     for (const { map, material } of [jacket.front, jacket.spine]) {
       material.dispose()
       map.dispose()
+      map.image.width = map.image.height = 0
     }
   }
 
@@ -159,11 +180,15 @@ export function createBooks(
     releaseJacket(entry)
     entry.mesh.removeFromParent()
     entry.wall.removeFromParent()
+    entry.displayProxy.removeFromParent()
+    entry.wallProxy.removeFromParent()
     entries.delete(entry.slot.book.id)
   }
 
   function reconcile(next: BookSlot[], pins?: ReadonlySet<string>) {
     if (disposed) return
+    atlas?.dispose()
+    atlas = createBookAtlas(scene, next)
     const ids = new Set(next.map(slot => slot.book.id))
     for (const [id, entry] of entries) if (!ids.has(id)) remove(entry)
     targets.length = 0
@@ -177,17 +202,35 @@ export function createBooks(
         // +X 小口、-X 书脊、±Y 纸边、+Z 封面、-Z 封底。
         const mesh = new THREE.Mesh(geometry, [finish.aged ? agedCut : cut, plain, edge, plain, plain])
         const upright = new THREE.Mesh(wall, [edge, plain])
-        upright.userData.wallBook = true
+        mesh.name = `display:${id}`
+        upright.name = `wall:${id}`
+        const displayProxy = new THREE.Mesh(geometry, pickMaterial)
+        const wallProxy = new THREE.Mesh(wall, pickMaterial)
+        wallProxy.userData.wallBook = true
+        mesh.raycast = upright.raycast = () => {}
+        mesh.matrixAutoUpdate = upright.matrixAutoUpdate = false
         mesh.castShadow = quality !== 'low'
         mesh.receiveShadow = true
-        scene.add(mesh, upright)
-        entry = { mesh, wall: upright, slot, finish, key }
+        scene.add(mesh, upright, displayProxy, wallProxy)
+        entry = {
+          mesh,
+          wall: upright,
+          slot,
+          finish,
+          key,
+          index,
+          displayProxy,
+          wallProxy,
+          displayLevel: 0,
+          wallLevel: 0,
+        }
         entries.set(id, entry)
       } else {
         if (entry.key !== key) releaseJacket(entry)
-        Object.assign(entry, { slot, finish, key })
+        Object.assign(entry, { slot, finish, key, index })
       }
-      const { mesh } = entry
+      const { displayProxy: mesh, jacket } = entry
+      if (jacket) atlas.paint(index, jacket.front.canvas, jacket.spine.canvas)
       mesh.userData.slot = slot
       mesh.position.fromArray(slot.position)
       mesh.scale.set(slot.width, slot.height, slot.depth)
@@ -195,22 +238,25 @@ export function createBooks(
       if (slot.style === 'flat') mesh.rotateX(-Math.PI / 2)
       mesh.updateMatrixWorld()
       targets.push(mesh)
-      placeWall(entry.wall, slot, index, next.length)
+      placeWall(entry.wallProxy, slot, index, next.length)
     })
     invalidate()
   }
   reconcile(slots, pinIds)
 
-  function makeJacket(entry: Entry) {
+  function makeJacket(entry: Entry, level: number) {
     const {
       slot: { book },
       finish,
     } = entry
-    const front = cover(generateFrontCoverCanvas(book, detail.front), finish)
-    const spine = cover(resizeSpine(generateSpineCanvas(book), detail.spine), finish, true)
+    const width = level === 1 ? 96 : level === 2 ? Math.round(detail.front * 0.7) : detail.front
+    const spineWidth = level === 1 ? 20 : level === 2 ? Math.round(detail.spine * 0.7) : detail.spine
+    const front = cover(generateFrontCoverCanvas(book, width), finish)
+    const spine = cover(resizeSpine(generateSpineCanvas(book), spineWidth), finish, true)
+    atlas.paint(entry.index, front.canvas, spine.canvas)
     entry.mesh.material[1] = entry.wall.material[1] = spine.material
     entry.mesh.material[3] = front.material
-    entry.jacket = { front, spine, settled: false }
+    entry.jacket = { front, spine, level, settled: false }
   }
 
   function request(entry: Entry, priority: number) {
@@ -227,33 +273,64 @@ export function createBooks(
       drawRealImageOnFrontCover(jacket.front.canvas, image)
       printJacketFinish(jacket.front.canvas, entry.finish)
       drawRealImageOnSpine(jacket.spine.canvas, image)
+      atlas.paint(entry.index, jacket.front.canvas, jacket.spine.canvas)
       jacket.front.map.needsUpdate = jacket.spine.map.needsUpdate = true
       invalidate()
     })
   }
 
-  // 同一画质的两面纹理尺寸固定，RGBA8 + 完整 mip 链；一页能放下时保留全部已生成书衣。
+  // 按特写上限保守估计 RGBA8 + mip；降级时继续复用已生成的高精书衣。
   const pixels =
     detail.front * Math.round((detail.front * 860) / 600) + detail.spine * Math.round((detail.spine * 1024) / 144)
   const capacity = Math.max(1, Math.floor((detail.budgetMiB * 1024 * 1024) / ((pixels * 4 * 4) / 3)))
   const frustum = new THREE.Frustum()
   const matrix = new THREE.Matrix4()
   const position = new THREE.Vector3()
+  const clip = new THREE.Matrix4()
+  // 在 NDC 中量取投影盒的最长边，包括平放展品的透视缩短；不跟随运动降采样波动。
+  function projection(proxy: ProxyMesh) {
+    if (!frustum.intersectsObject(proxy)) return 0
+    clip.multiplyMatrices(matrix, proxy.matrixWorld)
+    let left = Infinity,
+      right = -Infinity,
+      bottom = Infinity,
+      top = -Infinity
+    for (let i = 0; i < 8; i++) {
+      position.set((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5).applyMatrix4(clip)
+      left = Math.min(left, position.x)
+      right = Math.max(right, position.x)
+      bottom = Math.min(bottom, position.y)
+      top = Math.max(top, position.y)
+    }
+    if (left > 1 || right < -1 || bottom > 1 || top < -1) return 0
+    return Math.max(right - left, top - bottom) / 2
+  }
+  function present(proxy: ProxyMesh, visual: BookMesh, level: number, index: number, batch: typeof atlas.wall) {
+    visual.visible = proxy.visible && level >= 2
+    if (visual.visible) {
+      visual.matrix.copy(proxy.matrix)
+      visual.matrixWorldNeedsUpdate = true
+    }
+    batch.set(index, proxy, proxy.visible && !visual.visible)
+  }
   function update(camera: THREE.PerspectiveCamera) {
     if (disposed) return
     camera.updateWorldMatrix(true, false)
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    const visible: { entry: Entry; score: number }[] = []
+    const visible: { entry: Entry; score: number; level: number }[] = []
     let resident = 0
     for (const entry of entries.values()) {
       if (entry.jacket) resident++
-      const { mesh, wall } = entry
-      mesh.updateMatrixWorld()
-      // 预览中的展品暂时不可见，仍保留原书位的书衣请求，放回不重新下载。
-      const target = frustum.intersectsObject(mesh) ? mesh : frustum.intersectsObject(wall) ? wall : null
-      if (!target) continue
-      position.copy(target.position).applyMatrix4(matrix)
-      visible.push({ entry, score: position.x ** 2 + position.y ** 2 })
+      const { displayProxy, wallProxy } = entry
+      displayProxy.updateMatrixWorld()
+      const display = projection(displayProxy)
+      const wall = projection(wallProxy)
+      entry.displayLevel = lod(display, entry.displayLevel)
+      entry.wallLevel = lod(wall, entry.wallLevel)
+      const level = Math.max(entry.displayLevel, entry.wallLevel)
+      if (!level) continue
+      position.copy(display >= wall ? displayProxy.position : wallProxy.position).applyMatrix4(matrix)
+      visible.push({ entry, level, score: position.x ** 2 + position.y ** 2 - level * 3 })
     }
     visible.sort((a, b) => a.score - b.score)
     const wanted = new Set(visible.slice(0, capacity).map(item => item.entry))
@@ -264,15 +341,16 @@ export function createBooks(
       }
     }
     let generated = false
-    for (const [priority, { entry }] of visible.entries()) {
+    for (const [priority, { entry, level }] of visible.entries()) {
       if (priority >= capacity) break
-      if (!entry.jacket) {
+      if (!entry.jacket || entry.jacket.level < level) {
         // 每帧最多生成一套，避免一帧绘制整页。其余任务下一帧按最新视野重排。
         if (generated) {
           invalidate()
           break
         }
-        if (resident >= capacity) {
+        if (entry.jacket) releaseJacket(entry)
+        else if (resident >= capacity) {
           for (const old of entries.values()) {
             if (old.jacket && !wanted.has(old)) {
               releaseJacket(old)
@@ -280,11 +358,19 @@ export function createBooks(
             }
           }
         }
-        makeJacket(entry)
+        makeJacket(entry, level)
         generated = true
       }
       request(entry, priority)
     }
+    for (const entry of entries.values()) {
+      const { displayProxy, wallProxy, mesh, wall, index } = entry
+      const ready = entry.jacket?.level ?? 0
+      present(displayProxy, mesh, Math.min(ready, entry.displayLevel), index, atlas.display)
+      present(wallProxy, wall, Math.min(ready, entry.wallLevel), index, atlas.wall)
+    }
+    atlas.display.flush()
+    atlas.wall.flush()
   }
 
   function dispose() {
@@ -292,6 +378,8 @@ export function createBooks(
     disposed = true
     for (const entry of entries.values()) remove(entry)
     targets.length = 0
+    atlas.dispose()
+    pickMaterial.dispose()
     wall.dispose()
     geometry.dispose()
     cut.dispose()

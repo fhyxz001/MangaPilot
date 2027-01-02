@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
   <div
     ref="dialog"
     class="preview"
-    :class="{ light: mood === 'alabaster', still }"
+    :class="{ light: mood !== 'obsidian', still }"
     :inert="returning"
     role="dialog"
     aria-modal="true"

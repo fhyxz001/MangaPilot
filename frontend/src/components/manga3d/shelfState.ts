@@ -4,9 +4,10 @@ import type { ShelfBookData, ShelfLayoutMode, ShelfSource, StageMood } from './t
 
 export type ShelfMode = ShelfLayoutMode | 'modern-bookstore'
 export type Quality = 'low' | 'standard' | 'high'
-/** 书店专用灯光和木饰面，不改变其他书架的日夜偏好。 */
+/** 沿用旧书店的偏好键，所有全屏布局共享同一套光照和木饰面。 */
 export type StoreLight = 'day' | 'afternoon' | 'night'
 export type StoreFinish = 'oak' | 'walnut' | 'ash'
+const moods: Record<StoreLight, StageMood> = { day: 'alabaster', afternoon: 'afternoon', night: 'obsidian' }
 /** 浏览位置保留在内存中，不将搜索词、作者和阅读轨迹写入持久存储。 */
 export interface Position {
   page: number
@@ -54,7 +55,7 @@ export function preferences() {
     instant = false
   let pins: ShelfBookData[] = []
   let lighting: StoreLight | undefined
-  let finish: StoreFinish = 'oak'
+  let finish: StoreFinish | undefined
   try {
     const savedMode = localStorage.getItem('mp-3d-layout-mode')
     mode =
@@ -63,7 +64,7 @@ export function preferences() {
         : (modes.find(m => m === savedMode) ?? mode)
     source = sources.find(s => s === localStorage.getItem('mp-3d-source')) ?? source
     const saved = JSON.parse(localStorage.getItem('mp-room-v1') || '{}')
-    if (saved.mood === 'obsidian' || saved.mood === 'alabaster') mood = saved.mood
+    if (saved.mood === 'obsidian' || saved.mood === 'alabaster' || saved.mood === 'afternoon') mood = saved.mood
     if (['day', 'afternoon', 'night'].includes(saved.lighting)) lighting = saved.lighting
     if (['oak', 'walnut', 'ash'].includes(saved.finish)) finish = saved.finish
     if (['low', 'standard', 'high'].includes(saved.quality)) quality = saved.quality
@@ -80,8 +81,21 @@ export function preferences() {
   } catch {
     /* 隐私模式或旧缓存不阻止浏览 */
   }
-  const storeLight: StoreLight = lighting ?? (mood === 'obsidian' ? 'night' : 'day')
-  return { mode, source, mood, quality, instant, pins, storeLight, finish }
+  const storeLight: StoreLight =
+    lighting ?? (mood === 'obsidian' ? 'night' : mood === 'afternoon' ? 'afternoon' : 'day')
+  finish ??= storeLight === 'night' ? 'walnut' : 'oak'
+  return {
+    mode,
+    source,
+    quality,
+    instant,
+    pins,
+    storeLight,
+    finish,
+    get mood() {
+      return moods[this.storeLight]
+    },
+  }
 }
 export function persist(prefs: ReturnType<typeof preferences>, fixedSource = false) {
   try {
@@ -96,7 +110,14 @@ export function persist(prefs: ReturnType<typeof preferences>, fixedSource = fal
     }))
     localStorage.setItem(
       'mp-room-v1',
-      JSON.stringify({ mood: prefs.mood, quality: prefs.quality, instant: prefs.instant, pins, lighting: prefs.storeLight, finish: prefs.finish }),
+      JSON.stringify({
+        mood: prefs.mood,
+        quality: prefs.quality,
+        instant: prefs.instant,
+        pins,
+        lighting: prefs.storeLight,
+        finish: prefs.finish,
+      }),
     )
     return true
   } catch {

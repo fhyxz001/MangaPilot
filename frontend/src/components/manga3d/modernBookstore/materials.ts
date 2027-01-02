@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import type { Quality } from '../shelfState'
+import type { Quality, StoreFinish } from '../shelfState'
+import { stageLighting } from '../stageLighting'
 import { createWoodShelfTextures } from '../shelfTextures'
 import { store, wallShelf, type BookSlot, type DisplayRegion } from './layout'
 import type { StageMood } from '../types'
@@ -125,14 +126,18 @@ function counterMap(source: HTMLCanvasElement, region: DisplayRegion, resolution
     ctx.drawImage(source, 0, 0, resolution, height)
     ctx.translate(resolution / 2, height / 2)
     ctx.scale(pixels, pixels)
-    ctx.fillStyle = '#4a2b1730'
-    ctx.shadowBlur = pixels * 0.034
-    ctx.shadowColor = '#362211b0'
+    ctx.shadowColor = '#362211cf'
     for (const slot of local) {
       const d = slot.style === 'flat' ? slot.height : slot.depth
       ctx.save()
       ctx.translate(slot.position[0] - table.x, slot.position[2] - table.z)
       ctx.rotate(-slot.rotationY)
+      // 宽而淡的环境遮蔽叠加紧贴书底的短阴影，低画质关投影后仍有落点。
+      ctx.shadowBlur = pixels * 0.045
+      ctx.fillStyle = '#4a2b1724'
+      ctx.fillRect(-slot.width / 2, -d / 2, slot.width, d)
+      ctx.shadowBlur = pixels * 0.009
+      ctx.fillStyle = '#39231632'
       ctx.fillRect(-slot.width / 2, -d / 2, slot.width, d)
       ctx.restore()
     }
@@ -162,11 +167,12 @@ function nameplate(region: DisplayRegion) {
   })
 }
 
-/** 展厅独占一套材质；日夜均使用浅橡木，夜间只调低照度及墙面明度。 */
-export function createMaterials(quality: Quality, mood: StageMood, slots: BookSlot[]) {
+/** 展厅独占材质实例，木皮来源和灯光色温与近景一致。 */
+export function createMaterials(quality: Quality, mood: StageMood, slots: BookSlot[], finish?: StoreFinish) {
+  const profile = stageLighting(mood)
   const dark = mood === 'obsidian'
   const anisotropy = { low: 1, standard: 4, high: 8 }[quality]
-  const grain = createWoodShelfTextures('alabaster', anisotropy)
+  const grain = createWoodShelfTextures(mood, anisotropy, finish)
   const source = grain.map.image as HTMLCanvasElement
   const floor = floorMap(source, anisotropy)
   const lining = shelfLining(source)
@@ -197,8 +203,8 @@ export function createMaterials(quality: Quality, mood: StageMood, slots: BookSl
       bumpScale: 0.002,
     }),
     metal: new THREE.MeshStandardMaterial({ color: 0x716e63, roughness: 0.62, metalness: 0.32 }),
-    strip: new THREE.MeshBasicMaterial({ color: dark ? 0xffdfb5 : 0xffefd1, toneMapped: false }),
-    lining: new THREE.MeshBasicMaterial({ map: lining, color: dark ? 0xe1c39e : 0xfff3de }),
+    strip: new THREE.MeshBasicMaterial({ color: profile.strip, toneMapped: false }),
+    lining: new THREE.MeshBasicMaterial({ map: lining, color: profile.lining }),
   }
   return {
     materials,

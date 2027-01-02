@@ -6,6 +6,7 @@ vi.mock('three', () => ({
   WebGLRenderer: class {
     domElement: HTMLCanvasElement
     shadowMap = {}
+    setDrawingBufferSize = vi.fn()
     getContext = () => ({ isContextLost: () => false })
     dispose = gpu.dispose
     forceContextLoss = gpu.forceContextLoss
@@ -37,9 +38,47 @@ function setup() {
   return { context, frames, runtime, mount }
 }
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+})
+it('移动期间只缩放一次，最后一次运动后补绘高清帧，释放时撤销唤醒', () => {
+  vi.useFakeTimers()
+  const { mount, frames, runtime } = setup()
+  try {
+    const { handle, layer } = mount()
+    const size = vi.mocked(handle.renderer.setDrawingBufferSize)
+    const full = Math.min(window.devicePixelRatio || 1, 1.5)
+    handle.setViewport(800, 600, 'standard')
+    expect(size).toHaveBeenLastCalledWith(800, 600, full)
+    const draw = (moving: boolean) => {
+      layer.draw.mockImplementation(() => handle.resolution(moving))
+      const entries = [...frames.values()]
+      frames.clear()
+      entries.forEach(fn => fn(performance.now()))
+    }
+    draw(true)
+    vi.advanceTimersByTime(60)
+    handle.invalidate()
+    draw(true)
+    expect(size).toHaveBeenCalledTimes(2)
+    expect(size).toHaveBeenLastCalledWith(800, 600, full * 0.75)
+    vi.advanceTimersByTime(100)
+    expect(frames.size).toBe(0)
+    vi.advanceTimersByTime(11)
+    expect(frames.size).toBe(1)
+    draw(false)
+    expect(size).toHaveBeenLastCalledWith(800, 600, full)
+    expect(vi.getTimerCount()).toBe(0)
+    handle.invalidate()
+    draw(true)
+    handle.release()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(frames.size).toBe(0)
+  } finally {
+    runtime.dispose()
+  }
 })
 it('仅主视口拥有上下文；旧层失效、异步回调和释放不会抢回画布', () => {
   const { mount, frames, context, runtime } = setup()

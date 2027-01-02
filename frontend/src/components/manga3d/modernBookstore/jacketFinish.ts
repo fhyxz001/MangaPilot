@@ -1,17 +1,21 @@
-import { bookAppearance } from '../bookAppearance'
+import { bookAppearance, printReadingMark } from '../bookAppearance'
 import { getObiPalette } from '../coverArt'
 import type { BookSlot } from './layout'
 
 /** 用书目 ID 产生稳定的随机装帧，翻页、换光和真实封面到达时沿用同一套参数。 */
 export function jacketFinish(slot: BookSlot, pinned: boolean) {
-  const { wrapped, highlight, aged, roughness, featuredBand, hasObi } = bookAppearance(slot.book)
+  const { wrapped, highlight, aged, roughness, featuredBand, hasObi, readingState } = bookAppearance(slot.book)
+  const palette = getObiPalette(slot.book)
   return {
     wrapped,
     highlight,
     aged,
     roughness,
     band: pinned ? '收藏推荐' : slot.region === 'featured' && featuredBand ? '店主精选' : hasObi ? '全新未读' : '',
-    obiInk: getObiPalette(slot.book).bg,
+    readingState,
+    obiInk: palette.bg,
+    obiText: palette.fg,
+    obiAccent: palette.accent,
   }
 }
 
@@ -39,10 +43,10 @@ export function printJacketFinish(canvas: HTMLCanvasElement, finish: Finish, spi
       ctx.fillRect(0, y + thickness, w, h * 0.005)
       ctx.fillStyle = ink
       ctx.fillRect(0, y, w, thickness)
-      ctx.fillStyle = '#efd397'
+      ctx.fillStyle = band === '全新未读' ? finish.obiAccent : '#efd397'
       ctx.fillRect(w * 0.075, y + thickness * 0.49, w * 0.23, 1)
       ctx.fillRect(w * 0.695, y + thickness * 0.49, w * 0.23, 1)
-      ctx.fillStyle = '#fff5db'
+      ctx.fillStyle = band === '全新未读' ? finish.obiText : '#fff5db'
       ctx.font = `bold ${thickness * 0.62}px serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -82,4 +86,5 @@ export function printJacketFinish(canvas: HTMLCanvasElement, finish: Finish, spi
     ctx.stroke()
   }
   ctx.restore()
+  printReadingMark(canvas, finish.readingState, spine)
 }

@@ -7,7 +7,7 @@ import { createStoreScene } from './modernBookstore/scene'
 import { createShelfRuntime } from './shelfRuntime'
 import { useShelfRuntime } from './useShelfRuntime'
 import WallEditor from './modernBookstore/WallEditor.vue'
-import type { Quality } from './shelfState'
+import type { Quality, StoreFinish } from './shelfState'
 import type { ShelfBookData, ShelfLayoutMode, StageMood } from './types'
 
 /** 复用全屏书架的选择、巡览和阅读器返回协议。 */
@@ -16,6 +16,7 @@ const props = withDefaults(
     books: ShelfBookData[]
     pinIds?: ReadonlySet<string>
     mood?: StageMood
+    finish?: StoreFinish
     quality?: Quality
     focusId?: string
     initialView?: StoreView
@@ -123,7 +124,7 @@ function build() {
       props.paused,
     )
     const saved = controls?.snapshot() ?? props.initialView
-    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds)
+    controls = scene.reconcile(slots.value, props.quality, props.mood, props.pinIds, props.finish)
     controls.hold(props.heldId)
     if (props.heldId) focus(props.heldId)
     else if (saved && (saved.region === 'overview' || sections.value.some(s => s.region === saved.region)))
@@ -135,7 +136,7 @@ function build() {
   }
 }
 onMounted(build)
-watch([slots, () => props.quality, () => props.mood], build)
+watch([slots, () => props.quality, () => props.mood, () => props.finish], build)
 watch(
   () => props.heldId,
   id => {

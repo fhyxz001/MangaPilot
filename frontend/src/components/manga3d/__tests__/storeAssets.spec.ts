@@ -37,6 +37,9 @@ beforeEach(() => {
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
     beginPath: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(),
+    arc: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     stroke: vi.fn(),
@@ -54,9 +57,10 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function setup() {
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.04, 35)
-  camera.position.set(0, 2, 10)
+function setup(far = false) {
+  const camera = new THREE.PerspectiveCamera(50, 1.7, 0.04, 35)
+  camera.position.set(0, 2.9, far ? 18 : 3.2)
+  camera.lookAt(0, 1, 0)
   const scene = new THREE.Scene()
   const request = vi.fn<CoverCache['request']>(() => vi.fn())
   const collection = createBooks(scene, slots, 'standard', vi.fn(), {
@@ -66,19 +70,53 @@ function setup() {
     setPaused: vi.fn(),
   })
   for (let i = 0; i < slots.length; i++) collection.update(camera)
-  return { camera, scene, collection, request }
+  const visual = (id: string, kind = 'display') =>
+    scene.getObjectByName(`${kind}:${id}`) as THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial[]>
+  return { camera, scene, collection, request, visual }
 }
 
+it('远景合并展台和侧柜，射线穿过图集命中独立代理，推近后仍命中原代理', () => {
+  const { camera, scene, collection, request, visual } = setup(true)
+  expect(request).not.toHaveBeenCalled()
+  const batches = scene.children.filter(
+    (node): node is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> =>
+      node instanceof THREE.Mesh && node.visible && node.material instanceof THREE.MeshStandardMaterial,
+  )
+  expect(batches).toHaveLength(2)
+  expect(batches[0].material.map).toBe(batches[1].material.map)
+  const release = vi.spyOn(batches[0].material.map!, 'dispose')
+  const ray = new THREE.Raycaster()
+  const target = collection.targets[0]
+  const wall = scene.children.find(node => node.userData.wallBook && node.userData.slot.book.id === 'a')!
+  const pick = (node: THREE.Object3D, direction: THREE.Vector3) => {
+    scene.updateMatrixWorld()
+    ray.set(node.position.clone().addScaledVector(direction, -1), direction)
+    return ray.intersectObjects(scene.children, true)[0]?.object
+  }
+  expect(visual('a').visible).toBe(false)
+  expect(pick(target, new THREE.Vector3(0, 0, -1))).toBe(target)
+  expect(pick(wall, new THREE.Vector3(-1, 0, 0))).toBe(wall)
+  camera.position.copy(target.position).z += 1
+  camera.lookAt(target.position)
+  collection.update(camera)
+  expect(visual('a').visible).toBe(true)
+  expect(pick(target, new THREE.Vector3(0, 0, -1))).toBe(target)
+  collection.dispose()
+  expect(release).toHaveBeenCalledOnce()
+})
+
 it('目录重排后同一本书仍复用展台和侧柜实体、共享书脊；按书目 ID 更新拾取数据', () => {
-  const { collection, scene, request, camera } = setup()
+  const { collection, scene, request, camera, visual } = setup()
   const { targets } = collection
   const target = targets[1]
   const wall = scene.children.find(
     node => node.userData.wallBook && node.userData.slot.book.id === 'b',
   ) as typeof target
-  const cover = target.material[3]
+  const display = visual('b')
+  const upright = visual('b', 'wall')
+  const cover = display.material[3]
   expect(cover.map).toBeTruthy()
-  expect(wall.material[1]).toBe(target.material[1])
+  expect(upright.material[1]).toBe(display.material[1])
   const { w, h, d } = bookAppearance(books[1])
   expect(target.scale.toArray()).toEqual([w / 4, h / 4, d / 4])
   const changed = { ...books[1], progress: 0.5 }
@@ -89,7 +127,9 @@ it('目录重排后同一本书仍复用展台和侧柜实体、共享书脊；�
   expect(targets[2]).toBe(target)
   expect(target.userData.slot.book).toBe(changed)
   expect(wall.userData.slot.book).toBe(changed)
-  expect(target.material[3]).toBe(cover)
+  expect(visual('b')).toBe(display)
+  expect(visual('b', 'wall')).toBe(upright)
+  expect(display.material[3]).toBe(cover)
   expect(wall.parent).toBe(scene)
   expect(request).toHaveBeenCalledTimes(books.length)
   collection.dispose()
@@ -97,30 +137,34 @@ it('目录重排后同一本书仍复用展台和侧柜实体、共享书脊；�
 })
 
 it('未读腰封随进度变化更新，书体和无关书衣不重建', () => {
-  const { collection, camera } = setup()
+  const { collection, camera, visual } = setup()
   const target = collection.targets[1]
-  const old = target.material[3]
-  const other = collection.targets[0].material[3]
+  const old = visual('b').material[3]
+  const other = visual('a').material[3]
   collection.reconcile(
     planModernBookstoreLayout(books.map(book => (book.id === 'b' ? { ...book, progress: 0 } : book))),
   )
   collection.update(camera)
   expect(collection.targets[1]).toBe(target)
-  expect(target.material[3]).not.toBe(old)
-  expect(collection.targets[0].material[3]).toBe(other)
+  expect(visual('b').material[3]).not.toBe(old)
+  expect(visual('a').material[3]).toBe(other)
   collection.dispose()
 })
 
 it('替换封面只释放旧贴图和旧请求，迟到的回调不会污染新书衣，缩页移除两处实体', () => {
-  const { collection, scene, request, camera } = setup()
-  const target = collection.targets[1]
+  const { collection, scene, request, camera, visual } = setup()
+  const target = visual('b')
   const old = target.material[3].map!
   const release = vi.spyOn(old, 'dispose')
   const index = request.mock.calls.findIndex(([url]) => url === '/b')
   const done = request.mock.calls[index][2]
   const cancel = request.mock.results[index].value
   collection.reconcile(planModernBookstoreLayout([books[0], { ...books[1], coverUrl: '/new' }]))
-  expect(scene.children).toHaveLength(4)
+  expect(scene.children.filter(node => node.userData.slot)).toHaveLength(4)
+  for (const id of ['c', 'd']) {
+    expect(scene.getObjectByName(`display:${id}`)).toBeUndefined()
+    expect(scene.getObjectByName(`wall:${id}`)).toBeUndefined()
+  }
   expect(release).toHaveBeenCalledOnce()
   expect(cancel).toHaveBeenCalledOnce()
   collection.update(camera)

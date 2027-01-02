@@ -30,7 +30,7 @@ export function mapWorkToShelfBook(work: Work, index: number): ShelfBookData {
 
 export type ShelfSource = 'local' | '115' | 'doujin'
 export type ShelfLayoutMode = 'gallery' | 'spine' | 'arc'
-export type StageMood = 'obsidian' | 'alabaster'
+export type StageMood = 'obsidian' | 'alabaster' | 'afternoon'
 export type WavePreset = 'gentle' | 'dramatic' | 'surge'
 
 export type CoverArtKind =

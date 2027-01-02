@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { StoreFinish } from './shelfState'
+import { stageLighting } from './stageLighting'
 import { createBackPanelTexture, createBrassTexture, createWoodShelfTextures } from './shelfTextures'
 import type { StageMood } from './types'
 
@@ -136,12 +138,13 @@ function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', 
 }
 
 /** 直架与弧架在 GPU 上连续变形；切换木色时重建材质并复用画布缓存。 */
-export function createCabinet(mood: StageMood, curved: boolean, anisotropy: number) {
-  const light = mood === 'alabaster'
-  const wood = createWoodShelfTextures(mood, anisotropy)
+export function createCabinet(mood: StageMood, curved: boolean, anisotropy: number, finish?: StoreFinish) {
+  const light = mood !== 'obsidian'
+  const profile = stageLighting(mood)
+  const wood = createWoodShelfTextures(mood, anisotropy, finish)
   const wall = createBackPanelTexture(mood, anisotropy)
   const brass = createBrassTexture(mood, anisotropy)
-  const washBoost = light ? 0.08 : 0.26
+  const washBoost = profile.wash
 
   const surface = new THREE.MeshStandardMaterial({
     map: wood.map,
@@ -168,8 +171,8 @@ export function createCabinet(mood: StageMood, curved: boolean, anisotropy: numb
     vertexColors: true,
   })
   const stripMat = new THREE.MeshStandardMaterial({
-    color: light ? 0xfff7ea : 0xffe8c6,
-    emissive: new THREE.Color(light ? 0xfff3de : 0xffddb0),
+    color: profile.strip,
+    emissive: new THREE.Color(profile.strip),
     emissiveIntensity: light ? 0.24 : 0.78,
     roughness: 0.4,
     side: THREE.DoubleSide,
@@ -223,7 +226,7 @@ export function createCabinet(mood: StageMood, curved: boolean, anisotropy: numb
 
 /** 创建极简 L 型拉丝铜书挡，仅在小书库非循环模式下收束左右两端书籍。 */
 export function createBookendPair(mood: StageMood, anisotropy: number) {
-  const light = mood === 'alabaster'
+  const light = mood !== 'obsidian'
   const brass = createBrassTexture(mood, anisotropy)
   const mat = new THREE.MeshStandardMaterial({
     map: brass,
@@ -271,12 +274,13 @@ export function createBookendPair(mood: StageMood, anisotropy: number) {
 
 /** 程序化中性室内软箱环境贴图（零外部 HDR 资源），为倒角木缘、书脊和拉丝铜提供克制反光。 */
 export function createRoomEnvMap(renderer: THREE.WebGLRenderer, mood: StageMood) {
-  const light = mood === 'alabaster'
+  const light = mood !== 'obsidian'
+  const profile = stageLighting(mood)
   const pmrem = new THREE.PMREMGenerator(renderer)
   pmrem.compileEquirectangularShader()
 
   const envScene = new THREE.Scene()
-  envScene.background = new THREE.Color(light ? 0xcfc9be : 0x1d1a17)
+  envScene.background = new THREE.Color(profile.backdrop)
 
   const makePanel = (
     w: number,
@@ -303,11 +307,11 @@ export function createRoomEnvMap(renderer: THREE.WebGLRenderer, mood: StageMood)
 
   const cleaners = [
     // 左前主软窗光
-    makePanel(12, 9, light ? 0xfffaf2 : 0xffe9ce, light ? 2.4 : 1.75, [-8, 4.5, 8], [0, 1, 0]),
+    makePanel(12, 9, profile.sun, light ? 2.4 : 1.75, [-8, 4.5, 8], [0, 1, 0]),
     // 右侧柔和反光板
     makePanel(10, 7, light ? 0xefe9df : 0x6f655c, light ? 1.15 : 0.85, [9, 3, 6], [0, 1, 0]),
     // 顶部灯槽漫反射
-    makePanel(14, 5, light ? 0xfffcf6 : 0xffdfb8, light ? 1.45 : 1.35, [0, 9, 1], [0, 0, 0]),
+    makePanel(14, 5, profile.strip, light ? 1.45 : 1.35, [0, 9, 1], [0, 0, 0]),
     // 地面木色微弱反射
     makePanel(16, 12, light ? 0xc3ad8f : 0x3b2c23, 0.75, [0, -5, 2], [0, 1, 0]),
   ]
@@ -340,15 +344,16 @@ export function createDaylight(scene: THREE.Scene) {
   scene.add(sky, windowLight)
   return {
     setMood(mood: StageMood, renderer?: THREE.WebGLRenderer) {
-      const light = mood === 'alabaster'
-      scene.background = new THREE.Color(light ? 0xcbc4b8 : 0x23201d)
-      sky.color.setHex(light ? 0xfefcf8 : 0xefe6da)
-      sky.groundColor.setHex(light ? 0xd8ccb8 : 0x463930)
-      sky.intensity = light ? 1.15 : 0.68
-      windowLight.color.setHex(light ? 0xfffaf0 : 0xfff0db)
-      windowLight.intensity = light ? 1.55 : 1.48
-      shadow.intensity = light ? 0.72 : 0.85
-      if (renderer) renderer.toneMappingExposure = light ? 1.0 : 0.96
+      const p = stageLighting(mood)
+      scene.background = new THREE.Color(p.backdrop)
+      sky.color.setHex(p.sky)
+      sky.groundColor.setHex(p.ground)
+      sky.intensity = p.shelfFill
+      windowLight.color.setHex(p.sun)
+      windowLight.position.set(-5.5, mood === 'afternoon' ? 4.6 : 7.2, 8.8)
+      windowLight.intensity = p.shelfKey
+      shadow.intensity = p.shelfShadow
+      if (renderer) renderer.toneMappingExposure = mood === 'obsidian' ? 0.96 : 1
     },
     dispose() {
       shadow.dispose()

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { StoreFinish } from './shelfState'
 import type { StageMood } from './types'
 
 function mulberry32(seed: number) {
@@ -34,13 +35,13 @@ function tile(canvas: HTMLCanvasElement, anisotropy: number, color = true) {
 
 // 缓存程序化离屏画布，避免切换主题时重复做百万级像素计算；每个 WebGL 实例仍独立持有 GPU 纹理。
 const woodCanvasCache = new Map<
-  StageMood,
+  StoreFinish,
   { diffuse: HTMLCanvasElement; height: HTMLCanvasElement; rough: HTMLCanvasElement }
 >()
 
 /** 同一块拼接木皮连续包覆层板与倒角前沿，同步输出漫反射、高度与木蜡油粗糙度贴图。 */
-export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
-  let cached = woodCanvasCache.get(mood)
+export function createWoodShelfTextures(_mood: StageMood, anisotropy: number, finish: StoreFinish = 'oak') {
+  let cached = woodCanvasCache.get(finish)
   if (!cached) {
     const w = 1024
     const h = 512
@@ -50,10 +51,11 @@ export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
     const diffuse = ctx.createImageData(w, h)
     const height = reliefCtx.createImageData(w, h)
     const rough = roughCtx.createImageData(w, h)
-    const rand = mulberry32(mood === 'alabaster' ? 7184 : 9241)
-    const oak = mood === 'alabaster'
-    // 日间温润白橡木，夜间烟熏胡桃木，均保持低饱和度以衬托真实封面。
-    const base = oak ? [198, 178, 152] : [92, 70, 56]
+    // 换光不换板，橡木有髓射线、胡桃木偏深、白蜡木浅且纹路较直。
+    const oak = finish === 'oak'
+    const ash = finish === 'ash'
+    const rand = mulberry32(oak ? 7184 : ash ? 3811 : 9241)
+    const base = oak ? [198, 178, 152] : ash ? [223, 211, 188] : [127, 94, 74]
     const fibers = Array.from({ length: h * 2 }, () => rand() - 0.5)
     // 横向三道柔和宽板拼接带，给整板增加真实实木家具工艺层次。
     const bands = [0, 170, 344]
@@ -74,7 +76,7 @@ export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
         const u = (x / w) * tau
         const drift =
           Math.sin(u + phaseOffset) * 4.2 + Math.sin(u * 2 + 1.8 + phaseOffset) * 2.1 + Math.sin(u * 6) * 0.42
-        const v = y + drift * Math.sin(y * 0.032 + phaseOffset) + Math.sin(3 * u + y * 0.015) * 2.0
+        const v = y + drift * (ash ? 0.42 : 1) * Math.sin(y * 0.032 + phaseOffset) + Math.sin(3 * u + y * 0.015) * 2
         const grain = Math.sin(v * 0.34 + Math.sin(v * 0.085) * 2.0 + Math.sin(u + v * 0.048))
         const line = fibers[Math.floor(v * 2 + fibers.length) % fibers.length]
         const pores = Math.max(0, line - 0.2) * (0.5 + 0.5 * Math.cos(34 * u + y))
@@ -100,7 +102,7 @@ export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
         height.data[i + 3] = 255
 
         // 导管和拼缝偏哑光，打磨木肌保留细腻缎面木蜡油反光。
-        const baseRough = oak ? 168 : 152
+        const baseRough = oak ? 168 : ash ? 183 : 152
         const rVal = clampByte(baseRough + pores * 66 - grain * 10 - (seamShade < 0 ? -36 : 0) + (rand() - 0.5) * 10)
         rough.data[i] = rough.data[i + 1] = rough.data[i + 2] = rVal
         rough.data[i + 3] = 255
@@ -110,7 +112,7 @@ export function createWoodShelfTextures(mood: StageMood, anisotropy: number) {
     reliefCtx.putImageData(height, 0, 0)
     roughCtx.putImageData(rough, 0, 0)
     cached = { diffuse: diffuseCanvas, height: reliefCanvas, rough: roughCanvas }
-    woodCanvasCache.set(mood, cached)
+    woodCanvasCache.set(finish, cached)
   }
 
   const map = tile(cached.diffuse, anisotropy, true)
@@ -135,8 +137,8 @@ export function createBackPanelTexture(mood: StageMood, anisotropy: number) {
   let canvas = backCanvasCache.get(mood)
   if (!canvas) {
     const [next, ctx] = makeCanvas(768, 768)
-    const rand = mulberry32(mood === 'alabaster' ? 1001 : 2027)
-    const light = mood === 'alabaster'
+    const light = mood !== 'obsidian'
+    const rand = mulberry32(light ? 1001 : 2027)
     ctx.fillStyle = light ? '#dcd6cc' : '#383430'
     ctx.fillRect(0, 0, 768, 768)
 
@@ -181,8 +183,8 @@ export function createBackPanelTexture(mood: StageMood, anisotropy: number) {
 /** 哑光拉丝黄铜/暗古铜纹理，用于书挡与层板极细收口线。 */
 export function createBrassTexture(mood: StageMood, anisotropy: number) {
   const [canvas, ctx] = makeCanvas(128, 128)
-  const rand = mulberry32(mood === 'alabaster' ? 6103 : 6107)
-  ctx.fillStyle = mood === 'alabaster' ? '#b89b72' : '#856b4d'
+  const rand = mulberry32(6103)
+  ctx.fillStyle = mood !== 'obsidian' ? '#b89b72' : '#856b4d'
   ctx.fillRect(0, 0, 128, 128)
   for (let y = 0; y < 128; y++) {
     const bright = rand() > 0.5
@@ -247,10 +249,10 @@ export function createPageBlockTextures(isTop: boolean): {
   if (isTop) {
     // 再生纸天/地切口：微黄米灰色调，层理比精装白纸更细密柔和。
     for (let y = 0; y < h; y += 1) {
-      const shade = 212 + Math.floor(rand() * 24)
+      const shade = 229 + Math.floor(rand() * 20)
       const isDarkLine = rand() > 0.7
       const d = isDarkLine ? 18 : 0
-      dCtx.fillStyle = `rgb(${shade - d},${shade - 6 - d},${shade - 18 - d})`
+      dCtx.fillStyle = `rgb(${shade - d},${shade - 2 - d},${shade - 6 - d})`
       dCtx.fillRect(0, y, w, 1)
 
       const bv = isDarkLine ? 96 : 152 + Math.floor(rand() * 76)
@@ -280,12 +282,13 @@ export function createPageBlockTextures(isTop: boolean): {
   } else {
     // 真实日漫小口切面：微黄再生纸 + 极克制的跨页网点/黑墨出血章节灰带。
     for (let x = 0; x < w; x += 1) {
-      const shade = 214 + Math.floor(rand() * 24)
+      const shade = 227 + Math.floor(rand() * 20)
       const isDarkLine = rand() > 0.68
       const d = isDarkLine ? 18 : 0
       const chapterTint =
         (x > 16 && x < 26) || (x > 46 && x < 62) || (x > 84 && x < 92) || (x > 106 && x < 114) ? 10 : 0
-      dCtx.fillStyle = `rgb(${shade - d - chapterTint},${shade - 6 - d - chapterTint},${shade - 17 - d - chapterTint})`
+      const value = shade - d - chapterTint
+      dCtx.fillStyle = `rgb(${value},${value - 2},${value - 6})`
       dCtx.fillRect(x, 0, 1, h)
 
       const bv = isDarkLine ? 88 : 150 + Math.floor(rand() * 80)
@@ -350,7 +353,8 @@ export function createContactAoTexture(): THREE.CanvasTexture {
       data.data[i] = 28
       data.data[i + 1] = 20
       data.data[i + 2] = 14
-      data.data[i + 3] = 255 * Math.exp(-dx * dx - dy * dy)
+      const distance = dx * dx + dy * dy
+      data.data[i + 3] = 154 * Math.exp(-distance * 4) + 101 * Math.exp(-distance)
     }
   }
   ctx.putImageData(data, 0, 0)

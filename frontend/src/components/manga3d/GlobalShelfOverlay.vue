@@ -15,6 +15,7 @@ import { loadAuthors, loadShelfPage, SHELF_PAGE_SIZE } from './catalog'
 import { positions, startAt, preferences, persist, rememberReader, type ShelfMode } from './shelfState'
 import type { StoreView } from './modernBookstore/interaction'
 import { provideShelfRuntime } from './useShelfRuntime'
+import { requestShelfFrame } from './shelfMetrics'
 import { useSceneHandoff, type BookOrigin } from './sceneHandoff'
 import ShelfIcon, { type ShelfIconName } from './ShelfIcon.vue'
 import type { ShelfBookData, ShelfLayoutMode, ShelfSource } from './types'
@@ -40,6 +41,7 @@ const modeHistory = reactive<ShelfMode[]>([])
 const prefs = reactive(preferences())
 if (props.initialSource) prefs.source = props.initialSource
 if (props.initialMode) prefs.mode = props.initialMode
+if (import.meta.env.DEV) requestShelfFrame(prefs.mode, true)
 const state = reactive({ ...(positions.get(prefs.source) ?? startAt(prefs.source)) })
 const root = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
@@ -95,7 +97,6 @@ const pendingPage = computed(() => loading.value || failed.value)
 watch([panel, touring, () => prefs.mode, books], revealControls)
 const focused = computed(() => books.value.find(book => book.id === state.focusId))
 const caption = computed(() => (prefs.mode === 'spine' && hovered.value ? null : (hovered.value ?? focused.value)))
-const themeAction = computed(() => (prefs.mood === 'alabaster' ? '切换夜间胡桃木' : '切换日间原木'))
 const visibleMode = computed(() => {
   const mode = prefs.mode
   return mode === 'gallery' || mode === 'spine' || mode === 'arc' ? mode : null
@@ -197,7 +198,11 @@ function switchSource(source: ShelfSource) {
 const sourceChoice = computed({ get: () => prefs.source, set: switchSource })
 function setMode(mode: ShelfMode, book?: ShelfBookData, back = false) {
   cancelHandoff()
-  if (mode === prefs.mode) return
+  if (mode === prefs.mode) {
+    if (import.meta.env.DEV) requestShelfFrame()
+    return
+  }
+  if (import.meta.env.DEV) requestShelfFrame(mode)
   const previous = prefs.mode
   const crossing = modern.value !== (mode === 'modern-bookstore')
   const anchor = book?.id ?? shelfRef.value?.currentBook?.()?.id ?? state.focusId
@@ -227,7 +232,10 @@ function setMode(mode: ShelfMode, book?: ShelfBookData, back = false) {
   handoff(mode, anchor, storeRef.value?.approach, commit)
 }
 function previousMode() {
-  if (destination.value) return cancelHandoff()
+  if (destination.value) {
+    if (import.meta.env.DEV) requestShelfFrame()
+    return cancelHandoff()
+  }
   const mode = modeHistory.at(-1)
   if (mode) setMode(mode, undefined, true)
 }
@@ -239,9 +247,6 @@ function toggleWalking() {
   prepareSceneSwitch()
   state.modernView = undefined
   walking.value = !walking.value
-}
-function toggleMood() {
-  prefs.mood = prefs.mood === 'alabaster' ? 'obsidian' : 'alabaster'
 }
 function go(target: number) {
   const next = Math.min(pages.value, Math.max(1, target))
@@ -432,6 +437,7 @@ onMounted(() => {
   requestAuthors()
 })
 onBeforeUnmount(() => {
+  if (import.meta.env.DEV) requestShelfFrame()
   motionPreference?.removeEventListener?.('change', syncMotion)
   clearTimeout(hideTimer)
   sequence++
@@ -450,7 +456,7 @@ onBeforeUnmount(() => {
       ref="root"
       class="global-shelf-overlay"
       :class="{
-        light: modern ? prefs.storeLight !== 'night' : prefs.mood === 'alabaster',
+        light: prefs.storeLight !== 'night',
         touring,
         'modern-scene': modern,
       }"
@@ -500,7 +506,6 @@ onBeforeUnmount(() => {
             :arrive-from="arriveFrom"
             ref="storeRef"
             v-model:walking="walking"
-            :lighting="prefs.storeLight"
             :finish="prefs.finish"
             @available="storeReady = $event"
             :books="books"
@@ -524,6 +529,7 @@ onBeforeUnmount(() => {
             :held-id="selected?.id"
             :layout-mode="visibleMode"
             :stage-mood="prefs.mood"
+            :finish="prefs.finish"
             :quality="prefs.quality"
             :focus-id="focusId"
             :books="books"
@@ -631,28 +637,24 @@ onBeforeUnmount(() => {
               </button>
             </section>
             <section v-else-if="panel === 'settings'" class="tools-panel">
-              <template v-if="modern">
-                <label class="field-item">
-                  <span>照明</span>
-                  <select v-model="prefs.storeLight">
-                    <option value="day">日间</option>
-                    <option value="afternoon">午后</option>
-                    <option value="night">深夜</option>
-                  </select>
-                </label>
-                <label class="field-item">
-                  <span>家具</span>
-                  <select v-model="prefs.finish">
-                    <option value="oak">浅橡木</option>
-                    <option value="walnut">胡桃木</option>
-                    <option value="ash">白蜡木</option>
-                  </select>
-                </label>
-                <button v-if="storeReady" class="ghost-btn compact" @click="storeRef?.openEditor()">布置书店</button>
-              </template>
-              <button v-else class="ghost-btn compact" @click="toggleMood">
-                <ShelfIcon :name="prefs.mood === 'alabaster' ? 'moon' : 'sun'" :size="16" />
-                {{ themeAction }}
+              <label class="field-item">
+                <span>照明</span>
+                <select v-model="prefs.storeLight">
+                  <option value="day">日间</option>
+                  <option value="afternoon">午后</option>
+                  <option value="night">深夜</option>
+                </select>
+              </label>
+              <label class="field-item">
+                <span>家具</span>
+                <select v-model="prefs.finish">
+                  <option value="oak">浅橡木</option>
+                  <option value="walnut">胡桃木</option>
+                  <option value="ash">白蜡木</option>
+                </select>
+              </label>
+              <button v-if="modern && storeReady" class="ghost-btn compact" @click="storeRef?.openEditor()">
+                布置书店
               </button>
               <label class="field-item">
                 <span>画质</span>
