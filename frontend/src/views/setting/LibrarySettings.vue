@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { mangaApi, type MangaSettings } from '@/api/manga'
+import { trackerApi, type TrackerSource } from '@/api/mangaTracker'
+import BackupPanel from '@/components/manga/BackupPanel.vue'
 
 /** 仅在设置页首次切换到书库选项时读取，切换标签保留未提交的编辑。 */
 const props = defineProps<{ active: boolean }>()
@@ -9,9 +11,29 @@ const targetTagsText = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
-const groups = ['目录与扫描', '元数据与封面', '下载与入库', '路径与命名'] as const
+const groups = ['目录与扫描', '元数据与封面', '下载与入库', '路径与命名', '进度同步', '备份与恢复'] as const
 const group = ref<(typeof groups)[number]>(groups[0])
 const saved = ref('')
+/** AniList 的令牌需要用户自建的客户端编号换取，编号只用于拼接授权地址，不会保存。 */
+const anilistClient = ref('')
+const anilistUrl = computed(() =>
+  /^\d{1,10}$/.test(anilistClient.value.trim())
+    ? `https://anilist.co/api/v2/oauth/authorize?client_id=${anilistClient.value.trim()}&response_type=token`
+    : '',
+)
+const trackerBusy = ref('')
+/** 成功和失败均由请求层提示，此处只管理按钮状态。 */
+async function runTracker(action: TrackerSource | 'all') {
+  if (trackerBusy.value) return
+  trackerBusy.value = action
+  try {
+    await (action === 'all' ? trackerApi.syncAll() : trackerApi.check(action))
+  } catch {
+    // 错误已由请求层展示。
+  } finally {
+    trackerBusy.value = ''
+  }
+}
 // 用提交时的快照比较，保存期间继续输入不会被误判为已保存。
 const snapshot = computed(() => JSON.stringify([settingsForm.value, libraryDirsText.value, targetTagsText.value]))
 const changed = computed(() => !!settingsForm.value && snapshot.value !== saved.value)
@@ -307,6 +329,145 @@ async function saveSettings() {
             </VCol>
           </VRow>
         </section>
+        <section v-show="group === groups[4]">
+          <p class="text-body-2 mb-4">
+            在详情页标记状态、评分，或读完一卷后，自动更新你在 Bangumi 与 AniList
+            上的收藏。只从本地写向站点；站点上更靠前的卷话进度不会被覆盖。
+          </p>
+          <VSwitch
+            v-model="settingsForm.tracker_bangumi"
+            :disabled="!settingsForm.bangumi_token?.trim()"
+            label="同步到 Bangumi"
+            color="primary"
+            density="compact"
+            hide-details
+          />
+          <p class="text-caption text-medium-emphasis mb-4">
+            使用「元数据与封面」中的 Bangumi Token，可在
+            <a href="https://next.bgm.tv/demo/access-token" target="_blank" rel="noopener noreferrer">令牌页面</a>
+            生成。
+          </p>
+          <VSwitch
+            v-model="settingsForm.tracker_anilist"
+            :disabled="!settingsForm.anilist_token?.trim()"
+            label="同步到 AniList"
+            color="primary"
+            density="compact"
+            hide-details
+          />
+          <VRow dense class="mt-1">
+            <VCol cols="12" sm="8">
+              <VTextField
+                v-model="settingsForm.anilist_token"
+                label="AniList 访问令牌"
+                type="password"
+                autocomplete="off"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="anilistClient"
+                label="AniList 客户端编号"
+                inputmode="numeric"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+          </VRow>
+          <p class="text-caption text-medium-emphasis mb-4">
+            在
+            <a href="https://anilist.co/settings/developer" target="_blank" rel="noopener noreferrer">AniList 开发者设置</a>
+            新建客户端，回调地址填 <code>https://anilist.co/api/v2/oauth/pin</code>，再把得到的编号填在右侧，
+            <a v-if="anilistUrl" :href="anilistUrl" target="_blank" rel="noopener noreferrer">前往授权并复制令牌</a>
+            <template v-else>即可出现授权链接</template>。
+          </p>
+          <div class="d-flex flex-wrap gap-2">
+            <VBtn
+              variant="tonal"
+              size="small"
+              :disabled="changed || !settingsForm.bangumi_token?.trim()"
+              :loading="trackerBusy === 'bangumi'"
+              @click="runTracker('bangumi')"
+              >测试 Bangumi</VBtn
+            >
+            <VBtn
+              variant="tonal"
+              size="small"
+              :disabled="changed || !settingsForm.anilist_token?.trim()"
+              :loading="trackerBusy === 'anilist'"
+              @click="runTracker('anilist')"
+              >测试 AniList</VBtn
+            >
+            <VBtn
+              variant="tonal"
+              size="small"
+              color="primary"
+              :disabled="changed || !(settingsForm.tracker_bangumi || settingsForm.tracker_anilist)"
+              :loading="trackerBusy === 'all'"
+              @click="runTracker('all')"
+              >同步全部漫画</VBtn
+            >
+          </div>
+          <p v-if="changed" class="text-caption mt-2 mb-0">保存设置后才能测试或同步。</p>
+        </section>
+        <section v-show="group === groups[5]">
+          <p class="text-body-2 mb-4">
+            完整备份包含书库资料、阅读进度、书签、评分、统计、追更规则、版本分组、同人志索引和系统设置。
+          </p>
+          <VRow dense>
+            <VCol cols="12" sm="6">
+              <VSwitch v-model="settingsForm.backup_enabled" label="每天自动备份" color="primary" density="compact" />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VSwitch
+                v-model="settingsForm.backup_covers"
+                label="包含封面（保留自定义封面，体积更大）"
+                color="primary"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="6">
+              <VTextField
+                v-model.number="settingsForm.backup_hour"
+                type="number"
+                min="0"
+                max="23"
+                label="备份时间（点）"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="6">
+              <VTextField
+                v-model.number="settingsForm.backup_keep"
+                type="number"
+                min="1"
+                max="90"
+                label="本地保留份数"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VSwitch v-model="settingsForm.backup_u115" label="同时上传到 115" color="warning" density="compact" />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="settingsForm.backup_u115_dir"
+                :disabled="!settingsForm.backup_u115"
+                label="115 备份目录"
+                variant="outlined"
+                density="compact"
+              />
+            </VCol>
+          </VRow>
+          <VAlert type="warning" variant="tonal" density="compact" class="mb-4">
+            备份文件含站点 Cookie、网盘授权和 API 密钥，且未加密。请妥善保管，上传网盘前确认目录未被分享。
+          </VAlert>
+          <BackupPanel v-if="group === groups[5]" />
+        </section>
       </VCardText>
       <VCardActions class="save-bar">
         <span v-if="changed" class="text-caption text-medium-emphasis" role="status">有未保存更改</span>
@@ -326,7 +487,7 @@ async function saveSettings() {
 }
 .section-picker {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   margin-bottom: 24px;
   background: rgba(var(--v-theme-on-surface), 0.05);

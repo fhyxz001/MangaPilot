@@ -16,10 +16,16 @@ IMAGE_EXTENSIONS = frozenset({
 ZIP_EXTENSIONS = frozenset({".cbz", ".zip"})
 RAR_EXTENSIONS = frozenset({".cbr", ".rar"})
 PDF_EXTENSIONS = frozenset({".pdf"})
-MANGA_ARCHIVE_EXTENSIONS = ZIP_EXTENSIONS | RAR_EXTENSIONS | PDF_EXTENSIONS
+SEVEN_ZIP_EXTENSIONS = frozenset({".7z", ".cb7"})
+# 图片漫画电子书，只读取其中的图片页，不支持文字书籍。
+EPUB_EXTENSIONS = frozenset({".epub"})
+MOBI_EXTENSIONS = frozenset({".mobi", ".azw", ".azw3"})
+MANGA_ARCHIVE_EXTENSIONS = (
+    ZIP_EXTENSIONS | RAR_EXTENSIONS | PDF_EXTENSIONS | SEVEN_ZIP_EXTENSIONS | EPUB_EXTENSIONS | MOBI_EXTENSIONS
+)
 
 _RELEASE_NOISE_PATTERNS = [
-    r"(?i)\b(?:digital|raw|web-?dl|dl版|dl|epub|mobi|cbz|cbr|zip|rar|pdf|hq|hd|uhd|4k|1080p|720p|2160p|x264|x265|hevc|av1)\b",
+    r"(?i)\b(?:digital|raw|web-?dl|dl版|dl|kepub|epub|mobi|azw3?|cbz|cbr|cb7|zip|rar|pdf|hq|hd|uhd|4k|1080p|720p|2160p|x264|x265|hevc|av1)\b",
     r"(?i)\b(?:rip|scan|scans|c[0-9]{2,3}|m[0-9]{2,3}|compressed|upscaled|ocr)\b",
     r"(?i)(?:汉化组|汉化|掃圖|扫图|自购|自扫|电子版|单行本|無修正|无修正|修正|同人誌|同人志|机翻|个人汉化|整合|合集|完結|完结|連載|连载|全[0-9一二三四五六七八九十]+[卷册话回話冊]?)",
 ]
@@ -36,6 +42,8 @@ _VOLUME_PATTERNS = [
     re.compile(r"(?:^|[\s._\-\[\(（【])(?:vol(?:ume)?\.?\s*|v)(\d+(?:\.\d+)?)(?:$|[\s._\-\]\)）】]|[^a-z0-9])", re.I),
     # 中文数字卷：第一卷 / 第十二卷
     re.compile(r"第\s*([一二两三四五六七八九十]{1,3})\s*[卷册冊]"),
+    # 卷01 / 卷 12（kzz.moe 等站点的单卷文件名）
+    re.compile(r"(?:^|[\s._\-\]\)）】])[卷册冊]\s*(\d+(?:\.\d+)?)(?:$|[\s._\-\[\(（【])"),
 ]
 
 _CHAPTER_PATTERNS = [
@@ -43,8 +51,14 @@ _CHAPTER_PATTERNS = [
     re.compile(r"(?:^|[\s._\-\[\(（【])第\s*(\d+(?:\.\d+)?)\s*[话話回章](?:$|[\s._\-\]\)）】]|[^0-9])", re.I),
     # Ch.005 / Chapter 12 / c005 / ep05 / #012
     re.compile(r"(?:^|[\s._\-\[\(（【])(?:ch(?:apter)?\.?\s*|ep\.?\s*|c|#)(\d+(?:\.\d+)?)(?:$|[\s._\-\]\)）】]|[^a-z0-9])", re.I),
+    # 话001 / 话001-010，合并发布的连载按首话编号
+    re.compile(r"(?:^|[\s._\-\]\)）】])[话話回]\s*(\d+(?:\.\d+)?)(?:\s*[-~]\s*\d+)?(?:$|[\s._\[\(（【])"),
 ]
 
+# [站点][书名]卷01：首个括号是下载站点而非作者。
+_SITE_FILE_RE = re.compile(
+    r"^\[(?:(?:kmoe|kox|koz|kzz|mox)(?:\.\w{2,5})?|vol\.moe)\]\s*\[([^\[\]]{1,120})\]\s*(.*)$", re.I
+)
 _BRACKET_RE = re.compile(r"\[([^\[\]]{1,80})\]|\(([^()]{1,80})\)|【([^【】]{1,80})】|（([^（）]{1,80})）")
 _CIRCLE_AUTHOR = re.compile(r"^([^()]+?)\s*\(([^()]+)\)$")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
@@ -253,7 +267,7 @@ def parse_doujin_name(name: str) -> tuple[str, list[tuple[str, str]]]:
     :return: 标题和命名空间标签，未识别的后缀归入其他。
     """
     path = Path(name)
-    raw = path.stem if path.suffix.lower() in MANGA_ARCHIVE_EXTENSIONS | {'.7z', '.cb7'} else path.name
+    raw = path.stem if path.suffix.lower() in MANGA_ARCHIVE_EXTENSIONS else path.name
     text = raw.translate(str.maketrans('（）【】［］', '()[][]')).strip()
     tags = []
     if event := re.match(r'^\(([^()]+)\)\s*(?=\[)', text):
@@ -301,7 +315,9 @@ def parse_manga_path(path: Path, root: Optional[Path] = None) -> ParsedMangaInfo
     - `Manga/作者名/作品名/Vol.02/` -> series=`作品名`, author=`作者名`, volume=2
     """
     is_dir = path.is_dir() if path.exists() else (path.suffix.lower() not in MANGA_ARCHIVE_EXTENSIONS)
-    raw_name = path.name if is_dir else path.stem
+    raw_name = path.name if is_dir else re.sub(r"\.kepub$", "", path.stem, flags=re.I)
+    if site := _SITE_FILE_RE.match(raw_name):
+        raw_name = f"{site[1]} {site[2]}".strip()
 
     stripped, author_hint, circle_hint, year_hint, tags_hint = _extract_brackets(raw_name)
     volume_no, chapter_no, title_after_num = _extract_number(stripped)

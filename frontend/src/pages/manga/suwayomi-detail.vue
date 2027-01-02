@@ -120,9 +120,58 @@ async function toggleRead(ch: SuwayomiChapter) {
 function openChapter(ch: SuwayomiChapter) {
   if (!manga.value) return
   void router.push({
-    path: '/manga/suwayomi/reader',
-    query: { mangaId: String(manga.value.id), chapterId: String(ch.id), title: ch.name },
+    path: '/manga/reader',
+    query: { id: ch.id, source: 'suwayomi', cid: manga.value.id, restart: ch.is_read ? '1' : undefined },
   })
+}
+
+const localBusy = ref(false)
+const localSeries = ref<number>()
+/** 单次最多提交 200 章，按目录由旧到新取，避免先入库最新几章。 */
+const IMPORT_LIMIT = 200
+const confirmImport = ref(false)
+const importable = computed(() => [...filtered.value].reverse().slice(0, IMPORT_LIMIT))
+watch([search, filter, mangaId], () => {
+  confirmImport.value = false
+})
+
+async function addLocally(action: () => Promise<{ series_id: number }>, message: string) {
+  if (localBusy.value) return
+  localBusy.value = true
+  try {
+    localSeries.value = (await action()).series_id
+    feedback(message)
+  } catch (err) {
+    feedback(getApiErrorMessage(err) || '加入本地书库失败', true)
+  } finally {
+    localBusy.value = false
+  }
+}
+function followLocally(kind: 'volume' | 'chapter') {
+  const id = mangaId.value
+  void addLocally(
+    () => api.followLocally(id, { kind, download: true }),
+    '已加入本地追更，缺少的章节会分批下载并入库',
+  )
+}
+function importChapters(rows: SuwayomiChapter[]) {
+  const id = mangaId.value
+  void addLocally(
+    () =>
+      api.importChapters(
+        id,
+        rows.map(row => row.id),
+      ),
+    `已安排 ${rows.length} 章入库，进度见任务中心`,
+  )
+}
+function importFiltered() {
+  if (!confirmImport.value) {
+    confirmImport.value = true
+    return
+  }
+  confirmImport.value = false
+  importChapters(importable.value)
 }
 
 watch(mangaId, () => {
@@ -171,6 +220,22 @@ onMounted(() => {
               @click="toggleFollow"
               >{{ manga.in_library ? '移出书架' : '加入追更' }}</VBtn
             >
+            <VMenu>
+              <template #activator="{ props: menu }">
+                <VBtn v-bind="menu" variant="tonal" prepend-icon="mdi-bookshelf" :loading="localBusy">追更并入库</VBtn>
+              </template>
+              <VList density="compact">
+                <VListItem
+                  title="按话补齐"
+                  subtitle="定时检查连载话，缺少的自动入库"
+                  @click="followLocally('chapter')"
+                />
+                <VListItem title="按卷补齐" subtitle="只处理标明卷号的章节" @click="followLocally('volume')" />
+              </VList>
+            </VMenu>
+            <VBtn v-if="localSeries" variant="text" :to="{ path: '/manga/detail', query: { id: localSeries } }"
+              >查看本地系列</VBtn
+            >
             <VBtn
               variant="text"
               prepend-icon="mdi-refresh"
@@ -209,6 +274,15 @@ onMounted(() => {
           <VTab value="read">已读</VTab>
           <VTab value="downloaded">已下载</VTab>
         </VTabs>
+        <div v-if="importable.length" class="d-flex justify-end mb-2">
+          <VBtn size="small" :variant="confirmImport ? 'flat' : 'text'" :disabled="localBusy" @click="importFiltered">{{
+            confirmImport
+              ? `确认下载 ${importable.length} 章到本地书库？`
+              : filtered.length > IMPORT_LIMIT
+                ? `将最早的 ${IMPORT_LIMIT} 章加入本地书库`
+                : `将列出的 ${filtered.length} 章加入本地书库`
+          }}</VBtn>
+        </div>
         <div v-if="!filtered.length" class="py-6 text-center">
           <span class="mp-empty-bubble">没有符合条件的章节</span>
         </div>
@@ -247,10 +321,16 @@ onMounted(() => {
           <div @click.stop>
             <MoreActions compact :label="`${ch.name} 的操作`">
               <VListItem
-                :title="ch.is_downloaded ? '已下载' : queued.has(ch.id) ? '已在下载队列' : '下载章节'"
+                :title="ch.is_downloaded ? '已下载' : queued.has(ch.id) ? '已在下载队列' : '下载到 Suwayomi'"
                 prepend-icon="mdi-download-outline"
                 :disabled="ch.is_downloaded || queued.has(ch.id) || sending.has(ch.id)"
                 @click="enqueue(ch)"
+              />
+              <VListItem
+                title="加入本地书库"
+                prepend-icon="mdi-bookshelf"
+                :disabled="localBusy"
+                @click="importChapters([ch])"
               />
               <VListItem
                 :title="ch.is_read ? '标为未读' : '标为已读'"

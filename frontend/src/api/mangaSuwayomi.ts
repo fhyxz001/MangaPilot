@@ -130,6 +130,11 @@ export const mangaSuwayomiApi = {
       `manga/suwayomi/chapters/${chapterId}/progress`,
       payload,
     ),
+  /** 绑定或建立本地系列，缺少的章节会逐个下载并入库。 */
+  followLocally: (mangaId: number, options: { kind: 'volume' | 'chapter'; download: boolean }) =>
+    api.post<{ series_id: number; created: boolean }>(`manga/suwayomi/manga/${mangaId}/follow`, options),
+  importChapters: (mangaId: number, chapter_ids: number[]) =>
+    api.post<{ series_id: number; queued: number }>(`manga/suwayomi/manga/${mangaId}/import`, { chapter_ids }),
   getDownloads: () => api.get<SuwayomiDownloadStatus>('manga/suwayomi/downloads'),
   enqueueDownloads: (chapter_ids: number[]) =>
     api.post<{ state: string; enqueued: number }>('manga/suwayomi/downloads/enqueue', { chapter_ids }),

@@ -94,6 +94,50 @@ class MangaSettings(BaseModel):
         default="",
         description="可选的 Bangumi Personal Access Token（提高配额与 R18/受限条目可访问性）",
     )
+    # 阅读状态、评分与卷话进度回写
+    tracker_bangumi: bool = Field(
+        default=False,
+        description="阅读状态、评分或读完变更后回写到 Bangumi，需要具有写权限的个人令牌",
+    )
+    tracker_anilist: bool = Field(
+        default=False,
+        description="阅读状态、评分或读完变更后回写到 AniList",
+    )
+    anilist_token: str = Field(
+        default="",
+        max_length=4000,
+        description="AniList 个人访问令牌，仅用于进度回写",
+    )
+    # 完整备份
+    backup_enabled: bool = Field(
+        default=False,
+        description="每天自动创建一次完整备份",
+    )
+    backup_hour: int = Field(
+        default=3,
+        ge=0,
+        le=23,
+        description="每日自动备份的小时（0-23）",
+    )
+    backup_keep: int = Field(
+        default=7,
+        ge=1,
+        le=90,
+        description="本地最多保留的完整备份份数",
+    )
+    backup_covers: bool = Field(
+        default=False,
+        description="备份包含封面缓存；关闭时普通封面可重新生成，自定义封面不会保留",
+    )
+    backup_u115: bool = Field(
+        default=False,
+        description="创建后上传到 115 网盘。备份包含站点与网盘凭据，默认关闭",
+    )
+    backup_u115_dir: str = Field(
+        default="/MangaPilot备份",
+        max_length=512,
+        description="115 网盘中的备份目录",
+    )
     auto_sync_comicinfo: bool = Field(
         default=True,
         description="匹配或修改元数据后是否自动回写 ComicInfo.xml",

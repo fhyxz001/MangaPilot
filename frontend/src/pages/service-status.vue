@@ -2,6 +2,7 @@
 import ThemeLogoMark from '@/components/misc/ThemeLogoMark.vue'
 import router from '@/router'
 import { getInitializationState } from '@/utils/initialization'
+import { listOffline } from '@/utils/offlineBooks'
 import { useTheme } from 'vuetify'
 
 const SERVICE_STATUS_RETRY_MS = 1500
@@ -26,8 +27,15 @@ async function checkServiceStatus() {
   }
 }
 
+/** 已下载的漫画不需要服务端即可阅读。 */
+const downloaded = ref(0)
 onMounted(() => {
   void checkServiceStatus()
+  listOffline()
+    .then(books => {
+      downloaded.value = books.length
+    })
+    .catch(() => undefined)
 })
 
 onBeforeUnmount(() => {
@@ -61,6 +69,9 @@ onBeforeUnmount(() => {
           <VIcon icon="mdi-information-outline" size="16" />
           <span>{{ t('serviceStatus.automatic') }}</span>
         </div>
+        <VBtn v-if="downloaded" variant="tonal" class="mt-4" to="/manga/history?view=offline"
+          >阅读已下载的 {{ downloaded }} 卷</VBtn
+        >
       </VCard>
       <p class="service-status-copyright">MangaPilot · {{ new Date().getFullYear() }}</p>
     </section>

@@ -7,6 +7,28 @@ const route = useRoute()
 const router = useRouter()
 
 const comicId = computed(() => String(route.query.id || ''))
+const followOpen = ref(false)
+const followKind = ref<'volume' | 'chapter'>('volume')
+const followDownload = ref(false)
+const following = ref(false)
+const followError = ref('')
+const followedSeries = ref<number>()
+
+/** 书库中没有的作品会先建立系列，再按站点搜索规则检查资源。 */
+async function follow() {
+  if (following.value) return
+  following.value = true
+  followError.value = ''
+  try {
+    const result = await exploreApi.follow(comicId.value, { kind: followKind.value, download: followDownload.value })
+    followedSeries.value = result.series_id
+    followOpen.value = false
+  } catch (cause) {
+    followError.value = getApiErrorMessage(cause) || '加入追更失败，请稍后重试'
+  } finally {
+    following.value = false
+  }
+}
 const detail = ref<ExploreComicDetail | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -109,6 +131,8 @@ function searchManga(keyword?: string) {
 }
 
 watch(comicId, () => {
+  followedSeries.value = undefined
+  followOpen.value = false
   loadDetail()
 })
 
@@ -120,6 +144,25 @@ onMounted(loadDetail)
     <div class="detail-toolbar">
       <VBtn variant="text" prepend-icon="mdi-arrow-left" @click="goBack">返回探索</VBtn>
       <div class="detail-toolbar__actions">
+        <VBtn
+          v-if="followedSeries"
+          variant="tonal"
+          size="small"
+          prepend-icon="mdi-check"
+          :to="{ path: '/manga/detail', query: { id: followedSeries } }"
+        >
+          已追更，查看系列
+        </VBtn>
+        <VBtn
+          v-else-if="detail?.title"
+          color="primary"
+          variant="tonal"
+          size="small"
+          prepend-icon="mdi-bell-outline"
+          @click="followOpen = true"
+        >
+          一键追更
+        </VBtn>
         <VBtn
           v-if="detail?.title"
           color="primary"
@@ -308,6 +351,41 @@ onMounted(loadDetail)
     </template>
 
     <p v-else class="text-body-2 text-medium-emphasis pa-6 text-center">未找到漫画信息</p>
+
+    <VDialog v-model="followOpen" max-width="460">
+      <VCard>
+        <VCardTitle>追更《{{ detail?.title }}》</VCardTitle>
+        <VCardText>
+          <p class="text-body-2 mb-4">
+            加入后每 6 小时在已配置的站点搜索一次。书库中没有这部作品时会先建立系列，下载入库后自动归入。
+          </p>
+          <VSelect
+            v-model="followKind"
+            label="追更单位"
+            :items="[
+              { title: '单行本', value: 'volume' },
+              { title: '连载话', value: 'chapter' },
+            ]"
+            density="compact"
+            hide-details
+          />
+          <VSwitch
+            v-model="followDownload"
+            label="找到匹配资源后自动下载"
+            color="warning"
+            density="compact"
+            hide-details
+            class="mt-2"
+          />
+          <VAlert v-if="followError" type="error" variant="tonal" density="compact" class="mt-3">{{ followError }}</VAlert>
+        </VCardText>
+        <VCardActions>
+          <VSpacer />
+          <VBtn variant="text" @click="followOpen = false">取消</VBtn>
+          <VBtn color="primary" variant="flat" :loading="following" @click="follow">开始追更</VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
   </div>
 </template>
 

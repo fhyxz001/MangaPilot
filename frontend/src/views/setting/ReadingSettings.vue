@@ -77,7 +77,9 @@ function save() {
           />
         </VCol>
       </VRow>
-      <VSwitch v-model="form.rtl" :disabled="form.mode === 'scroll'" label="从右向左阅读" />
+      <VSwitch v-model="form.rtl" :disabled="form.mode === 'scroll'" label="从右向左阅读" hide-details />
+      <VSwitch v-model="form.cover" :disabled="form.mode !== 'double'" label="双页时封面单独成页" hide-details />
+      <VSwitch v-model="form.crop" :disabled="form.mode === 'scroll'" label="自动裁去白边" />
       <VAlert v-if="failed" type="error">无法保存偏好，请允许本地存储后重试。</VAlert>
       <div class="d-flex flex-wrap align-center gap-3">
         <VBtn variant="flat" :disabled="!dirty" @click="save">保存阅读偏好</VBtn>

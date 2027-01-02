@@ -5,6 +5,7 @@ import VersionHub from '@/components/manga/VersionHub.vue'
 import BatchRename from '@/components/manga/BatchRename.vue'
 import LocalDeleteDialog from '@/components/manga/LocalDeleteDialog.vue'
 import SeriesBinding from '@/components/manga/SeriesBinding.vue'
+import SeriesMark from '@/components/manga/SeriesMark.vue'
 import SeriesRadarChart from '@/components/manga/SeriesRadarChart.vue'
 import { mangaU115Api } from '@/api/mangaU115'
 import { readerApi, type SeriesProgress } from '@/api/mangaReader'
@@ -663,6 +664,7 @@ onBeforeUnmount(() => {
                 >查找资源</VBtn
               >
             </template>
+            <SeriesMark :series-id="series.id" />
             <MangaFollow :series-id="series.id" />
             <MoreActions label="管理系列" wide>
               <VListItem title="编辑元数据" prepend-icon="mdi-pencil-outline" @click="openEdit" />
@@ -1246,7 +1248,8 @@ onBeforeUnmount(() => {
         <VDivider />
         <VCardText>
           <p class="text-caption text-medium-emphasis mb-2">
-            兼容 Komga / Kavita / LocalViewer。CBZ/ZIP 会直接写入归档根目录，RAR/PDF 会写入 sidecar 文件。
+            兼容 Komga / Kavita / LocalViewer。CBZ/ZIP 会直接写入归档根目录，RAR、7z、PDF、EPUB、MOBI 会写入
+            sidecar 文件。
           </p>
           <VAlert v-if="ciError" type="error" variant="tonal" density="compact" class="mb-2">
             {{ ciError }}

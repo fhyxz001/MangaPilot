@@ -53,6 +53,10 @@ def save_series(series_id: int, payload: Preference, user: Any = _User) -> Envel
     data = store.preference(user.id, series_id, payload.model_dump(exclude_unset=True))
     if data is None:
         raise HTTPException(404, "该漫画已移出书架")
+    if payload.model_fields_set & {"status", "rating"}:
+        from app.startup.composition.manga_tracker import notify
+
+        notify(user.id, series_id)
     return Envelope(success=True, data=data)
 
 
@@ -108,7 +112,9 @@ def _authenticate(request: Request) -> None:
 
 
 _MIME = {"cbz": "application/vnd.comicbook+zip", "zip": "application/zip", "cbr": "application/vnd.comicbook-rar",
-         "rar": "application/vnd.rar", "pdf": "application/pdf"}
+         "rar": "application/vnd.rar", "pdf": "application/pdf", "7z": "application/x-7z-compressed",
+         "cb7": "application/x-cb7", "epub": "application/epub+zip", "mobi": "application/x-mobipocket-ebook",
+         "azw": "application/vnd.amazon.ebook", "azw3": "application/vnd.amazon.ebook"}
 _FILES = (MangaItem.missing.is_(False), MangaItem.removed_at.is_(None), MangaItem.is_corrupt.is_(False),
           ~MangaItem.file_path.startswith(f"{DOUJIN_ROOT.as_posix()}/"),
           MangaItem.availability == "available",

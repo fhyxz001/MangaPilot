@@ -22,8 +22,7 @@ from PIL import Image
 from app.application.manga.comicinfo import COMICINFO_FILENAME, build_comicinfo_xml
 from app.application.manga.parser import (
     IMAGE_EXTENSIONS,
-    PDF_EXTENSIONS,
-    RAR_EXTENSIONS,
+    MANGA_ARCHIVE_EXTENSIONS,
     ZIP_EXTENSIONS,
     natural_sort_key,
 )
@@ -40,7 +39,7 @@ _COVER_NAME_RE = re.compile(r"^(?:cover|folder|poster|000?0)\.[^.]+$", re.I)
 class ArchiveInspection:
     """单个漫画文件或图片文件夹的检查结果。"""
 
-    file_format: str  # cbz / zip / rar / cbr / pdf / folder
+    file_format: str  # cbz / zip / rar / cbr / 7z / cb7 / pdf / epub / mobi / azw / azw3 / folder
     page_count: int = 0
     is_corrupt: bool = False
     corrupt_reason: Optional[str] = None
@@ -54,17 +53,7 @@ def detect_format(path: Path) -> Optional[str]:
     if path.is_dir():
         return "folder"
     ext = path.suffix.lower()
-    if ext == ".cbz":
-        return "cbz"
-    if ext == ".zip":
-        return "zip"
-    if ext == ".cbr":
-        return "cbr"
-    if ext == ".rar":
-        return "rar"
-    if ext == ".pdf":
-        return "pdf"
-    return None
+    return ext[1:] if ext in MANGA_ARCHIVE_EXTENSIONS else None
 
 
 def _is_image_name(name: str) -> bool:
@@ -93,7 +82,7 @@ def is_manga_image_folder(folder: Path, *, min_images: int = 1) -> bool:
         try:
             has_other_content = any(
                 (p.is_dir() and not p.name.startswith("."))
-                or (p.is_file() and p.suffix.lower() in (ZIP_EXTENSIONS | RAR_EXTENSIONS | PDF_EXTENSIONS))
+                or (p.is_file() and p.suffix.lower() in MANGA_ARCHIVE_EXTENSIONS)
                 for p in folder.iterdir()
             )
         except OSError:
@@ -281,7 +270,7 @@ def _extract_archive_with_cli(archive: Path, dest_dir: Path) -> tuple[bool, str]
             return True, "ok"
         return False, (proc.stderr or proc.stdout or "bsdtar 解压失败").strip()[:300]
 
-    return False, "系统未安装 unar / 7z / bsdtar，无法解压 rar/cbr"
+    return False, "系统未安装 unar / 7z / bsdtar，无法解压 rar/cbr/7z/cb7"
 
 
 def _extract_pdf_cover(pdf_path: Path, source_key: str) -> Optional[str]:
@@ -360,6 +349,55 @@ def _count_pdf_pages(pdf_path: Path) -> tuple[int, Optional[str]]:
     except OSError:
         pass
     return 0, None
+
+
+def _inspect_paged(
+    path: Path,
+    fmt: str,
+    content_hash: str,
+    source_key: str,
+    *,
+    extract_cover: bool,
+    verify_crc: bool,
+) -> ArchiveInspection:
+    """
+    通过阅读器检查 7z、EPUB 与 MOBI 系列格式，页数和首页与实际阅读保持一致。
+
+    :param path: 漫画文件路径
+    :param fmt: 已识别的格式
+    :param content_hash: 快速内容指纹
+    :param source_key: 封面缓存键
+    :param extract_cover: 是否生成封面缩略图
+    :param verify_crc: 是否对 EPUB 执行完整 CRC 校验
+    :return: 检查结果；无法读取时标记为损坏并附原因
+    """
+    # 阅读器依赖本模块的格式识别，延迟导入避免循环。
+    from app.application.manga.reader import ReaderError, read_book
+
+    def corrupt(reason: str, pages: int = 0) -> ArchiveInspection:
+        """
+        构造带原因的损坏结果。
+        """
+        return ArchiveInspection(file_format=fmt, page_count=pages, is_corrupt=True,
+                                 corrupt_reason=reason[:300], content_hash=content_hash)
+
+    try:
+        total = read_book(str(path))[0]
+        _, first, mime, _ = read_book(str(path), 1)
+    except ReaderError as error:
+        reason = str(error)
+        return corrupt("归档内未找到任何图片" if "没有可阅读的图片" in reason else reason)
+    if verify_crc and fmt == "epub":
+        with zipfile.ZipFile(path) as archive:
+            if bad := archive.testzip():
+                return corrupt(f"CRC 校验失败：{bad}", total)
+    return ArchiveInspection(
+        file_format=fmt,
+        page_count=total,
+        content_hash=content_hash,
+        cover_filename=_save_cover_bytes(first, source_key, ext=f".{mime.rsplit('/', 1)[-1]}") if extract_cover else None,
+        resolution=image_resolution(io.BytesIO(first)),
+    )
 
 
 def inspect_manga(
@@ -512,6 +550,9 @@ def inspect_manga(
             cover_filename=cover_filename,
         )
 
+    if fmt != "folder":
+        return _inspect_paged(path, fmt, content_hash, source_key, extract_cover=extract_cover, verify_crc=verify_crc)
+
     # folder
     images = list_folder_images(path, recursive=False)
     if not images:
@@ -629,7 +670,7 @@ def convert_to_cbz(
     create_copy: bool = False,
 ) -> tuple[bool, str, int]:
     """
-    将 zip / rar / cbr / pdf / 图片文件夹转换为标准扁平 CBZ（原子写入）。
+    将 zip / rar / cbr / 7z / cb7 / pdf / epub / mobi / 图片文件夹转换为标准扁平 CBZ（原子写入）。
     返回 (success, message, page_count)。
     """
     fmt = detect_format(source)
@@ -654,7 +695,7 @@ def convert_to_cbz(
                 ci_file = source / COMICINFO_FILENAME
                 if ci_file.is_file():
                     existing_comicinfo = ci_file.read_bytes()
-            elif fmt in {"cbz", "zip", "rar", "cbr"}:
+            elif fmt in {"cbz", "zip", "rar", "cbr", "7z", "cb7"}:
                 ok, msg = _extract_archive_with_cli(source, work_dir)
                 if not ok:
                     tmp_path.unlink(missing_ok=True)
@@ -698,6 +739,14 @@ def convert_to_cbz(
                 expected, error = _count_pdf_pages(source)
                 if error or (expected and expected != len(images)):
                     raise ValueError(error or "PDF 转换前后页数不一致")
+            else:
+                # 电子书的图片顺序由目录决定，按阅读顺序逐页导出。
+                from app.application.manga.reader import read_book
+
+                for number in range(1, read_book(str(source))[0] + 1):
+                    _, data, mime, _ = read_book(str(source), number)
+                    (work_dir / f"{number:05d}.{mime.rsplit('/', 1)[-1]}").write_bytes(data)
+                images = list_folder_images(work_dir, recursive=False)
 
             if not images:
                 tmp_path.unlink(missing_ok=True)

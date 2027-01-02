@@ -24,6 +24,8 @@ from app.startup.composition import manga_updates
 
 _lock = threading.RLock()
 _LIMIT = 10000
+_ONLINE_BATCH = 10
+_ONLINE_PENDING = "Suwayomi 下载中"
 
 
 class FollowError(ValueError):
@@ -45,12 +47,17 @@ class FollowRule(BaseModel):
     hours: int = Field(6, ge=1, le=168, description="检查间隔（小时）")
     keyword: str = Field("", max_length=180, description="额外认可的准确书名")
     include: str = Field("", max_length=80, description="资源标题必须包含的版本关键词")
+    online: bool = Field(False, description="通过已绑定的 Suwayomi 在线漫画检查缺号和更新")
+    suwayomi_id: int = Field(0, ge=0, description="绑定的 Suwayomi 漫画编号，零表示未绑定")
+    suwayomi_title: str = Field("", max_length=300, description="绑定漫画的标题和来源，仅用于展示")
 
     @model_validator(mode="after")
     def validate_download(self):
-        """未开启联网搜索时禁止自动提交。"""
-        if self.download and not self.search:
-            raise FollowError("自动下载需要开启站点搜索")
+        """未开启联网搜索时禁止自动提交，在线检查必须先绑定漫画。"""
+        if self.online and not self.suwayomi_id:
+            raise FollowError("请先绑定 Suwayomi 在线漫画")
+        if self.download and not (self.search or self.online):
+            raise FollowError("自动下载需要开启站点搜索或 Suwayomi 在线源")
         return self
 
 
@@ -301,6 +308,82 @@ def _download(sid: int, revision: str, rule: FollowRule, choices: dict) -> int:
     return added
 
 
+def release(sid: int, number: int) -> None:
+    """
+    在线下载结束后移除占位：成功时由在库编号判断，失败时允许下一轮重试。
+
+    :param sid: 系列编号
+    :param number: 卷号或话号
+    """
+    with _lock:
+        data = _read()
+        pending = data.get(str(sid), {}).get("pending", {})
+        if pending.get(str(number)) == _ONLINE_PENDING:
+            del pending[str(number)]
+            _write(data)
+
+
+def _stale_online(sid: int, pending: dict[str, str]) -> set[str]:
+    """
+    找出任务已取消但仍保留占位的编号，使其可以重新下载。
+
+    :param sid: 系列编号
+    :param pending: 尚未入库的占位记录
+    :return: 没有对应活动任务的编号
+    """
+    waiting = {k for k, status in pending.items() if status == _ONLINE_PENDING}
+    if not waiting:
+        return set()
+    with SessionFactory() as db:
+        rows = db.scalars(select(MangaTask).where(
+            MangaTask.kind == "suwayomi",
+            MangaTask.status.in_(["queued", "running", "pausing", "paused", "cancelling"]),
+        ))
+        active = {str(t.payload.get("number")) for t in rows if t.payload.get("sid") == sid}
+    return waiting - active
+
+
+def _online(sid: int, revision: str, rule: FollowRule, skipped: set[int]) -> dict[str, Any]:
+    """
+    比对 Suwayomi 在线目录；允许自动下载时把缺少的章节逐个加入任务队列。
+
+    :param sid: 系列编号
+    :param revision: 发起检查时的规则版本，变化后不再提交
+    :param rule: 当前追更规则
+    :param skipped: 在库、等待下载或本轮已由站点提交的编号
+    :return: 新发现的编号、展示条目和提交数量
+    :raises FollowError: Suwayomi 未启用、无法连接或漫画已移除
+    """
+    from app.application.manga.suwayomi import SuwayomiError
+    from app.startup.composition.manga_suwayomi import discover, queue_import
+
+    checkpoint(stage="online", current_title=rule.suwayomi_title)
+    try:
+        found = discover(rule.suwayomi_id, rule.kind, rule.include, rule.total)
+    except SuwayomiError as exc:
+        raise FollowError(f"Suwayomi 检查失败：{exc}") from exc
+    fresh = {n: chapter for n, chapter in found.items() if n not in skipped}
+    hits = [{"number": n, "title": chapter["name"][:250], "site": "Suwayomi"} for n, chapter in list(fresh.items())[:20]]
+    batch = dict(list(fresh.items())[:_ONLINE_BATCH]) if rule.download else {}
+    if batch:
+        with _lock:
+            data = _read()
+            row = data.get(str(sid), {})
+            if row.get("revision") != revision:
+                batch = {}
+            else:
+                row["pending"].update({str(n): _ONLINE_PENDING for n in batch})
+                _write(data)
+    # 任务队列有自己的锁，必须在释放追更锁之后提交。
+    for n, chapter in batch.items():
+        try:
+            queue_import(sid, chapter, rule.kind, n)
+        except Exception:
+            release(sid, n)
+            raise
+    return {"numbers": list(fresh), "hits": hits, "added": len(batch)}
+
+
 def check(sid: int, revision: str) -> dict[str, Any]:
     """执行单系列检查；网络失败保存可读状态，下一周期继续检查。"""
     with _lock:
@@ -311,14 +394,14 @@ def check(sid: int, revision: str) -> dict[str, Any]:
     result: dict[str, Any] = {"hits": [], "added": 0, "error": None, "warning": None}
     deadline = time.time() + rule.hours * 3600 if rule.enabled else None
     pending = None
+    numbers: list[int] = []
     try:
         series, owned = _library(sid, rule.kind)
         if series["created"] != row["created"]:
             raise SeriesRemoved("原系列已移除")
         # 保留原始待补记录供通知比对，结束时再从最新状态清理已入库项。
         pending = {k: v for k, v in row["pending"].items() if int(k) not in owned}
-        choices = {}
-        if rule.search:
+        if rule.search or rule.online:
             if not rule.total and series["subject"] and series["source"] in SOURCES:
                 try:
                     from app.application.manga.metadata import get_metadata_candidate
@@ -328,15 +411,31 @@ def check(sid: int, revision: str) -> dict[str, Any]:
                     if count and 0 < int(count) <= _LIMIT:
                         result["published"] = int(count)
                 except Exception:
-                    result["warning"] = "出版数据刷新失败，继续按本地编号和站点搜索检查"
+                    result["warning"] = "出版数据刷新失败，继续按本地编号和在线结果检查"
+        taken: set[int] = set()
+        if rule.search:
             checkpoint(stage="search", current_title=series["title"])
             choices = _search(series, rule, owned, pending)
+            numbers.extend(choices)
             result["hits"] = [
                 {"number": n, "title": item.title[:250], "site": item.site_name}
                 for n, item in list(choices.items())[:20]
             ]
             if rule.download and choices:
-                result["added"] = _download(sid, revision, rule, choices)
+                try:
+                    result["added"] = _download(sid, revision, rule, choices)
+                    # 站点每轮只提交前三项，其余缺号仍可由在线源补齐。
+                    taken = set(list(choices)[:3])
+                except FollowError as exc:
+                    if not rule.online:
+                        raise
+                    result["warning"] = f"{exc}；已改由 Suwayomi 补齐"
+        if rule.online:
+            stale = _stale_online(sid, pending)
+            online = _online(sid, revision, rule, owned | {int(k) for k in pending if k not in stale} | taken)
+            numbers.extend(n for n in online["numbers"] if n not in numbers)
+            result["hits"] = [*result["hits"], *online["hits"]][:20]
+            result["added"] += online["added"]
     except TaskInterrupted:
         raise
     except SeriesRemoved:
@@ -352,7 +451,7 @@ def check(sid: int, revision: str) -> dict[str, Any]:
             if _read().get(str(sid), {}).get("revision") != revision:
                 return {"status": "skipped_unsupported"}
         # 渠道转发可能访问网络，避免占用下载锁；下载失败也保留已发现的资源。
-        manga_updates.record(sid, series, row, result, list(choices), owned)
+        manga_updates.record(sid, series, row, result, numbers, owned)
     with _lock:
         data = _read()
         if data.get(str(sid), {}).get("revision") == revision:

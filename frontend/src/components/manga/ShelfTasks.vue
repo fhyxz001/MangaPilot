@@ -16,6 +16,9 @@ const kinds: Record<string, string> = {
   follow: '追更与缺卷检查',
   transfer115: '115 迁移',
   index115: '115 索引同步',
+  suwayomi: '在线章节入库',
+  tracker: '阅读进度同步',
+  backup: '完整备份',
 }
 const scrapeStatusLabels: Record<string, string> = {
   matched: '已匹配',

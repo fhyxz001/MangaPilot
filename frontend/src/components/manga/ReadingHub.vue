@@ -4,6 +4,8 @@ import { social, type ShelfEntry, type HistoryEntry } from '@/api/mangaSocial'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
 import MangaCoverCard from './MangaCoverCard.vue'
+import OfflineShelf from './OfflineShelf.vue'
+import ReadingStats from './ReadingStats.vue'
 import ShelfGrid from './ShelfGrid.vue'
 import ShelfPager from './ShelfPager.vue'
 
@@ -11,7 +13,11 @@ const sections = [
   ['history', '阅读历史'],
   ['all', '我的书单'],
   ['recommend', '推荐'],
+  ['stats', '阅读统计'],
+  ['offline', '已下载'],
 ]
+/** 这些分类由独立组件读取自己的数据，已下载列表在断网时也要可用。 */
+const standalone = new Set(['stats', 'offline'])
 const statuses = [
   ['all', '全部标记'],
   ['want', '想读'],
@@ -45,6 +51,11 @@ let sequence = 0
 let active = false
 async function load(next = page.value) {
   const seq = ++sequence
+  if (standalone.has(view.value)) {
+    loading.value = false
+    error.value = ''
+    return
+  }
   page.value = next
   loading.value = true
   error.value = ''
@@ -168,7 +179,9 @@ async function copyAddress() {
         aria-label="加载阅读面板"
       />
       <VCardText>
-        <VAlert v-if="error" type="error" variant="tonal"
+        <ReadingStats v-if="view === 'stats'" />
+        <OfflineShelf v-else-if="view === 'offline'" />
+        <VAlert v-else-if="error" type="error" variant="tonal"
           >{{ error }}<VBtn variant="text" @click="load()">重试</VBtn></VAlert
         >
         <div v-else-if="view === 'opds'" class="opds">
@@ -178,7 +191,7 @@ async function copyAddress() {
           </h3>
           <p>
             使用支持 OPDS-PSE 的阅读器可逐页阅读本地漫画和图片目录，无需下载整卷。普通 OPDS 阅读器可下载原始
-            CBZ、ZIP、CBR、RAR、PDF 文件。目录不包含同人志和 115 云书架。
+            CBZ、ZIP、CBR、RAR、7Z、CB7、PDF、EPUB、MOBI、AZW3 文件。目录不包含同人志和 115 云书架。
           </p>
           <VTextField
             label="OPDS 目录地址"
@@ -320,7 +333,7 @@ async function copyAddress() {
 }
 .reading-sections {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .reading-sections button {
   min-height: 48px;

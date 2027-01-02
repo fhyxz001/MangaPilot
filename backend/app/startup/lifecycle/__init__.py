@@ -351,11 +351,14 @@ def prepare_database_component(app: FastAPI) -> None:
     """
     # Alembic 及全部 ORM 元数据只在 lifespan 真正启动时加载，create_app/import 阶段
     # 继续保持不建库、不加载迁移运行时的纯 ASGI 结构语义。
+    from app.startup.composition.manga_backup import apply_pending_restore
     from app.startup.initializers.database import (
         prepare_database,
         verify_database_revision,
     )
 
+    # 已安排的恢复必须在迁移之前完成，旧版本备份随后按正常流程升级。
+    apply_pending_restore()
     prepare_database()
     verify_database_revision()
     get_application_health(app).mark_database_ready()

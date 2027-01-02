@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import tempfile
@@ -37,6 +38,7 @@ from app.application.manga.parser import (
     sanitize_filename,
 )
 from app.application.manga.progress import TaskInterrupted, checkpoint
+from app.application.manga.reader import read_book
 from app.application.manga.scanner import discover_manga_entries, index_paths, recompute_duplicates
 from app.application.manga.settings import MangaSettings, load_manga_settings
 from app.db.models.manga import MangaIngestRecord, MangaItem, MangaSeries
@@ -259,14 +261,14 @@ def _validate_unit(path: Path) -> bool:
                 if Path(entry.filename).suffix.lower() in IMAGE_EXTENSIONS and not Path(entry.filename).name.startswith("._"):
                     with archive.open(entry) as page, Image.open(page) as image:
                         image.verify()
-    elif fmt in {"rar", "cbr"}:
+    elif fmt in {"rar", "cbr", "7z", "cb7"}:
         with tempfile.TemporaryDirectory(prefix="manga-verify-") as tmp:
             ok, message = _extract_archive_with_cli(path, Path(tmp))
             if not ok:
                 raise ValueError(message)
             images = [p for p in Path(tmp).rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS]
             if len(images) != inspection.page_count:
-                raise ValueError("RAR 解包前后图片数量不一致")
+                raise ValueError("归档解包前后图片数量不一致")
             for page in images:
                 with Image.open(page) as image:
                     image.verify()
@@ -275,6 +277,10 @@ def _validate_unit(path: Path) -> bool:
             if page.suffix.lower() in IMAGE_EXTENSIONS:
                 with Image.open(page) as image:
                     image.verify()
+    elif fmt != "pdf":
+        for number in range(1, inspection.page_count + 1):
+            with Image.open(io.BytesIO(read_book(str(path), number)[1])) as image:
+                image.verify()
     return True
 
 

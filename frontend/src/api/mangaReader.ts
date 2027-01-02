@@ -34,6 +34,9 @@ export interface ReadingEntry extends ReaderPart {
   progress?: number
   next_item_id?: number | null
   next_title?: string | null
+  /** 在线章节附带来源和所属漫画，本地条目省略。 */
+  source?: 'suwayomi'
+  cid?: string
 }
 
 /** 当前用户在可读卷上的真实进度，更新时间为 Unix 秒。 */
@@ -52,24 +55,26 @@ export interface SeriesProgress {
   readable_count: number
 }
 
-/** 普通本地书库省略来源；同人志和 115 使用各自独立的接口。 */
+/** 普通本地书库省略来源；cid 为 115 目录编号或 Suwayomi 漫画编号。 */
 export interface ReaderSource {
-  source?: '115' | 'doujin'
+  source?: '115' | 'doujin' | 'suwayomi'
   cid?: string
 }
 
 type SaveResult = { saved: true; revision: number } | ({ saved: false } & ReaderPosition)
 const localRoot = 'manga/reader'
 const cloudRoot = 'manga/115/reader'
+const onlineRoot = 'manga/suwayomi/reader'
 const quiet = { feedback: 'silent' as const, timeout: 35000 }
 
 function resolveRoot(cloud?: ReaderSource) {
   if (cloud?.source === 'doujin') return 'doujin/reader'
+  if (cloud?.source === 'suwayomi' && cloud.cid) return onlineRoot
   return cloud?.source === '115' && cloud.cid ? cloudRoot : localRoot
 }
 
 function resolveParams(cloud?: ReaderSource) {
-  return cloud?.source === '115' && cloud.cid ? { cid: cloud.cid } : undefined
+  return cloud?.source !== 'doujin' && cloud?.cid ? { cid: cloud.cid } : undefined
 }
 
 export const readerApi = {
@@ -78,7 +83,7 @@ export const readerApi = {
       ...quiet,
       params: resolveParams(cloud),
     }),
-  recent: (params?: { limit?: number; include_next?: boolean }) =>
+  recent: (params?: { limit?: number; include_next?: boolean; online?: boolean }) =>
     api.get<ReadingEntry[]>(`${localRoot}/recent`, params ? { ...quiet, params } : quiet),
   progress: (seriesIds: number[]): Promise<Record<number, SeriesProgress>> => {
     const ids = [...new Set(seriesIds)]
@@ -90,7 +95,8 @@ export const readerApi = {
   },
   page: (book: ReaderBook, page: number, cloud?: ReaderSource) => {
     const query = new URLSearchParams({ v: book.version })
-    if (cloud?.source === '115' && cloud.cid) query.set('cid', cloud.cid)
+    const params = resolveParams(cloud)
+    if (params) query.set('cid', params.cid)
     return `/api/v1/${resolveRoot(cloud)}/${book.id}/pages/${page}?${query.toString()}`
   },
   save: (id: number, position: ReaderPosition, cloud?: ReaderSource) =>

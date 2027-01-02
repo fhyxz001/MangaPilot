@@ -7,7 +7,7 @@ MangaPilot 的 OPDS 目录只列出本地漫画书库中的可用系列和卷册
 1. 在部署主机上生成随机字符串（例如 `openssl rand -hex 32`），将它设为 Compose 环境变量 `MANGAPILOT_OPDS_TOKEN`。支持 32–256 个非空格可打印 ASCII 字符。不要提交实际值。运行 `docker compose up -d` 重建容器。移除变量并重建即可关闭；更换变量并重建可吊销旧令牌。
 2. 在 MangaPilot 的阅读面板选择 **OPDS**，复制目录地址。默认路径为 `/api/v1/manga/social/opds`，例如 `https://books.example.org/api/v1/manga/social/opds`。远程访问请使用 HTTPS；反向代理应转发 `Authorization` 并禁用共享缓存。如果只需要阅读，可仅对外开放此路径及其子路径。
 3. 在 KOReader 的 OPDS 目录中添加上述地址，选择 HTTP Basic，用户名 `manga`，密码为独立令牌。支持自定义请求头的客户端也可发送 `Authorization: Bearer <令牌>`。不要把令牌拼入 URL。所有请求（包括图片）都需要带凭证。
-4. 打开系列并选择卷册。在支持 OPDS-PSE 的客户端选择逐页串流；不支持此扩展时可下载原始 CBZ、ZIP、CBR、RAR 或 PDF。图片文件夹只提供逐页阅读，不在线打包。本功能不写回阅读进度。
+4. 打开系列并选择卷册。在支持 OPDS-PSE 的客户端选择逐页串流；不支持此扩展时可下载原始 CBZ、ZIP、CBR、RAR、CB7、7Z、PDF、EPUB、MOBI 或 AZW3。图片文件夹只提供逐页阅读，不在线打包。本功能不写回阅读进度。
 
 ## 协议和排查
 

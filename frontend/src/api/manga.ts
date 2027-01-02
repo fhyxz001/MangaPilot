@@ -10,6 +10,17 @@ export interface MangaSettings {
   preferred_sources: string[]
   bangumi_token: string
   auto_sync_comicinfo: boolean
+  /** 阅读状态、评分和读完进度回写开关；Bangumi 与元数据共用同一令牌。 */
+  tracker_bangumi: boolean
+  tracker_anilist: boolean
+  anilist_token: string
+  /** 每日完整备份。 */
+  backup_enabled: boolean
+  backup_hour: number
+  backup_keep: number
+  backup_covers: boolean
+  backup_u115: boolean
+  backup_u115_dir: string
   auto_ingest_enabled: boolean
   ingest_downloader: string
   ingest_target_tags: string[]
@@ -582,6 +593,13 @@ export const exploreApi = {
   detail: (comicId: string) =>
     api.get<ExploreComicDetail>(`manga/explore/detail/${encodeURIComponent(comicId)}`, { feedback: 'silent' }),
   imageUrl: (url: string) => `/api/v1/manga/explore/image?url=${encodeURIComponent(url)}`,
+  /** 复用或建立本地系列，保存追更规则并立即检查一次。 */
+  follow: (comicId: string, options: { kind: 'volume' | 'chapter'; download: boolean }) =>
+    api.post<{ series_id: number; created: boolean }>(
+      `manga/explore/follow/${encodeURIComponent(comicId)}`,
+      options,
+      { feedback: 'silent', timeout: 60000 },
+    ),
   match: (items: { comic_id: string; title: string; alt_titles?: string[]; authors?: string[] }[]) => {
     if (!items.length) return Promise.resolve({} as Record<string, ExploreMatchResult | null>)
     return api.post<Record<string, ExploreMatchResult | null>>('manga/explore/match', { items }, { feedback: 'silent' })

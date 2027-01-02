@@ -14,11 +14,22 @@ function percentOf(entry: ReadingEntry) {
   return Math.min(100, Math.round((100 * entry.page) / Math.max(1, entry.total)))
 }
 
+/** 本地与在线章节的编号可能相同，列表键和链接都要带上来源。 */
+function entryKey(entry: ReadingEntry) {
+  return `${entry.source ?? 'local'}:${entry.id}`
+}
+function readerLink(entry: ReadingEntry) {
+  return {
+    path: '/manga/reader',
+    query: entry.source ? { id: entry.id, source: entry.source, cid: entry.cid } : { id: entry.id },
+  }
+}
+
 async function refresh() {
   if (loading.value) return
   loading.value = true
   try {
-    entries.value = await readerApi.recent()
+    entries.value = await readerApi.recent({ online: true })
     failed.value = false
   } catch {
     failed.value = true
@@ -93,8 +104,8 @@ defineExpose({ refresh })
     <div v-else-if="items.length" class="standing-grid" :style="{ '--book-columns': Math.max(1, items.length - 1) }">
       <RouterLink
         v-for="(entry, index) in items"
-        :key="entry.id"
-        :to="{ path: '/manga/reader', query: { id: entry.id } }"
+        :key="entryKey(entry)"
+        :to="readerLink(entry)"
         class="standing-book"
         :class="{ 'standing-lead': index === 0 }"
       >

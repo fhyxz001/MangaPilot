@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import api from '@/api'
+import { mangaSuwayomiApi, type SuwayomiManga } from '@/api/mangaSuwayomi'
 
 /** 传系列 ID 时打开该系列，省略时列出全部已保存规则。 */
 const props = defineProps<{ seriesId?: number; hideTrigger?: boolean }>()
@@ -15,6 +16,10 @@ interface Rule {
   hours: number
   keyword: string
   include: string
+  /** 从已绑定的 Suwayomi 漫画检查并补齐，与站点搜索可同时开启。 */
+  online: boolean
+  suwayomi_id: number
+  suwayomi_title: string
 }
 
 /** 当前本地库存与上次后台检查结果。 */
@@ -67,6 +72,43 @@ function edit(row: Follow) {
   draft.value = { ...row.rule }
   editing.value = row.id
   reset.value = false
+  if (row.rule.online) void loadOnline()
+}
+
+const onlineBooks = ref<SuwayomiManga[]>([])
+const onlineLoading = ref(false)
+const onlineError = ref('')
+/** 列表来自 Suwayomi 书架；已绑定但移出书架的漫画仍保留在选项中。 */
+const onlineOptions = computed(() => {
+  const rows = onlineBooks.value.map(book => ({
+    value: book.id,
+    title: [book.title, book.source_name].filter(Boolean).join(' · '),
+  }))
+  const bound = draft.value
+  if (bound?.suwayomi_id && !rows.some(row => row.value === bound.suwayomi_id))
+    rows.unshift({ value: bound.suwayomi_id, title: bound.suwayomi_title || `在线漫画 #${bound.suwayomi_id}` })
+  return rows
+})
+async function loadOnline() {
+  if (onlineLoading.value || onlineBooks.value.length) return
+  onlineLoading.value = true
+  onlineError.value = ''
+  try {
+    onlineBooks.value = (await mangaSuwayomiApi.listLibrary()).items
+  } catch {
+    onlineError.value = '无法读取 Suwayomi 书架，请先在追更中心完成连接设置。'
+  } finally {
+    onlineLoading.value = false
+  }
+}
+function toggleOnline(enabled: unknown) {
+  if (enabled) void loadOnline()
+  else if (draft.value && !draft.value.search) draft.value.download = false
+}
+function bindOnline(id: unknown) {
+  if (!draft.value) return
+  draft.value.suwayomi_id = Number(id) || 0
+  draft.value.suwayomi_title = onlineOptions.value.find(row => row.value === id)?.title ?? ''
 }
 
 async function load(initial = false) {
@@ -170,7 +212,8 @@ onBeforeUnmount(stop)
             <span v-else class="text-caption text-medium-emphasis">每 {{ row.rule.hours }} 小时</span>
             <VChip v-if="row.task" size="small" color="info">{{ taskNames[row.task] || row.task }}</VChip>
             <VChip v-if="row.rule.download" size="small" color="warning">自动下载</VChip>
-            <span v-else-if="row.rule.search" class="text-caption text-medium-emphasis">仅搜索</span>
+            <span v-else-if="row.rule.search || row.rule.online" class="text-caption text-medium-emphasis">仅搜索</span>
+            <VChip v-if="row.rule.online" size="small">Suwayomi</VChip>
           </div>
           <template v-if="!row.removed">
             <div class="my-3">
@@ -214,7 +257,7 @@ onBeforeUnmount(stop)
                 #{{ hit.number }} · {{ hit.site }} · {{ hit.title }}
               </div>
             </details>
-            <p v-else-if="row.rule.search && row.last && !row.error" class="text-caption mt-2">
+            <p v-else-if="(row.rule.search || row.rule.online) && row.last && !row.error" class="text-caption mt-2">
               上次未发现符合规则的新资源
             </p>
           </template>
@@ -293,19 +336,50 @@ onBeforeUnmount(stop)
                 hide-details
                 @update:model-value="
                   v => {
-                    if (!v && draft) draft.download = false
+                    if (!v && draft && !draft.online) draft.download = false
                   }
                 "
               />
               <VSwitch
+                v-model="draft.online"
+                label="Suwayomi 在线源补缺"
+                color="primary"
+                density="compact"
+                hide-details
+                @update:model-value="toggleOnline"
+              />
+              <VSwitch
                 v-model="draft.download"
-                :disabled="!draft.search"
+                :disabled="!draft.search && !draft.online"
                 label="自动下载"
                 color="warning"
                 density="compact"
                 hide-details
               />
             </div>
+            <template v-if="draft.online">
+              <VAutocomplete
+                :model-value="draft.suwayomi_id || null"
+                :items="onlineOptions"
+                :loading="onlineLoading"
+                label="绑定的在线漫画"
+                no-data-text="Suwayomi 书架中没有匹配的漫画"
+                density="compact"
+                hide-details
+                class="mb-3"
+                @update:model-value="bindOnline"
+              />
+              <p v-if="onlineError" class="text-error text-caption" role="alert">{{ onlineError }}</p>
+              <VTextField
+                v-if="!draft.search"
+                v-model="draft.include"
+                label="章节名或翻译组必须包含（可选）"
+                density="compact"
+                maxlength="80"
+                hide-details
+                class="mb-3"
+              />
+            </template>
             <template v-if="draft.search">
               <VTextField
                 v-model="draft.keyword"
@@ -329,8 +403,12 @@ onBeforeUnmount(stop)
               出版数据。仅匹配明确标号的单卷或单话，跳过合集。
             </p>
             <VAlert v-if="draft.download" type="warning" variant="tonal" density="compact" class="my-3"
-              >手动和定时检查均会提交下载，每轮最多 3 项。使用入库指定或默认 qBittorrent
-              的默认目录和首个入库标签；自动入库需另行开启。</VAlert
+              ><template v-if="draft.search"
+                >手动和定时检查均会提交下载，每轮最多 3 项。使用入库指定或默认 qBittorrent
+                的默认目录和首个入库标签；自动入库需另行开启。</template
+              ><template v-if="draft.online"
+                >在线源每轮最多下载 10 个缺少的章节，完成后直接入库并提醒，进度见任务中心。</template
+              ></VAlert
             >
             <VCheckbox
               v-if="Object.keys(row.pending).length"
@@ -344,6 +422,7 @@ onBeforeUnmount(stop)
               color="primary"
               :loading="busy"
               :disabled="
+                (draft.online && !draft.suwayomi_id) ||
                 !Number.isInteger(draft.hours) ||
                 draft.hours < 1 ||
                 draft.hours > 168 ||

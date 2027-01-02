@@ -4,8 +4,12 @@ import { setNavigatingState as setRequestNavigatingState } from '@/utils/request
 import { getInitializationState } from '@/utils/initialization'
 import { PERMISSION_FEATURE } from '@/utils/permission'
 import { useGlobalSettingsStore } from '@/stores'
+import { listOffline } from '@/utils/offlineBooks'
 
 configureNProgress()
+
+/** 服务端不可达时，只有这两个页面能完全依靠本机数据工作。 */
+const offlineShelf = { path: '/manga/history', query: { view: 'offline' } }
 
 // MangaPilot 保留路由：dashboard / manga / resource / explore / downloading / filemanager / site / setting。
 const router = createRouter({
@@ -24,9 +28,12 @@ const router = createRouter({
       meta: { keepAlive: false, permission: 'manage' },
     },
     {
+      // 在线章节已并入主阅读器，保留旧链接的跳转。
       path: '/manga/suwayomi/reader',
-      component: () => import('../pages/manga/suwayomi-reader.vue'),
-      meta: { keepAlive: false, permission: 'manage' },
+      redirect: to => ({
+        path: '/manga/reader',
+        query: { id: to.query.chapterId, source: 'suwayomi', cid: to.query.mangaId },
+      }),
     },
     {
       path: '/',
@@ -175,7 +182,14 @@ router.beforeEach(async (to, _from, next) => {
     await getInitializationState()
   } catch {
     setRequestNavigatingState(false)
-    next('/service-status')
+    const downloaded = await listOffline()
+      .then(books => books.length > 0)
+      .catch(() => false)
+    const readable = to.path === '/manga/reader' || (to.path === offlineShelf.path && to.query.view === 'offline')
+    if (downloaded && readable) next()
+    // 设备完全断网时直接进入已下载列表；服务重启等情况仍显示状态页并自动重连。
+    else if (downloaded && !navigator.onLine) next(offlineShelf)
+    else next('/service-status')
     return
   }
   next()

@@ -602,6 +602,9 @@ class BangumiClient:
                     raise BangumiError(f"Bangumi 请求被拒绝（HTTP {status}）{('：' + detail) if detail else ''}")
                 raise BangumiError(f"Bangumi 接口返回 HTTP {status}{('：' + detail) if detail else ''}")
 
+            # 收藏写入成功时没有响应体。
+            if status in (202, 204):
+                return None
             try:
                 return response.json()
             except ValueError as error:
@@ -680,6 +683,42 @@ class BangumiClient:
         if str(data.get("type", _SUBJECT_TYPE_BOOK)) != str(_SUBJECT_TYPE_BOOK):
             raise BangumiError("该 Bangumi 条目不是书籍，请选择漫画条目")
         return data
+
+    def get_me(self) -> dict[str, Any]:
+        """
+        读取令牌对应的账号。
+
+        :return: 账号信息，包含 ``username``
+        :raises BangumiError: 令牌无效或响应不完整
+        """
+        data = self._request("GET", "/v0/me")
+        if not isinstance(data, dict) or not data.get("username"):
+            raise BangumiError("Bangumi 令牌无效，请重新生成")
+        return data
+
+    def get_collection(self, username: str, subject_id: str) -> dict[str, Any]:
+        """
+        读取用户对条目的现有收藏。
+
+        :param username: 令牌对应的用户名
+        :param subject_id: 条目编号
+        :return: 收藏信息；尚未收藏时为空字典
+        """
+        try:
+            data = self._request("GET", f"/v0/users/{quote(username, safe='')}/collections/{int(subject_id)}")
+        except BangumiNotFound:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save_collection(self, subject_id: str, payload: dict[str, Any]) -> None:
+        """
+        新增或修改当前用户的书籍收藏，未传入的字段保持不变。
+
+        :param subject_id: 条目编号
+        :param payload: 收藏类型、评分与卷话进度
+        :raises BangumiError: 令牌无效或字段被拒绝
+        """
+        self._request("POST", f"/v0/users/-/collections/{int(subject_id)}", json=payload)
 
     def get_persons(self, subject_id: Any) -> list[dict[str, Any]]:
         sid = str(subject_id).strip()

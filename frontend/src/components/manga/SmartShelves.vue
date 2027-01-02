@@ -79,23 +79,58 @@ function normalize(filters: Filters): Filters {
       .sort(([a], [b]) => a.localeCompare(b)),
   )
 }
+function clean(data: unknown): Shelf[] {
+  if (!Array.isArray(data)) return []
+  return data
+    .filter(s => typeof s?.name === 'string' && s.filters)
+    .map(s => ({ name: s.name, filters: normalize(s.filters) }))
+}
 try {
-  const data = JSON.parse(localStorage.getItem(storageKey) || '[]')
-  if (Array.isArray(data))
-    saved.value = data
-      .filter(s => typeof s?.name === 'string' && s.filters)
-      .map(s => ({ name: s.name, filters: normalize(s.filters) }))
+  saved.value = clean(JSON.parse(localStorage.getItem(storageKey) || '[]'))
 } catch {
   warning.value = '无法读取此浏览器的智能书架，仍可使用筛选。'
 }
-function persist(next: Shelf[]) {
+const root = 'manga/smart-shelves'
+/** 本机副本用于首屏和断网，共享内容以服务端为准。 */
+function cache(next: Shelf[]) {
+  saved.value = next
   try {
     localStorage.setItem(storageKey, JSON.stringify(next))
-    saved.value = next
+  } catch {
+    // 已保存到服务端，本机缓存失败不影响使用。
+  }
+}
+async function upload(next: Shelf[]) {
+  const api = (await import('@/api')).default
+  await api.put(root, { shelves: next }, { feedback: 'silent' })
+}
+/** 每台设备首次同步时合并本机独有的书架，之后只采用服务端列表，删除才能在各设备生效。 */
+async function pull() {
+  const mergedKey = `${storageKey}.synced`
+  try {
+    const api = (await import('@/api')).default
+    const remote = await api.get<{ saved: boolean; shelves: Shelf[] }>(root, { feedback: 'silent' })
+    const shelves = clean(remote?.shelves)
+    const names = new Set(shelves.map(s => s.name))
+    const extra = localStorage.getItem(mergedKey) ? [] : saved.value.filter(s => !names.has(s.name))
+    const next = [...shelves, ...extra]
+    if (extra.length) await upload(next)
+    cache(next)
+    localStorage.setItem(mergedKey, '1')
+  } catch {
+    // 服务端暂不可用时继续使用本机副本。
+  }
+}
+onMounted(pull)
+/** 保存失败时保留原列表，避免各设备内容不一致。 */
+async function persist(next: Shelf[]) {
+  try {
+    await upload(next)
+    cache(next)
     warning.value = ''
     return true
   } catch {
-    warning.value = '浏览器存储不可用，未保存变更。'
+    warning.value = '智能书架保存失败，请检查连接后重试。'
     return false
   }
 }
@@ -161,7 +196,7 @@ const error = computed(() => {
   if (Number(f.min_mb) > Number(f.max_mb)) return '最小容量大于最大容量'
   return ''
 })
-function submit(save: boolean) {
+async function submit(save: boolean) {
   if (error.value) return
   const filters = normalize({
     ...draft.value,
@@ -172,7 +207,7 @@ function submit(save: boolean) {
   })
   if (save) {
     const label = name.value.trim()
-    if (!label || !persist([...saved.value.filter(s => s.name !== label), { name: label, filters }])) return
+    if (!label || !(await persist([...saved.value.filter(s => s.name !== label), { name: label, filters }]))) return
   }
   apply(filters)
 }
@@ -320,7 +355,7 @@ function submit(save: boolean) {
         <VSelect
           v-model="draft.file_format"
           label="文件格式"
-          :items="['cbz', 'zip', 'cbr', 'rar', 'pdf', 'folder', '7z']"
+          :items="['cbz', 'zip', 'cbr', 'rar', '7z', 'cb7', 'pdf', 'epub', 'mobi', 'azw3', 'folder']"
           density="compact"
           clearable
           hide-details
@@ -348,7 +383,7 @@ function submit(save: boolean) {
           maxlength="30"
           density="compact"
           style="min-width: 170px"
-          label="智能书架名称（保存在本浏览器）"
+          label="智能书架名称（各设备共用）"
           hide-details
         />
         <VBtn variant="tonal" :disabled="!name.trim() || !!error" @click="submit(true)">{{

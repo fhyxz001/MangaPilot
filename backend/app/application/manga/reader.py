@@ -22,12 +22,12 @@ from app.application.manga.archive import (
     detect_format,
     list_folder_images,
 )
-from app.application.manga.parser import natural_sort_key
+from app.application.manga.ebook import EbookError, epub_pages, mobi_pages
+from app.application.manga.parser import MOBI_EXTENSIONS, SEVEN_ZIP_EXTENSIONS, natural_sort_key
 
 _MAX_BYTES = 48 * 1024 * 1024
 _RENDER_LIMIT = threading.BoundedSemaphore(3)
 _PDF_LOCK = threading.Lock()
-SEVEN_ZIP_EXTENSIONS = frozenset({'.7z', '.cb7'})
 
 
 class ReaderError(Exception):
@@ -35,9 +35,9 @@ class ReaderError(Exception):
 
 
 @lru_cache(maxsize=48)
-def _catalog(path: Path, stamp: int, size: int) -> tuple[str, tuple[str | int, ...] | range]:
+def _catalog(path: Path, stamp: int, size: int) -> tuple[str, tuple[str | int | tuple[int, int], ...] | range]:
     """通过路径、修改时间和大小缓存自然排序的页索引。"""
-    kind = detect_format(path)
+    kind = detect_format(path) or ''
     if kind == "folder":
         return kind, tuple(p.name for p in list_folder_images(path) if not p.name.startswith('.'))
     if path.suffix.lower() in SEVEN_ZIP_EXTENSIONS:
@@ -48,6 +48,15 @@ def _catalog(path: Path, stamp: int, size: int) -> tuple[str, tuple[str | int, .
             pages = [i for i, info in enumerate(entries) if not info.is_dir() and _is_image_name(info.filename)]
             pages.sort(key=lambda i: natural_sort_key(entries[i].filename))
             return kind, tuple(pages)
+    try:
+        if kind == "epub":
+            with zipfile.ZipFile(path) as archive:
+                index = {info.filename: i for i, info in enumerate(archive.infolist())}
+                return kind, tuple(index[name] for name in epub_pages(archive))
+        if path.suffix.lower() in MOBI_EXTENSIONS:
+            return "mobi", mobi_pages(path)
+    except EbookError as exc:
+        raise ReaderError(str(exc)) from exc
     if kind in ("rar", "cbr"):
         names, error = _run_rar_list(path)
         if names is None or error:
@@ -204,13 +213,20 @@ def read_book(filename: str, page: int | None = None) -> tuple[int, bytes, str, 
             if not 1 <= page <= len(entries):
                 raise ReaderError("页码超出本卷范围")
             entry = entries[page - 1]
-            if kind == "folder":
+            if isinstance(entry, tuple):
+                offset, length = entry
+                if length > _MAX_BYTES:
+                    raise ReaderError("单页超过 48 MB")
+                with path.open("rb") as stream:
+                    stream.seek(offset)
+                    raw = stream.read(length)
+            elif kind == "folder":
                 child = path / str(entry)
                 if child.is_symlink() or child.is_junction() or not child.is_file():
                     raise ReaderError("页面已移动，请刷新")
                 with child.open("rb") as stream:
                     raw = stream.read(_MAX_BYTES + 1)
-            elif kind in ("cbz", "zip"):
+            elif kind in ("cbz", "zip", "epub"):
                 with zipfile.ZipFile(path) as archive:
                     info = archive.infolist()[int(entry)]
                     if info.file_size > _MAX_BYTES:

@@ -69,6 +69,7 @@ def _order(item: MangaItem) -> tuple:
 def recent(
     limit: Annotated[int, Query(ge=1, le=50, description="最多返回的继续阅读条目数，默认 12 条")] = 12,
     include_next: bool = False,
+    online: Annotated[bool, Query(description="是否合并 Suwayomi 在线漫画")] = False,
     user: Any = Depends(get_current_active_superuser),
 ) -> Envelope[list[dict[str, Any]]]:
     """
@@ -80,9 +81,18 @@ def recent(
 
     :param limit: 返回条数上限，默认 12，范围 1 至 50
     :param include_next: 是否包含已完读但有下一可读卷的系列及扩展进度字段
+    :param online: 是否合并在线章节，合并后统一按最近阅读时间排序
     :param user: 当前管理员用户
     :return: 继续阅读记录列表
     """
+    if online:
+        from app.api.endpoints.manga_online import owner_id
+        from app.db.adapters import manga_online
+
+        local = recent(limit=limit, include_next=include_next, online=False, user=user).data or []
+        merged = [*local, *manga_online.recent(owner_id(user), limit)]
+        merged.sort(key=lambda row: float(row["updated"]), reverse=True)
+        return Envelope(success=True, data=merged[:limit])
     rows = store.all_progress(user.id)
     if not rows:
         return Envelope(success=True, data=[])
@@ -329,6 +339,10 @@ def progress(
         raise HTTPException(422, "页码已超出文件范围，请刷新目录")
     key = (user.id, item.id, item.created_at)
     saved = store.save(key, payload.page, total, payload.finished, payload.revision)
+    if saved and payload.finished and item.series_id:
+        from app.startup.composition.manga_tracker import notify
+
+        notify(user.id, item.series_id)
     data = {"saved": True, "revision": payload.revision + 1} if saved else {"saved": False, **store.state(key)}
     return Envelope(success=True, data=data)
 

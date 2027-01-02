@@ -7,9 +7,9 @@ from typing import Any
 
 from app.application.manga.archive import _is_image_name
 from app.application.manga.parser import MANGA_ARCHIVE_EXTENSIONS
-from app.application.manga.reader import SEVEN_ZIP_EXTENSIONS, ReaderError, read_book
+from app.application.manga.reader import ReaderError, read_book
 
-_EXTENSIONS = MANGA_ARCHIVE_EXTENSIONS | SEVEN_ZIP_EXTENSIONS
+_EXTENSIONS = MANGA_ARCHIVE_EXTENSIONS
 _NESTED_EXTENSION = '.cbz'
 _IGNORED = {'@eadir', '#recycle', '__macosx'}
 _REPORT_LIMIT = 200

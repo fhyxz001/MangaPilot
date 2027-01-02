@@ -49,7 +49,7 @@ export function toWork(item: ShelfItem, root = '/doujin'): Work | undefined {
   if (parts.some(part => !part || part === '.' || part === '..')) return
   const file = parts[parts.length - 1]
   if (parts.length !== 2 && !(parts.length === 3 && file.toLowerCase().endsWith('.cbz'))) return
-  const title = item.title || file.replace(/\.(zip|cbz|rar|cbr|pdf|7z|cb7)$/i, '')
+  const title = item.title || file.replace(/\.(zip|cbz|rar|cbr|pdf|7z|cb7|epub|mobi|azw3?)$/i, '')
   return { ...item, title, author: item.author || parts[0], cover_url: doujinCover(item.cover_url) }
 }
 

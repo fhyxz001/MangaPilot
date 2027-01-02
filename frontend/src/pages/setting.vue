@@ -11,7 +11,7 @@ const settingTabs = computed(() => getSettingTabs(t))
 // 只索引设置名称，不读取表单值，也不提前加载尚未访问的设置面板。
 const topics: Record<string, string> = {
   system: '基础设置、下载器、qBittorrent、API 令牌、Bangumi',
-  library: '目录、115、扫描、封面、刮削、归档、标签、路径映射、命名模板',
+  library: '目录、115、扫描、封面、刮削、归档、标签、路径映射、命名模板、Bangumi、AniList、进度同步、备份、恢复',
   doujin: 'E-Hentai、标签翻译、刮削',
   ai: '模型、服务地址、API Key',
   mcp: '客户端、令牌权限、调用记录',

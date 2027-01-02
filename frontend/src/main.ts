@@ -23,6 +23,7 @@ import {
   type AgentAssistantBubbleVariant,
 } from '@/utils/agentAssistantBubble'
 import { initializeServiceWorker } from '@/composables/useVersionChecker'
+import { startOfflineSync } from '@/utils/offlineSync'
 
 // 5. 注册自定义组件
 import DialogCloseBtn from '@/@core/components/DialogCloseBtn.vue'
@@ -172,6 +173,9 @@ app
 void initializeServiceWorker()
 
 app.mount('#app')
+
+// 补传断网期间的阅读进度和时长。
+startOfflineSync()
 
 // 图标全集很大，延后到首屏挂载后的空闲时间加载，避免阻塞登录页首次渲染。
 runWhenBrowserIdle(loadIconBundle)

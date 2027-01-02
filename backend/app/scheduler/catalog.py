@@ -273,6 +273,11 @@ class SchedulerCatalogOwner(_SchedulerOwnerBase):
             if is_daily_sync_due(cfg, tz_name=config.timezone):
                 submit("index115", {"manual": False, "tz_name": config.timezone})
 
+            from app.startup.composition.manga_backup import is_due
+
+            if is_due(cfg):
+                submit("backup", {})
+
         manga_job = JobSpec(
             "manga_maintenance",
             "漫画扫描、追更与下载入库",

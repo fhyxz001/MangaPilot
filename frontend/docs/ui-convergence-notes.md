@@ -31,7 +31,7 @@
 
 ## 4. 弹窗与 `window.confirm` 处理说明（#35）
 
-- 已将 **Suwayomi 详情与阅读器** 拆分为独立页面路由：`/manga/suwayomi/detail?id=` 与 `/manga/suwayomi/reader?mangaId=&chapterId=`。
+- 已将 **Suwayomi 详情** 拆分为独立页面路由：`/manga/suwayomi/detail?id=`。在线章节使用主阅读器 `/manga/reader?source=suwayomi&cid=&id=`，旧地址 `/manga/suwayomi/reader` 自动跳转。
 - 已将 **同人志作品详情** 拆分为独立页面路由：`/manga/doujin/detail?id=`。
 - 全仓 **21 处 `window.confirm` 已清零**，漫画范围与 AI 设置全部改为按钮二次确认或页内确认条。
 - 旧业务弹窗残留清单（非漫画主线，暂保留并记录后续治理）：

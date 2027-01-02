@@ -25,14 +25,18 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_active_superuser
 from app.api.endpoints import (
+    manga_backup,
     manga_collection,
     manga_follow,
     manga_health,
+    manga_online,
     manga_quality,
     manga_reader,
     manga_rename,
     manga_social,
+    manga_stats,
     manga_suwayomi,
+    manga_trackers,
     manga_u115,
     manga_updates,
     manga_versions,
@@ -116,6 +120,10 @@ router.include_router(manga_social.router)
 router.include_router(manga_updates.router)
 router.include_router(manga_versions.router)
 router.include_router(manga_suwayomi.router)
+router.include_router(manga_online.router)
+router.include_router(manga_stats.router)
+router.include_router(manga_trackers.router)
+router.include_router(manga_backup.router)
 
 
 def _serialize_series(
@@ -489,6 +497,53 @@ def explore_detail(
     except KzzError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return _SchemaResponse(success=True, data=data)
+
+
+class ExploreFollowRequest(BaseModel):
+    """
+    从探索页直接追更的参数。
+
+    :ivar kind: 按单行本或连载话检查
+    :ivar download: 发现匹配资源后是否自动提交下载
+    """
+
+    kind: Literal["volume", "chapter"] = Field(default="volume", description="按单行本或连载话检查")
+    download: bool = Field(default=False, description="发现匹配资源后自动提交下载")
+
+
+@router.post("/explore/follow/{comic_id}", summary="将探索条目加入本地追更")
+def explore_follow(
+    comic_id: str,
+    payload: ExploreFollowRequest,
+    user: Any = Depends(get_current_active_superuser),
+) -> _SchemaResponse[dict[str, Any]]:
+    """
+    复用或建立本地系列，保存追更规则并立即检查一次。
+
+    :param comic_id: kzz.moe 条目编号，作品资料由服务端重新读取
+    :param payload: 追更单位和自动下载开关
+    :param user: 当前管理员
+    :return: 系列编号，以及是否为新建系列
+    """
+    from app.startup.composition.manga_catalog import ensure_series
+    from app.startup.composition.manga_follow import FollowRule, configure, enqueue, overview
+
+    detail = explore_detail(comic_id, user).data or {}
+    cover = detail.get("cover_url") or ""
+    try:
+        sid, created = ensure_series(
+            detail["title"], aliases=detail["alt_titles"], authors=detail["authors"], tags=detail["categories"],
+            status=detail["status"], summary=detail["description"], cover_key=f"kzz:{comic_id}" if cover else "",
+            fetch_cover=lambda: fetch_explore_image(cover)[0],
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    rule = FollowRule(**{**overview(sid)[0]["rule"], "enabled": True, "search": True,
+                         "kind": payload.kind, "download": payload.download})
+    configure(sid, rule)
+    enqueue(sid)
+    return _SchemaResponse(success=True, message="已加入追更，正在检查资源",
+                           data={"series_id": sid, "created": created})
 
 
 @router.get("/explore/image", summary="代理加载 kzz.moe 封面图片")

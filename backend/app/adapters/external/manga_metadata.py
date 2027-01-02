@@ -6,6 +6,26 @@ from uuid import UUID
 from app.adapters.network.http import RequestUtils
 
 
+def request_anilist(token: str, payload: dict[str, Any]) -> tuple[int, Any]:
+    """
+    以用户个人令牌调用固定的 AniList 接口，不跟随重定向，避免令牌发往其他地址。
+
+    :param token: AniList 访问令牌
+    :param payload: GraphQL 请求体
+    :return: HTTP 状态码和解码后的响应；无法连接时状态码为零
+    """
+    client = RequestUtils(ua="MangaPilot/1.0 (https://github.com/fhyxz001/MangaPilot)", timeout=15, verify=True)
+    response = client.request("POST", "https://graphql.anilist.co", json=payload, allow_redirects=False,
+                              headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
+                                       "Content-Type": "application/json"})
+    if response is None:
+        return 0, None
+    try:
+        return response.status_code, response.json()
+    except ValueError:
+        return response.status_code, None
+
+
 def request_metadata(source: str, subject_id: str, payload: dict[str, Any]) -> tuple[int, Any, str]:
     """
     使用宿主网络客户端，不向第三方发送 Bangumi 凭据。

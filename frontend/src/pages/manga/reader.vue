@@ -1,6 +1,23 @@
 <script setup lang="ts">
+import { cropImage } from '@/components/manga/readerCrop'
 import { defaults, prefKey, readPreferences } from '@/components/manga/readerPreferences'
 import { useReaderTools } from '@/composables/useReaderTools'
+import { useReadingLog } from '@/composables/useReadingLog'
+import {
+  clearProgress,
+  downloadBook,
+  findOffline,
+  offlineKey,
+  offlineSupported,
+  openPages,
+  queuedProgress,
+  queueProgress,
+  releasePages,
+  removeOffline,
+  setActiveOfflineKey,
+  updateOfflinePosition,
+  type OfflineBook,
+} from '@/utils/offlineBooks'
 import { useRoute, useRouter } from 'vue-router'
 import { readerApi, type ReaderBook, type ReaderPosition, type ReaderSource } from '@/api/mangaReader'
 
@@ -28,7 +45,7 @@ const attempts = ref<Record<number, number>>({})
 const landscape = ref(new Set<number>())
 const loaded = ref(new Set<number>())
 const preferences = reactive({ ...defaults })
-const { mode, fit, rtl, zoom, tone } = toRefs(preferences)
+const { mode, fit, rtl, zoom, tone, cover, crop, brightness, warmth } = toRefs(preferences)
 const custom = ref(false)
 const {
   tools,
@@ -59,12 +76,12 @@ let bookKey = ''
 let restoring = false
 
 function loadPreferences(target: ReaderBook) {
-  // 115 没有系列 ID，卷目录是服务端返回的同组边界。
+  // 115 和在线漫画没有本地系列 ID，以目录或漫画编号作为同组边界。
   const scope =
     cloudSource.value?.source === 'doujin'
       ? `doujin:${target.id}`
       : cloudSource.value
-        ? `115:${cloudSource.value.cid}`
+        ? `${cloudSource.value.source}:${cloudSource.value.cid}`
         : target.series_id
           ? `series:${target.series_id}`
           : `item:${target.id}`
@@ -111,8 +128,8 @@ const requestedSource = computed<ReaderSource | undefined>(() => {
   const source = route.query.source
   if (source === 'doujin') return { source }
   const cid = route.query.cid
-  if (source === '115' && typeof cid === 'string' && /^\d{1,24}$/.test(cid)) {
-    return { source: '115', cid }
+  if ((source === '115' || source === 'suwayomi') && typeof cid === 'string' && /^\d{1,24}$/.test(cid)) {
+    return { source, cid }
   }
   return undefined
 })
@@ -125,6 +142,7 @@ const spread = computed(
   () =>
     mode.value === 'double' &&
     page.value < total.value &&
+    !(cover.value && page.value === 1) &&
     !landscape.value.has(page.value) &&
     !landscape.value.has(page.value + 1),
 )
@@ -140,6 +158,98 @@ const atEnd = computed(() => page.value + Number(spread.value) >= total.value)
 const reversed = computed(() => rtl.value && mode.value !== 'scroll')
 const forwardTitle = computed(() => (atEnd.value ? (finishing.value ? '正在同步进度' : '读完本卷') : '下一页'))
 const forwardText = computed(() => (atEnd.value ? (finishing.value ? '同步中' : '读完') : ''))
+const log = useReadingLog()
+/** 已下载到本设备的副本；版本与服务端一致时直接使用本机图片。 */
+const saved = shallowRef<OfflineBook>()
+const localPages = shallowRef(new Map<number, string>())
+/** 本卷由离线副本打开，尚未连接到服务端。 */
+const offline = ref(false)
+/** 当前位置已写入本机等待补传，允许切卷和离开。 */
+const heldLocally = ref(false)
+const download = shallowRef<{ done: number; stop: AbortController }>()
+const downloadError = ref('')
+/** 裁边后的页面地址；分析过的页码不再重复处理。 */
+const cropped = ref(new Map<number, string>())
+const analysed = new Set<number>()
+const unsaved = computed(() => dirty.value && !heldLocally.value)
+const storageKey = computed(() => (book.value ? offlineKey(book.value.id, cloudSource.value) : ''))
+
+function pageSrc(n: number) {
+  const target = book.value
+  if (!target) return ''
+  return (
+    cropped.value.get(n) ??
+    localPages.value.get(n) ??
+    readerApi.page(target, n, cloudSource.value) + '&r=' + (attempts.value[n] || 0)
+  )
+}
+function clearCropped() {
+  releasePages(cropped.value)
+  analysed.clear()
+}
+/** 先显示原图再替换为裁边结果；预加载的页面通常在翻到之前已处理完。 */
+async function trim(img: HTMLImageElement, n: number) {
+  const target = book.value
+  if (!crop.value || mode.value === 'scroll' || analysed.has(n)) return
+  analysed.add(n)
+  const url = await cropImage(img)
+  if (!url) return
+  if (target === book.value && crop.value) cropped.value.set(n, url)
+  else URL.revokeObjectURL(url)
+}
+watch([crop, mode], () => {
+  if (!crop.value || mode.value === 'scroll') {
+    clearCropped()
+    return
+  }
+  for (const img of viewport.value?.querySelectorAll('img') ?? []) {
+    const n = Number(img.closest<HTMLElement>('[data-page]')?.dataset.page)
+    if (n && img.complete) void trim(img, n)
+  }
+  preload()
+})
+function closeLocal() {
+  releasePages(localPages.value)
+  localPages.value = new Map()
+  saved.value = undefined
+  setActiveOfflineKey('')
+}
+
+/** 下载期间可继续阅读，切卷或离开会取消。 */
+async function startDownload() {
+  const target = book.value
+  if (!target || download.value || saved.value) return
+  const stop = new AbortController()
+  download.value = { done: 0, stop }
+  downloadError.value = ''
+  const source = cloudSource.value
+  try {
+    const entry = await downloadBook(
+      target,
+      source,
+      n => readerApi.page(target, n, source),
+      done => {
+        if (download.value?.stop === stop) download.value = { done, stop }
+      },
+      stop.signal,
+    )
+    if (target === book.value) {
+      saved.value = entry
+      notify('本卷已下载到此设备')
+    }
+  } catch (e) {
+    if (!stop.signal.aborted && target === book.value)
+      downloadError.value = e instanceof Error ? e.message : '下载失败，请重试'
+  } finally {
+    if (download.value?.stop === stop) download.value = undefined
+  }
+}
+async function deleteDownload() {
+  if (!saved.value || offline.value) return
+  await removeOffline(saved.value.key).catch(() => notify('删除失败，请重试'))
+  closeLocal()
+  setActiveOfflineKey(storageKey.value)
+}
 let generation = 0
 let pending: Promise<void> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -180,15 +290,42 @@ function persist(): Promise<void> {
           return
         }
         target.revision = res.revision
+        offline.value = false
+        const position = { page: page.value, revision: res.revision, finished: target.finished }
+        if (heldLocally.value) {
+          heldLocally.value = false
+          void clearProgress(storageKey.value).catch(() => undefined)
+        }
+        if (saved.value) void updateOfflinePosition(saved.value.key, position).catch(() => undefined)
       }
     } catch {
-      dirty.value = saveFailed.value = true
+      dirty.value = true
+      saveFailed.value = !(await holdLocally(target))
     } finally {
       pending = undefined
       saving.value = false
     }
   })()
   return pending
+}
+/** 已下载的卷在断网时把位置留在本机，恢复连接后补传。 */
+async function holdLocally(target: ReaderBook) {
+  if (!saved.value || target !== book.value) return false
+  try {
+    await queueProgress({
+      key: saved.value.key,
+      id: target.id,
+      cloud: cloudSource.value,
+      page: page.value,
+      finished: target.finished,
+      revision: target.revision,
+      at: Date.now(),
+    })
+    heldLocally.value = true
+    return true
+  } catch {
+    return false
+  }
 }
 function scheduleSave() {
   dirty.value = true
@@ -207,6 +344,29 @@ function resolveConflict(useRemote: boolean) {
     void align()
   } else void persist()
 }
+/** 服务端不可达时改用离线副本，并接上尚未补传的位置；文件已更新的旧副本只在断网时使用。 */
+async function fetchBook(id: number) {
+  const key = offlineKey(id, cloudSource.value)
+  try {
+    const data = await readerApi.book(id, cloudSource.value)
+    const local = await findOffline(key)
+    const held = await queuedProgress(key).catch(() => undefined)
+    return {
+      data,
+      local: local?.book.version === data.version ? local : undefined,
+      // 服务端进度已变化时不直接覆盖，留给后台补传按读得更远的一端处理。
+      held: held?.revision === data.revision ? held : undefined,
+      disconnected: false,
+    }
+  } catch (cause) {
+    // 服务端明确拒绝（例如卷册已移除）时不能用副本掩盖；网关错误与断网同样处理。
+    const status = (cause as { status?: number }).status ?? 0
+    const local = status >= 400 && status < 500 ? undefined : await findOffline(key)
+    if (!local) throw cause
+    const held = await queuedProgress(key).catch(() => undefined)
+    return { data: { ...local.book, revision: held?.revision ?? local.book.revision }, local, held, disconnected: true }
+  }
+}
 async function open() {
   const id = itemId.value
   const seq = ++generation
@@ -218,8 +378,13 @@ async function open() {
   clearTimeout(timer)
   await persist()
   if (seq !== generation) return
+  log.end()
+  download.value?.stop.abort()
+  downloadError.value = ''
+  clearCropped()
+  closeLocal()
   book.value = undefined
-  dirty.value = saveFailed.value = false
+  dirty.value = saveFailed.value = heldLocally.value = offline.value = false
   conflict.value = undefined
   failed.value.clear()
   landscape.value.clear()
@@ -228,10 +393,26 @@ async function open() {
   try {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error('请从漫画详情页选择有效的卷或话')
     cloudSource.value = requestedSource.value
-    const data = await readerApi.book(id, cloudSource.value)
+    const { data, local, held, disconnected } = await fetchBook(id)
     if (seq !== generation) return
+    const pages = local ? await openPages(local.key).catch(() => undefined) : undefined
+    if (seq !== generation) {
+      if (pages) releasePages(pages)
+      return
+    }
+    if (disconnected && !pages?.size) throw new Error('离线页面读取失败，请联网后重新下载')
     loadPreferences(data)
     book.value = data
+    saved.value = pages ? local : undefined
+    localPages.value = pages ?? new Map()
+    offline.value = disconnected
+    setActiveOfflineKey(offlineKey(id, cloudSource.value))
+    log.begin({
+      source: cloudSource.value?.source ?? 'local',
+      item: id,
+      series: data.series || '',
+      title: data.title,
+    })
     if (route.query.restart === '1') {
       page.value = 1
       data.finished = false
@@ -239,9 +420,15 @@ async function open() {
       // 消费一次性重读标记，刷新页面时从新进度继续。
       await router.replace({ path: route.path, query: { ...route.query, restart: undefined } })
     } else {
-      page.value = data.page
-      if (!data.revision) scheduleSave()
+      page.value = Math.min(held?.page ?? data.page, data.total)
+      if (held) {
+        data.finished = held.finished
+        heldLocally.value = true
+      }
+      if (held || !data.revision) scheduleSave()
     }
+    // 起始页码与上一卷相同时不会触发监听，首屏需要主动记录。
+    log.see(...(mode.value === 'scroll' ? [page.value] : pages.value))
   } catch (e) {
     if (seq === generation) error.value = e instanceof Error ? e.message : '读取漫画失败'
   } finally {
@@ -259,6 +446,7 @@ async function sync() {
     const remote = await readerApi.book(target.id, cloudSource.value)
     if (target !== book.value || dirty.value || saving.value || remote.revision < target.revision) return
     target.bookmarks = remote.bookmarks
+    offline.value = false
     if (remote.revision > target.revision) {
       endPanel.value?.close()
       book.value = remote
@@ -291,10 +479,11 @@ async function finishVolume() {
     if (!target.finished) {
       target.finished = true
       dirty.value = true
+      log.finish()
     }
     await persist()
     // 只有读完状态写入成功才展示下一卷，避免盖住冲突和重试提示。
-    if (target !== book.value || !target.finished || dirty.value || conflict.value || !active.value || loading.value)
+    if (target !== book.value || !target.finished || unsaved.value || conflict.value || !active.value || loading.value)
       return
     settings.value = false
     showTools()
@@ -314,12 +503,10 @@ async function changePart(id?: number) {
   if (!book.value || loading.value || !id || finishing.value) return
   endPanel.value?.close()
   await persist()
-  if (dirty.value || conflict.value) return
+  if (unsaved.value || conflict.value) return
   const query: Record<string, string> = { id: String(id) }
-  if (cloudSource.value?.source === '115' && cloudSource.value.cid) {
-    query.source = '115'
-    query.cid = cloudSource.value.cid
-  } else if (cloudSource.value?.source === 'doujin') query.source = 'doujin'
+  if (cloudSource.value?.source) query.source = cloudSource.value.source
+  if (cloudSource.value?.cid) query.cid = cloudSource.value.cid
   await router.replace({ path: '/manga/reader', query })
 }
 async function leave(toShelf = false, force = false) {
@@ -338,6 +525,8 @@ async function leave(toShelf = false, force = false) {
       path: '/manga/115',
       query: cloudSource.value.cid ? { cid: cloudSource.value.cid } : undefined,
     })
+  } else if (cloudSource.value?.source === 'suwayomi') {
+    await router.replace({ path: '/manga/suwayomi/detail', query: { id: cloudSource.value.cid } })
   } else if (!toShelf && book.value?.series_id)
     await router.replace({ path: '/manga/detail', query: { id: book.value.series_id } })
   else await router.replace('/manga')
@@ -361,9 +550,13 @@ function turn(direction: number) {
     if (previous.value) void changePart(previous.value.id)
     return
   }
-  const backPair =
-    mode.value === 'double' && !landscape.value.has(page.value - 1) && !landscape.value.has(page.value - 2)
+  const alone = (n: number) => n < 1 || landscape.value.has(n) || (cover.value && n === 1)
+  const backPair = mode.value === 'double' && !alone(page.value - 1) && !alone(page.value - 2)
   jump(page.value + (direction > 0 ? (spread.value ? 2 : 1) : backPair ? -2 : -1))
+}
+/** 个别卷夹有插页时左右页会错位，移动一页即可重新对齐。 */
+function shiftSpread() {
+  jump(page.value < total.value ? page.value + 1 : page.value - 1)
 }
 // 手势和键盘翻页后立刻让出画面；卷末和切卷时页码不变，工具栏保持原状。
 function browse(move: () => void) {
@@ -389,9 +582,11 @@ function preload() {
     if (n < 1 || n > target.total || loaded.value.has(n)) continue
     const img = new Image()
     img.onload = () => {
-      if (target === book.value && img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+      if (target !== book.value || cropped.value.has(n)) return
+      if (img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+      void trim(img, n)
     }
-    img.src = readerApi.page(target, n, cloudSource.value) + '&r=' + (attempts.value[n] || 0)
+    img.src = pageSrc(n)
   }
 }
 function retryPage(n: number) {
@@ -400,7 +595,11 @@ function retryPage(n: number) {
 }
 function onImage(event: Event, n: number) {
   const img = event.target as HTMLImageElement
-  if (img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+  // 裁边后的宽高比不代表原页是否为跨页。
+  if (!cropped.value.has(n)) {
+    if (img.naturalWidth > img.naturalHeight) landscape.value.add(n)
+    void trim(img, n)
+  }
   if (mode.value === 'scroll' && n < page.value && viewport.value) {
     const before = img.offsetHeight
     img.classList.remove('pending')
@@ -541,9 +740,23 @@ function keydown(e: KeyboardEvent) {
   e.preventDefault()
 }
 function visibility() {
-  if (document.hidden) void persist()
-  else void sync()
+  if (document.hidden) {
+    log.pause()
+    void persist()
+  } else {
+    log.resume()
+    void sync()
+  }
 }
+watch(pages, shown => {
+  if (!book.value) return
+  // 连续滚动渲染全部页面，只统计当前读到的一页。
+  if (mode.value === 'scroll') log.see(page.value)
+  else log.see(...shown)
+})
+watch(page, n => {
+  if (mode.value === 'scroll' && book.value) log.see(n)
+})
 function start() {
   if (active.value) return
   active.value = true
@@ -564,7 +777,14 @@ function stop() {
   document.removeEventListener('visibilitychange', visibility)
   window.removeEventListener('keydown', keydown)
   window.removeEventListener('online', sync)
-  void persist()
+  log.end()
+  download.value?.stop.abort()
+  // 副本和裁边图在重新打开时会再次读取，离开后立即释放内存。
+  void persist().finally(() => {
+    if (active.value) return
+    clearCropped()
+    closeLocal()
+  })
 }
 watch([itemId, () => route.query.source, () => route.query.cid], () => {
   if (active.value && route.path === '/manga/reader') void open()
@@ -612,7 +832,7 @@ onBeforeUnmount(stop)
               <img
                 v-else
                 :key="attempts[n]"
-                :src="readerApi.page(book, n, cloudSource) + '&r=' + (attempts[n] || 0)"
+                :src="pageSrc(n)"
                 :loading="mode === 'scroll' && Math.abs(n - page) > 2 ? 'lazy' : 'eager'"
                 :alt="`第 ${n} 页`"
                 :class="{ pending: !loaded.has(n) }"
@@ -623,6 +843,8 @@ onBeforeUnmount(stop)
             </div>
           </div>
         </div>
+        <div v-if="brightness < 100" class="veil" :style="{ opacity: (100 - brightness) / 100 }" />
+        <div v-if="warmth" class="veil warm" :style="{ opacity: warmth / 100 }" />
         <footer class="chrome bottom" :class="{ tucked: !(tools || confirmLeaveUnsaved) }">
           <div v-if="confirmLeaveUnsaved" class="unsaved-bar" role="alert">
             <span>阅读进度尚未同步，仍然离开？</span>
@@ -674,7 +896,9 @@ onBeforeUnmount(stop)
                   ? '返回云书架'
                   : cloudSource?.source === 'doujin'
                     ? '返回同人志'
-                    : '返回书架'
+                    : cloudSource?.source === 'suwayomi'
+                      ? '返回漫画详情'
+                      : '返回书架'
               }}
             </button>
             <button @click="endPanel?.close()">返回末页</button>
@@ -724,6 +948,13 @@ onBeforeUnmount(stop)
           >
           <label>缩放 {{ zoom }}%<input v-model.number="zoom" type="range" min="50" max="250" step="10" /></label>
           <label v-if="mode !== 'scroll'">从右向左阅读<input v-model="rtl" type="checkbox" /></label>
+          <template v-if="mode === 'double'">
+            <label>封面单独成页<input v-model="cover" type="checkbox" /></label>
+            <div class="line"><span>左右页错位</span><button @click="shiftSpread">错开一页</button></div>
+          </template>
+          <label v-if="mode !== 'scroll'">自动裁去白边<input v-model="crop" type="checkbox" /></label>
+          <label>亮度 {{ brightness }}%<input v-model.number="brightness" type="range" min="20" max="100" step="5" /></label>
+          <label>护眼暖色 {{ warmth }}%<input v-model.number="warmth" type="range" min="0" max="60" step="5" /></label>
           <label
             >跳至页码<input
               type="number"
@@ -732,12 +963,30 @@ onBeforeUnmount(stop)
               :max="total"
               @change="jump(Number(($event.target as HTMLInputElement).value))"
           /></label>
+          <div v-if="offlineSupported()" class="offline-box">
+            <div class="line">
+              <span>{{ saved ? '已下载到此设备' : download ? `正在下载 ${download.done} / ${total}` : '离线阅读' }}</span>
+              <button v-if="download" @click="download.stop.abort()">取消</button>
+              <button v-else-if="!saved" @click="startDownload">下载本卷</button>
+              <button v-else-if="!offline" @click="deleteDownload">删除下载</button>
+            </div>
+            <small v-if="downloadError" role="alert">{{ downloadError }}</small>
+            <small v-else>下载后断网也能阅读，进度在恢复连接后同步。</small>
+          </div>
           <strong>本卷书签 · {{ book.bookmarks.length }}</strong>
           <div>
             <button v-for="n in book.bookmarks" :key="n" @click="jump(n)">第 {{ n }} 页</button>
           </div>
           <small>点击中央显示或隐藏工具栏 · 左右滑动翻页 · B 书签 · F 全屏</small>
-          <small>{{ saving || dirty ? '正在同步进度…' : book.finished ? '已读完' : '阅读进度已同步' }}</small>
+          <small>{{
+            heldLocally
+              ? '离线进度已保存在此设备'
+              : saving || dirty
+                ? '正在同步进度…'
+                : book.finished
+                  ? '已读完'
+                  : '阅读进度已同步'
+          }}</small>
         </aside>
       </template>
       <div v-if="conflict" class="notice" role="alert">
@@ -925,6 +1174,24 @@ aside,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 遮罩只覆盖画面，工具栏和设置面板保持原亮度。 */
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #000;
+  pointer-events: none;
+}
+.veil.warm {
+  background: #ff9838;
+  mix-blend-mode: multiply;
+}
+.offline-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #777;
 }
 .pref-scope {
   padding: 0 10px 10px;

@@ -89,6 +89,18 @@ def _dispatch(kind: str, payload: dict) -> dict:
         from app.application.manga.u115_index import run_index_sync
 
         return run_index_sync(**payload)
+    if kind == "suwayomi":
+        from app.startup.composition.manga_suwayomi import run_import
+
+        return run_import(payload)
+    if kind == "tracker":
+        from app.startup.composition.manga_tracker import run_sync
+
+        return run_sync(payload["owner"], payload.get("sid"))
+    if kind == "backup":
+        from app.startup.composition.manga_backup import run_backup
+
+        return run_backup()
     raise ValueError("不支持的任务类型")
 
 
