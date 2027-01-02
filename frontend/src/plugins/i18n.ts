@@ -7,6 +7,9 @@ import zhCN from '@/locales/zh-CN'
 import zhTW from '@/locales/zh-TW'
 import enUS from '@/locales/en-US'
 
+// 页面文案目前只有简体中文，先固定界面语言，避免菜单与页面语言不一致；补全翻译后改为 null 即恢复按用户选择和浏览器语言解析。
+const FIXED_LOCALE: SupportedLocale | null = 'zh-CN'
+
 // 创建 i18n 实例
 const i18n = createI18n({
   legacy: false, // 使用组合式API
@@ -22,9 +25,11 @@ const i18n = createI18n({
 })
 
 /**
- * 获取浏览器语言设置
+ * 获取界面语言：固定语言优先，其次是用户保存的选择和浏览器语言
  */
 export function getBrowserLocale(): SupportedLocale | null {
+  if (FIXED_LOCALE) return FIXED_LOCALE
+
   // 从本地存储获取
   const storedLocale = localStorage.getItem('MP_LOCALE')
   if (storedLocale && Object.keys(SUPPORTED_LOCALES).includes(storedLocale)) {
@@ -54,7 +59,10 @@ export function getBrowserLocale(): SupportedLocale | null {
 /**
  * 设置i18n语言环境
  */
-export async function setI18nLanguage(locale: SupportedLocale) {
+export async function setI18nLanguage(requestedLocale: SupportedLocale) {
+  // 应用启动时会调用一次，老用户保存的 en-US / zh-TW 也在这里改回固定语言。
+  const locale = FIXED_LOCALE ?? requestedLocale
+
   // 更新 i18n 实例语言
   i18n.global.locale.value = locale as any as any
 

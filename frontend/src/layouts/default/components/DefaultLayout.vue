@@ -756,7 +756,7 @@ onMounted(() => {
   border-radius: 999px;
   background: var(--mp-paper, #fff);
   color: var(--mp-ink, #111);
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;

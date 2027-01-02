@@ -164,13 +164,13 @@ const vertices = computed(() =>
   border-bottom: 1.5px solid var(--mp-ink, #111);
 }
 .radar-head h3 {
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   font-weight: 900;
   margin: 0;
   letter-spacing: 0.04em;
 }
 .radar-source {
-  font-size: 0.66rem;
+  font-size: var(--mp-text-micro);
   color: var(--mp-muted-fg);
 }
 .radar-svg {
@@ -199,7 +199,7 @@ const vertices = computed(() =>
 }
 .radar-label {
   fill: var(--mp-ink, #111);
-  font-size: 12px;
+  font-size: var(--mp-text-caption);
   font-weight: 800;
 }
 .radar-empty {
@@ -207,7 +207,7 @@ const vertices = computed(() =>
   place-items: center;
   width: 100%;
   min-height: 112px;
-  font-size: 0.76rem;
+  font-size: var(--mp-text-caption);
   text-align: center;
   color: var(--mp-muted-fg);
   padding: 10px;

@@ -1,6 +1,6 @@
 /* stylelint-disable no-descending-specificity */
 
-// 平面、玻璃与原生壳主题统一消费明度自适应语义前景与柔和染色底，避免浅色琥珀发白、深色暗紫与暗红糊底。
+// 网页与原生壳统一消费明度自适应语义前景与柔和染色底，避免浅色琥珀发白、深色暗紫与暗红糊底。
 @mixin semantic-tonal {
   html[data-theme] {
     .v-btn.v-btn--variant-tonal.text-primary,
@@ -66,12 +66,6 @@
       border: 1px solid var(--mp-info-border) !important;
       background-color: var(--mp-info-soft) !important;
       color: var(--mp-info-fg) !important;
-    }
-
-    // 已改用语义柔底 --mp-*-soft 时关闭 Vuetify 原生 currentColor underlay，避免双重叠加变浑。
-    .v-chip.v-chip--variant-tonal:is(.text-primary, .text-error, .text-success, .text-warning, .text-info)
-      .v-chip__underlay {
-      opacity: 0 !important;
     }
 
     .v-tab.v-tab--selected.text-primary {

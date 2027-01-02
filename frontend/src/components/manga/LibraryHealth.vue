@@ -188,7 +188,7 @@ watch([active, page], refresh, { immediate: true })
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
 }
 .overview {
   margin: 16px 0;
@@ -199,7 +199,7 @@ watch([active, page], refresh, { immediate: true })
 }
 .overview strong {
   display: block;
-  font-size: 1.4rem;
+  font-size: var(--mp-text-display);
   overflow-wrap: anywhere;
 }
 .checks {
@@ -226,7 +226,7 @@ strong {
   font-variant-numeric: tabular-nums;
 }
 small {
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   font-weight: 400;
 }
 .title {

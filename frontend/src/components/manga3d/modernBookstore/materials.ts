@@ -36,6 +36,9 @@ function textureFromCanvas(canvas: HTMLCanvasElement, color = true) {
   return map
 }
 
+/** 店内招牌统一使用系统中文黑体，避免各平台 sans-serif 回退到字重偏细的字体。 */
+const SIGN_FONT = '"PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif'
+
 /** 缓存静态程序化 PBR 离屏画布，避免每次重开现代书店或切换场景时重复绘制数万次噪点。 */
 const staticCanvasCache = new Map<string, HTMLCanvasElement>()
 function cachedPaint(
@@ -372,42 +375,67 @@ function backboardMaps(anisotropy: number) {
   return { map, bump }
 }
 
-/** 亮黄背光亚克力顶箱招牌，配合 MeshStandardMaterial emissiveMap 呈现真实灯箱漫射光晕。 */
+/**
+ * 亮黄背光亚克力顶箱招牌，配合 MeshStandardMaterial emissiveMap 呈现灯箱漫射光晕。
+ * 灯箱牌面约 12:1，画布为 8:1；先换算到与牌面同比例的坐标再绘制，文字和圆徽不被横向拉宽。
+ */
 function headerCanopy(side: -1 | 1) {
   return cachedPaint(`canopy:${side}`, 1536, 192, ctx => {
     const left = side < 0
-    ctx.fillStyle = '#f2be16'
-    ctx.fillRect(0, 0, 1536, 192)
-    const glow = ctx.createRadialGradient(768, 96, 80, 768, 96, 820)
-    glow.addColorStop(0, 'rgba(255,248,196,0.42)')
-    glow.addColorStop(0.65, 'rgba(255,220,90,0.08)')
-    glow.addColorStop(1, 'rgba(130,86,0,0.34)')
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, 1536, 192)
-    const rim = ctx.createLinearGradient(0, 0, 0, 26)
-    rim.addColorStop(0, 'rgba(90,56,0,0.36)')
-    rim.addColorStop(1, 'rgba(90,56,0,0)')
-    ctx.fillStyle = rim
-    ctx.fillRect(0, 0, 1536, 26)
+    const brand = left ? '#12469a' : '#c8332c'
+    const accent = left ? '#c8332c' : '#12469a'
+    const faceWidth = wallShelf.bays * wallShelf.span - 0.06
+    const w = Math.round((192 * faceWidth) / (wallShelf.canopyHeight - 0.06))
+    ctx.save()
+    ctx.scale(1536 / w, 1)
 
-    ctx.fillStyle = left ? '#12469a' : '#c8332c'
-    ctx.fillRect(0, 0, 28, 192)
-    ctx.fillRect(1508, 0, 28, 192)
+    // 内部灯管位于中线，亚克力面板自中间向上下边缘收暗
+    const panel = ctx.createLinearGradient(0, 0, 0, 192)
+    panel.addColorStop(0, '#d9a20c')
+    panel.addColorStop(0.2, '#f2be16')
+    panel.addColorStop(0.46, '#ffd649')
+    panel.addColorStop(0.78, '#f2be16')
+    panel.addColorStop(1, '#cf980a')
+    ctx.fillStyle = panel
+    ctx.fillRect(0, 0, w, 192)
 
+    // 底部双色腰线
+    ctx.fillStyle = '#fff7dc'
+    ctx.fillRect(0, 160, w, 4)
+    ctx.fillStyle = brand
+    ctx.fillRect(0, 164, w, 28)
+
+    // 左端圆徽与右端色块收口
+    ctx.fillRect(0, 0, 204, 192)
+    ctx.fillRect(w - 28, 0, 28, 192)
+    ctx.fillStyle = accent
+    ctx.fillRect(204, 0, 12, 192)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(102, 96, 68, 0, Math.PI * 2)
+    ctx.fill()
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#123d82'
-    ctx.font = 'bold 90px sans-serif'
-    ctx.fillText(left ? 'コミック' : '特集コーナー', 82, 98, 610)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = accent
+    ctx.font = `bold 86px ${SIGN_FONT}`
+    ctx.fillText(left ? '漫' : '選', 102, 101)
 
-    ctx.fillStyle = 'rgba(18,61,130,0.28)'
-    ctx.fillRect(726, 42, 4, 108)
-
-    ctx.fillStyle = '#12284e'
-    ctx.font = 'bold 58px sans-serif'
-    ctx.fillText(left ? 'COMICS' : 'FEATURED', 772, 74, 680)
-    ctx.font = 'bold 34px sans-serif'
-    ctx.fillStyle = '#1f3964'
-    ctx.fillText(left ? '馆藏漫画 / 漫畫' : '专题精选 / 同系卷册', 772, 134, 680)
+    // 牌面长逾 6 米，前后各印一组，全景与近景都能读到
+    ctx.textAlign = 'left'
+    for (const x of [276, w - 880]) {
+      ctx.fillStyle = '#123d82'
+      ctx.font = `bold 94px ${SIGN_FONT}`
+      ctx.fillText(left ? 'コミック' : '特集コーナー', x, 84, 400)
+      ctx.fillStyle = 'rgba(18,61,130,0.3)'
+      ctx.fillRect(x + 430, 34, 4, 96)
+      ctx.fillStyle = '#12284e'
+      ctx.font = `bold 54px ${SIGN_FONT}`
+      ctx.fillText(left ? 'COMICS' : 'FEATURED', x + 466, 60, 330)
+      ctx.fillStyle = '#1f3964'
+      ctx.font = `bold 33px ${SIGN_FONT}`
+      ctx.fillText(left ? '馆藏漫画 / 漫畫' : '专题精选 / 同系卷册', x + 466, 114, 330)
+    }
+    ctx.restore()
   })
 }
 
@@ -426,8 +454,12 @@ function edgeStripMap() {
   })
 }
 
+/** 两块铭牌画布与各自牌面同比例：01 约 7.3:1，02 约 6:1。 */
+const NAMEPLATE_WIDTH: Record<DisplayRegion, number> = { island: 928, featured: 768 }
+
 /** 01/02 钢架展台高对比度亚克力铭牌（独立绘制以便原地切换 02 标题）。 */
 function drawNameplate(ctx: CanvasRenderingContext2D, region: DisplayRegion, title?: string) {
+  const width = NAMEPLATE_WIDTH[region]
   const featured = region === 'featured'
   const rawTitle = title?.trim() || (featured ? '继续阅读' : '漫画推荐')
   const spacedTitle =
@@ -441,34 +473,34 @@ function drawNameplate(ctx: CanvasRenderingContext2D, region: DisplayRegion, tit
         : rawTitle.includes('精选')
           ? 'FEATURED COLLECTION'
           : 'FEATURED SHELF'
-  ctx.clearRect(0, 0, 768, 128)
+  ctx.clearRect(0, 0, width, 128)
   ctx.fillStyle = featured ? '#eec018' : '#124698'
-  ctx.fillRect(0, 0, 768, 128)
+  ctx.fillRect(0, 0, width, 128)
   const shade = ctx.createLinearGradient(0, 0, 0, 128)
   shade.addColorStop(0, 'rgba(255,255,255,0.16)')
   shade.addColorStop(0.5, 'rgba(255,255,255,0)')
   shade.addColorStop(1, 'rgba(0,0,0,0.24)')
   ctx.fillStyle = shade
-  ctx.fillRect(0, 0, 768, 128)
+  ctx.fillRect(0, 0, width, 128)
   ctx.fillStyle = featured ? '#c8332c' : '#f2be16'
   ctx.fillRect(0, 0, 18, 128)
-  ctx.fillRect(750, 0, 18, 128)
+  ctx.fillRect(width - 18, 0, 18, 128)
   ctx.fillStyle = featured ? '#142d57' : '#f5c216'
-  ctx.font = 'bold 66px sans-serif'
+  ctx.font = `bold 66px ${SIGN_FONT}`
   ctx.textBaseline = 'middle'
   ctx.fillText(featured ? '02' : '01', 48, 66)
   ctx.fillStyle = featured ? 'rgba(20,45,87,0.26)' : 'rgba(255,255,255,0.3)'
   ctx.fillRect(156, 26, 4, 76)
   ctx.fillStyle = featured ? '#12284e' : '#ffffff'
-  ctx.font = 'bold 48px sans-serif'
-  ctx.fillText(spacedTitle, 188, 52, 460)
-  ctx.font = 'bold 24px sans-serif'
+  ctx.font = `bold 48px ${SIGN_FONT}`
+  ctx.fillText(spacedTitle, 188, 52, width - 308)
+  ctx.font = `bold 24px ${SIGN_FONT}`
   ctx.fillStyle = featured ? '#9d2520' : '#ffe277'
-  ctx.fillText(subtitle, 188, 96, 480)
+  ctx.fillText(subtitle, 188, 96, width - 288)
 }
 
 function nameplate(region: DisplayRegion) {
-  return cachedPaint(`nameplate:${region}:v2`, 768, 128, ctx => {
+  return cachedPaint(`nameplate:${region}:v2`, NAMEPLATE_WIDTH[region], 128, ctx => {
     drawNameplate(ctx, region)
   })
 }
@@ -539,7 +571,7 @@ function counterMap(region: DisplayRegion, resolution: number, dark: boolean) {
 
 const BAY_ACCENTS = ['#13479a', '#c8332c', '#1e694d', '#b35c1e'] as const
 
-/** 左侧书架各格顶部的分区标牌（编号 01-04 + 真实分类标签，带色标与铝框阴影）。 */
+/** 左侧书架各格顶部的分区标牌（编号 01-04 + 真实分类标签，带色标与底部分区色线）。画布须与牌面同为 16:1。 */
 function drawBayHeader(canvas: HTMLCanvasElement, index: number, label: string) {
   const ctx = canvas.getContext('2d')!
   const w = canvas.width
@@ -548,22 +580,28 @@ function drawBayHeader(canvas: HTMLCanvasElement, index: number, label: string) 
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = '#151c28'
   ctx.fillRect(0, 0, w, h)
-  // 左侧分区色块 + 编号
+  // 左侧分区色块 + 编号，底部同色细线贯穿整格
   ctx.fillStyle = accent
-  ctx.fillRect(0, 0, 108, h)
+  ctx.fillRect(0, 0, 128, h)
+  ctx.fillRect(0, h - 7, w, 7)
   ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 40px sans-serif'
+  ctx.font = `bold 48px ${SIGN_FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(`0${index + 1}`, 54, h / 2 + 1)
+  ctx.fillText(`0${index + 1}`, 64, h / 2)
   // 亮黄细分隔条
   ctx.fillStyle = '#f2be16'
-  ctx.fillRect(108, 0, 10, h)
+  ctx.fillRect(128, 0, 10, h)
+  // 右端分区英文小字
+  ctx.textAlign = 'right'
+  ctx.fillStyle = 'rgba(214,224,238,0.56)'
+  ctx.font = `bold 26px ${SIGN_FONT}`
+  ctx.fillText(`ZONE 0${index + 1}`, w - 36, h / 2 - 2)
   // 分类名称
   ctx.textAlign = 'left'
   ctx.fillStyle = '#f7f9fc'
-  ctx.font = 'bold 42px sans-serif'
-  ctx.fillText(label, 140, h / 2 + 1, w - 168)
+  ctx.font = `bold 50px ${SIGN_FONT}`
+  ctx.fillText(label, 172, h / 2 - 1, w - 400)
 }
 
 /** 左侧书架立柱上垂直伸出的通道索引插牌（Aisle Tab），正反双面均可清晰阅读分区名。 */
@@ -581,11 +619,11 @@ function drawAisleTab(canvas: HTMLCanvasElement, index: number, label: string) {
   ctx.fillStyle = '#152030'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = 'bold 20px sans-serif'
+  ctx.font = `bold 20px ${SIGN_FONT}`
   ctx.fillStyle = '#ffffff'
   ctx.fillText(`ZONE 0${index + 1}`, w / 2, 16)
   ctx.fillStyle = '#152030'
-  ctx.font = 'bold 40px sans-serif'
+  ctx.font = `bold 40px ${SIGN_FONT}`
   ctx.fillText(label, w / 2, h / 2 + 8, w - 28)
 }
 
@@ -607,7 +645,7 @@ function drawSortKey(canvas: HTMLCanvasElement, label: string, active: boolean) 
   ctx.fillStyle = active ? '#13479a' : '#535e70'
   ctx.fillRect(14, 10, w - 28, 7)
   ctx.fillStyle = active ? '#12284e' : '#e6ebf2'
-  ctx.font = 'bold 42px sans-serif'
+  ctx.font = `bold 42px ${SIGN_FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, w / 2, h / 2 + 6, w - 24)
@@ -641,8 +679,8 @@ export function createMaterials(
 
   const bayHeaderCanvases = Array.from({ length: 4 }, () => {
     const c = document.createElement('canvas')
-    c.width = 512
-    c.height = 84
+    c.width = 1280
+    c.height = 80
     return c
   })
   const aisleTabCanvases = Array.from({ length: 4 }, () => {
@@ -665,8 +703,9 @@ export function createMaterials(
   })
   const sortKeyCanvases = EXPLORE_SORT_OPTIONS.map(() => {
     const c = document.createElement('canvas')
-    c.width = 256
-    c.height = 88
+    // 键帽正面约 4.5:1
+    c.width = 384
+    c.height = 84
     return c
   })
   const sortKeyMaps = sortKeyCanvases.map(c => {
@@ -731,7 +770,7 @@ export function createMaterials(
 
   const islandTag = nameplate('island')
   const featuredTagCanvas = document.createElement('canvas')
-  featuredTagCanvas.width = 768
+  featuredTagCanvas.width = NAMEPLATE_WIDTH.featured
   featuredTagCanvas.height = 128
   const featuredTag = new THREE.CanvasTexture(featuredTagCanvas)
   featuredTag.colorSpace = THREE.SRGBColorSpace
@@ -821,7 +860,7 @@ export function createMaterials(
     liningPlain: new THREE.MeshStandardMaterial({
       map: lining.map,
       bumpMap: highBump ? lining.bump : null,
-      bumpScale: 0.004,
+      bumpScale: 0.3,
       color: dark ? 0xaab2bf : 0xd9dfe8,
       roughness: 0.7,
       metalness: 0.14,
@@ -857,7 +896,8 @@ export function createMaterials(
       map: floor.map,
       roughnessMap: floor.rough,
       bumpMap: highBump ? floor.bump : null,
-      bumpScale: 0.003,
+      // three 按归一化切线计算凹凸，强度低于百分之几时砖缝和冲孔几乎不可见
+      bumpScale: 0.3,
       roughness: 1.0,
       metalness: 0.05,
       envMapIntensity: dark ? 0.62 : 0.78,
@@ -915,10 +955,12 @@ export function createMaterials(
       metalness: 0.0,
     }),
     strip: new THREE.MeshBasicMaterial({ color: dark ? 0xfff4de : 0xffffff, toneMapped: false }),
+    // 夜间馆藏架背板略带暖色，与右侧冷灰裸钢架拉开冷暖层次
     lining: new THREE.MeshStandardMaterial({
       map: lining.map,
+      color: dark ? 0xfff2e0 : 0xffffff,
       bumpMap: highBump ? lining.bump : null,
-      bumpScale: 0.004,
+      bumpScale: 0.3,
       roughness: 0.62,
       metalness: 0.14,
       envMapIntensity: 0.48,

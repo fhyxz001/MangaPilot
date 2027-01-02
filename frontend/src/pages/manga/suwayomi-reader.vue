@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getApiErrorMessage } from '@/api'
 import { mangaSuwayomiApi as api } from '@/api/mangaSuwayomi'
+import { useReaderTools } from '@/composables/useReaderTools'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,6 +15,14 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const broken = ref(new Set<number>())
+// 页首的工具栏占自己的位置，不遮挡图片，收起反而留白。
+const atTop = ref(true)
+let lastTop = 0
+const { tools, showTools, toggleTools, stopTools, scrolled, toolsListeners } = useReaderTools({
+  bars: '.reader-bar',
+  held: () => loading.value || saving.value || !!error.value || atTop.value,
+  bottomEdge: () => false,
+})
 
 async function loadPages() {
   const cid = chapterId.value
@@ -62,13 +71,36 @@ async function finish() {
   }
 }
 
+function onScroll() {
+  const top = Math.max(0, window.scrollY)
+  atTop.value = top < 48
+  // 本页没有提示条，往回滚动时直接显示工具栏。
+  if (top < lastTop) showTools()
+  lastTop = top
+  scrolled(top)
+}
+
+function start() {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  showTools()
+}
+
+function stop() {
+  window.removeEventListener('scroll', onScroll)
+  stopTools()
+}
+
 watch(chapterId, loadPages)
 onMounted(loadPages)
+onMounted(start)
+onActivated(start)
+onDeactivated(stop)
+onBeforeUnmount(stop)
 </script>
 
 <template>
-  <section class="suwayomi-reader">
-    <VToolbar density="compact" class="reader-bar">
+  <section class="suwayomi-reader" v-on="toolsListeners">
+    <VToolbar density="compact" class="reader-bar" :class="{ tucked: !(tools || atTop) }">
       <VBtn icon="mdi-arrow-left" aria-label="返回漫画详情" @click="goBack" />
       <VToolbarTitle :title="title">{{ title }}</VToolbarTitle>
       <VBtn
@@ -97,6 +129,7 @@ onMounted(loadPages)
           :src="page.url"
           :alt="`第 ${i + 1} 页`"
           :loading="i ? 'lazy' : 'eager'"
+          @click="toggleTools"
           @error="broken.add(page.index)"
         />
       </div>
@@ -116,6 +149,20 @@ onMounted(loadPages)
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+/* 只做透明处理，键盘焦点进入时仍能重新唤出。 */
+.reader-bar.tucked {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-12px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-bar {
+    transition: none;
+  }
 }
 .reader-pages {
   max-inline-size: 60rem;

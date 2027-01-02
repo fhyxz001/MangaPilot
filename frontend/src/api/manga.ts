@@ -1,4 +1,4 @@
-import api from '@/api'
+import api, { type ApiFeedbackMode } from '@/api'
 
 export interface MangaSettings {
   library_dirs: string[]
@@ -391,9 +391,10 @@ export const mangaApi = {
   getScanStatus: () => api.get<ScanStatus>('manga/scan/status', { feedback: 'silent' }),
   purgeMissing: () => api.delete<{ removed: number }>('manga/missing', { feedback: 'all' }),
 
-  listSeries: (params: ListSeriesParams) =>
+  listSeries: (params: ListSeriesParams, feedback?: ApiFeedbackMode) =>
     api.get<{ items: MangaSeries[]; total: number; page: number; count: number; facets?: ShelfFacets }>('manga/series', {
       params,
+      feedback,
     }),
   volumesBatch: (ids: number[]) => {
     const unique = [...new Set(ids)]
@@ -424,8 +425,11 @@ export const mangaApi = {
     ),
 
   listItems: (params: Record<string, string | number | boolean | undefined>) =>
-    api.get<{ items: MangaItem[]; total: number; page: number; count: number }>('manga/items', { params }),
-  listDuplicates: () => api.get<DuplicateGroup[]>('manga/duplicates'),
+    api.get<{ items: MangaItem[]; total: number; page: number; count: number }>('manga/items', {
+      params,
+      feedback: 'silent',
+    }),
+  listDuplicates: () => api.get<DuplicateGroup[]>('manga/duplicates', { feedback: 'silent' }),
 
   readComicInfo: (itemId: number) =>
     api.get<{

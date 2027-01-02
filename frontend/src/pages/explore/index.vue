@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
 import { useExploreSettings } from '@/composables/useExploreSettings'
 import { exploreApi, type ExploreComic } from '@/api/manga'
 import { getApiErrorMessage } from '@/api'
-
-const router = useRouter()
+import CoverSizeControl from '@/components/manga/CoverSizeControl.vue'
+import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
+import ShelfGrid from '@/components/manga/ShelfGrid.vue'
+import ShelfPager from '@/components/manga/ShelfPager.vue'
 
 const items = ref<ExploreComic[]>([])
 const loading = ref(false)
@@ -271,9 +272,10 @@ onMounted(connect)
   <div class="explore-page">
     <header class="explore-header">
       <h1 class="text-h5 font-weight-bold">探索</h1>
-      <VBtn v-if="cookieConfigured" variant="text" prepend-icon="mdi-cog-outline" @click="openCookieDialog"
-        >连接设置</VBtn
-      >
+      <div v-if="cookieConfigured" class="d-flex flex-wrap align-center gap-3">
+        <CoverSizeControl />
+        <VBtn variant="text" prepend-icon="mdi-cog-outline" @click="openCookieDialog">连接设置</VBtn>
+      </div>
     </header>
     <VProgressLinear v-if="connecting" indeterminate aria-label="读取站点设置" />
     <VAlert v-else-if="settingsFailed" type="warning" variant="tonal">
@@ -346,78 +348,45 @@ onMounted(connect)
         {{ error }} <VBtn variant="text" @click="loadList">重试</VBtn>
         <VBtn variant="text" @click="openCookieDialog">更新登录信息</VBtn>
       </VAlert>
-      <VProgressLinear v-if="loading && items.length" indeterminate color="primary" class="mb-3" />
-      <div v-else-if="loading && !items.length" class="explore-grid" aria-label="加载探索列表">
-        <div v-for="n in 12" :key="n" class="explore-card explore-skeleton-card">
-          <div class="explore-cover mp-cover-frame explore-skeleton-box" />
-          <div class="explore-meta">
-            <div class="explore-skeleton-line explore-skeleton-line--title" />
-            <div class="explore-skeleton-line explore-skeleton-line--author" />
-          </div>
-        </div>
-      </div>
+      <VProgressLinear
+        v-if="loading && items.length"
+        indeterminate
+        color="primary"
+        class="mb-3"
+        aria-label="正在加载探索列表"
+      />
+      <ShelfGrid v-if="loading && !items.length" loading label="探索列表" />
 
-      <div v-else-if="!items.length && loaded" class="explore-empty" role="status">
+      <div v-else-if="!items.length && loaded && !error" class="explore-empty" role="status">
         <span class="mp-empty-bubble">{{ hasActiveFilters ? '没有符合筛选条件的漫画' : '站点暂时没有返回漫画' }}</span>
         <VBtn v-if="hasActiveFilters" class="mt-5" variant="outlined" @click="resetFilters">重置筛选</VBtn>
       </div>
 
-      <div v-else class="explore-grid">
-        <RouterLink
-          v-for="item in items"
-          :key="item.comic_id"
-          class="explore-card"
-          :to="{ path: '/explore/detail', query: { id: item.comic_id } }"
-        >
-          <div class="explore-cover mp-cover-frame">
-            <VImg v-if="coverSrc(item.cover_url)" :src="coverSrc(item.cover_url)" :alt="item.title" cover>
-              <template #placeholder>
-                <div class="cover-fallback"><VIcon icon="mdi-image-loading-outline" size="34" /></div>
-              </template>
-              <template #error>
-                <div class="cover-fallback"><VIcon icon="mdi-image-off-outline" size="34" /></div>
-              </template>
-            </VImg>
-            <div v-else class="cover-fallback">
-              <VIcon icon="mdi-book-open-page-variant-outline" size="40" />
-            </div>
-            <div v-if="formatScore(item.score)" class="explore-score">
-              <VIcon icon="mdi-star" size="14" color="inherit" />
-              {{ formatScore(item.score) }}
-            </div>
-            <div v-if="item.status || item.language" class="explore-badges">
-              <span v-if="item.status" class="explore-badge">{{ item.status }}</span>
-              <span v-if="item.language" class="explore-badge">{{ item.language }}</span>
-            </div>
-          </div>
-          <div class="explore-meta">
-            <div class="explore-title" :title="item.title">{{ item.title }}</div>
-            <div class="explore-author">{{ item.authors?.[0] || '未知作者' }}</div>
-          </div>
-        </RouterLink>
-      </div>
-
-      <div v-if="items.length" class="explore-pager">
-        <VBtn
-          variant="tonal"
-          size="small"
-          prepend-icon="mdi-chevron-left"
-          :disabled="page <= 1 || loading"
-          @click="goPage(page - 1)"
-        >
-          上一页
-        </VBtn>
-        <span class="text-body-2 text-medium-emphasis">第 {{ page }} / {{ totalPages }} 页</span>
-        <VBtn
-          variant="tonal"
-          size="small"
-          append-icon="mdi-chevron-right"
-          :disabled="page >= totalPages || loading"
-          @click="goPage(page + 1)"
-        >
-          下一页
-        </VBtn>
-      </div>
+      <template v-else-if="items.length">
+        <ShelfGrid label="探索列表">
+          <MangaCoverCard
+            v-for="item in items"
+            :key="item.comic_id"
+            :title="item.title"
+            :subtitle="item.authors?.join(' / ') || '未知作者'"
+            :cover="coverSrc(item.cover_url)"
+            :to="{ path: '/explore/detail', query: { id: item.comic_id } }"
+          >
+            <template #badges>
+              <span v-if="formatScore(item.score)" class="mp-speech-badge num">★ {{ formatScore(item.score) }}</span>
+              <span v-if="item.status" class="mp-speech-badge">{{ item.status }}</span>
+              <span v-if="item.language" class="mp-speech-badge">{{ item.language }}</span>
+            </template>
+          </MangaCoverCard>
+        </ShelfGrid>
+        <ShelfPager
+          :model-value="page"
+          :length="totalPages"
+          :disabled="loading"
+          label="探索列表分页"
+          @update:model-value="goPage"
+        />
+      </template>
     </template>
 
     <VDialog v-model="cookieDialog" max-width="680">
@@ -516,156 +485,5 @@ onMounted(connect)
   margin-block-end: 1rem;
   color: rgb(var(--v-theme-primary));
   background: var(--mp-tone);
-}
-
-.explore-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 1.25rem 1rem;
-}
-
-.explore-card {
-  display: flex;
-  flex-direction: column;
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  outline: none;
-  transition: transform 0.18s ease;
-}
-
-.explore-skeleton-card {
-  cursor: default;
-}
-
-.explore-skeleton-box {
-  background: var(--mp-tone-soft);
-}
-
-.explore-skeleton-line {
-  border-radius: 3px;
-  background: var(--mp-tone-soft);
-}
-
-.explore-skeleton-line--title {
-  block-size: 2.7em;
-}
-
-.explore-skeleton-line--author {
-  margin-block-start: 0.35rem;
-  block-size: 0.9rem;
-  inline-size: 62%;
-}
-
-.explore-card:hover,
-.explore-card:focus-visible {
-  transform: translateY(-2px);
-}
-
-.explore-card:focus-visible .explore-cover {
-  box-shadow: 0 0 0 2px rgb(var(--v-theme-primary));
-}
-
-.explore-cover {
-  position: relative;
-  inline-size: 100%;
-}
-
-.explore-cover :deep(.v-img) {
-  inline-size: 100%;
-  block-size: 100%;
-  transition: transform 0.25s ease;
-}
-
-.explore-card:hover .explore-cover :deep(.v-img) {
-  transform: scale(1.04);
-}
-
-.cover-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 100%;
-  block-size: 100%;
-  color: rgba(var(--v-theme-on-surface), 0.45);
-  background: rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-.explore-score {
-  position: absolute;
-  inset-block-start: 0.5rem;
-  inset-inline-start: 0.5rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  padding: 0.15rem 0.4rem;
-  border: 1px solid white;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.66);
-  backdrop-filter: blur(4px);
-}
-
-.explore-badges {
-  position: absolute;
-  inset-inline: 0.4rem;
-  inset-block-end: 0.4rem;
-  display: flex;
-  gap: 0.3rem;
-  flex-wrap: wrap;
-}
-
-.explore-badge {
-  padding: 0.1rem 0.4rem;
-  border: 1px solid white;
-  font-size: 0.68rem;
-  line-height: 1.4;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.62);
-  backdrop-filter: blur(4px);
-}
-
-.explore-meta {
-  padding-block-start: 0.55rem;
-}
-
-.explore-title {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.35;
-  min-block-size: 2.7em;
-}
-
-.explore-author {
-  margin-block-start: 0.2rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.62);
-}
-
-.explore-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  margin-block-start: 2rem;
-}
-
-.explore-skeleton {
-  overflow: hidden;
-}
-
-@media (max-width: 600px) {
-  .explore-grid {
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-    gap: 1rem 0.75rem;
-  }
 }
 </style>

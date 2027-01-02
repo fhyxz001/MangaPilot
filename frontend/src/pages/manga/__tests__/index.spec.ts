@@ -22,9 +22,26 @@ function mountShelf() {
   return shallowMount(Shelf, {
     global: {
       renderStubDefaultSlot: true,
-      stubs: { VTextField: true, VSelect: true, VCombobox: true, VSwitch: true, VTextarea: true },
+      stubs: {
+        VTextField: true,
+        VSelect: true,
+        VCombobox: true,
+        VSwitch: true,
+        VTextarea: true,
+        MangaCoverCard: false,
+        ShelfGrid: false,
+        ShelfPager: false,
+        RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+      },
     },
   })
+}
+
+function findButton(wrapper: ReturnType<typeof mountShelf>, text: string) {
+  return wrapper.findAllComponents({ name: 'VBtn' }).find(item => item.text() === text)
+}
+function findMenuItem(wrapper: ReturnType<typeof mountShelf>, title: string) {
+  return wrapper.findAllComponents({ name: 'VListItem' }).find(item => item.attributes('title') === title)
 }
 
 const series = [1, 2, 3].map(id => ({ id, title: `漫画${id}`, authors: [], item_count: 2, total_size: 128 }))
@@ -35,7 +52,7 @@ const progress = {
   2: { latest: finished, volumes: [finished], finished_count: 1, readable_count: 1 },
 }
 
-it('书架每页合并请求进度，展示已读和系列百分比，未读不添加进度条；封面尺寸跨挂载保存', async () => {
+it('书架每页合并请求进度，未读完的最近一卷可继续阅读，未读不添加进度条；封面尺寸跨挂载保存', async () => {
   vi.mocked(api.get).mockImplementation(async path => {
     if (path === 'manga/series') return { items: series, total: 3 }
     if (path === 'manga/reader/progress') return progress
@@ -46,8 +63,12 @@ it('书架每页合并请求进度，展示已读和系列百分比，未读不�
   expect(vi.mocked(api.get).mock.calls.filter(([path]) => path === 'manga/reader/progress')).toEqual([
     ['manga/reader/progress', expect.objectContaining({ params: { ids: '1,2,3' } })],
   ])
-  expect(wrapper.findAll('.reading-label').map(el => el.text())).toEqual(['阅读中 25%', '已读完'])
-  expect(wrapper.findAll('.reading-track').map(el => el.attributes('aria-valuenow'))).toEqual(['25', '100'])
+  expect(wrapper.findAll('.cover-card__progress-label').map(el => el.text())).toEqual(['阅读中 25%', '已读完'])
+  expect(wrapper.findAll('.cover-card__track').map(el => el.attributes('aria-valuenow'))).toEqual(['25', '100'])
+  expect(wrapper.findAllComponents({ name: 'RouterLink' }).map(link => link.props('to'))).toEqual([
+    { path: '/manga/reader', query: { id: '1' } },
+    ...[1, 2, 3].map(id => ({ path: '/manga/detail', query: { id: String(id) } })),
+  ])
   await wrapper.get('input[aria-label="封面大小"]').setValue('2')
   wrapper.unmount()
   const restored = mountShelf()
@@ -71,13 +92,16 @@ it('从详情返回加载原分页，过期的进度响应不覆盖新页', asyn
   })
   const wrapper = mountShelf()
   await flushPromises()
-  expect(api.get).toHaveBeenCalledWith('manga/series', { params: expect.objectContaining({ page: 2 }) })
+  expect(api.get).toHaveBeenCalledWith('manga/series', {
+    params: expect.objectContaining({ page: 2 }),
+    feedback: 'silent',
+  })
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 600 }))
   wrapper.getComponent({ name: 'VPagination' }).vm.$emit('update:modelValue', 1)
   await flushPromises()
   resolveOld(progress)
   await flushPromises()
-  expect(wrapper.find('.reading-track').exists()).toBe(false)
+  expect(wrapper.find('.cover-card__track').exists()).toBe(false)
   wrapper.unmount()
 })
 
@@ -119,7 +143,7 @@ it('书架翻页后搜索回到首页，扫描结束前仅轮询状态，结束�
     expect(api.get).toHaveBeenLastCalledWith('manga/series', {
       params: expect.objectContaining({ page: 1, q: '测试' }),
     })
-    const scan = wrapper.findAllComponents({ name: 'VListItem' }).find(item => item.attributes('title') === '增量扫描')
+    const scan = findButton(wrapper, '增量扫描')
     expect(scan).toBeDefined()
     calls.length = 0
     scan!.vm.$emit('click')
@@ -154,4 +178,83 @@ it('从管理中心直达任务，返回书架后按需展开筛选与显示', a
   } finally {
     wrapper.unmount()
   }
+})
+
+it('列表首次加载失败不显示成空书架，重试成功后再次失败仍保留已有漫画', async () => {
+  let failed = true
+  vi.mocked(api.get).mockImplementation(async path => {
+    if (path !== 'manga/series') return path === 'manga/stats' ? { series_count: 3 } : {}
+    if (failed) throw new Error('连接中断')
+    return { items: series, total: 3 }
+  })
+  const wrapper = mountShelf()
+  await flushPromises()
+  expect(wrapper.get('.shelf-empty').text()).toContain('书架加载失败')
+  expect(wrapper.text()).not.toContain('书架暂无漫画')
+  failed = false
+  findButton(wrapper, '重试')!.vm.$emit('click')
+  await flushPromises()
+  expect(wrapper.find('.shelf-empty').exists()).toBe(false)
+  expect(wrapper.findAll('.cover-card')).toHaveLength(3)
+  failed = true
+  const field = wrapper.getComponent({ name: 'VTextField' })
+  await field.trigger('keyup.enter')
+  await flushPromises()
+  expect(wrapper.text()).toContain('书架刷新失败')
+  expect(wrapper.findAll('.cover-card')).toHaveLength(3)
+  wrapper.unmount()
+})
+
+it('统计读取失败时不断言书架为空', async () => {
+  vi.mocked(api.get).mockImplementation(async path => {
+    if (path === 'manga/series') return { items: [], total: 0 }
+    throw new Error('连接中断')
+  })
+  const wrapper = mountShelf()
+  await flushPromises()
+  expect(wrapper.text()).toContain('书架统计读取失败')
+  expect(wrapper.get('.shelf-empty').text()).toContain('暂时无法确认书架是否为空')
+  expect(wrapper.text()).not.toContain('书架暂无漫画')
+  wrapper.unmount()
+})
+
+it('强制刷新须在页内确认后才提交，取消则不执行', async () => {
+  vi.mocked(api.get).mockImplementation(async path =>
+    path === 'manga/series' ? { items: series, total: 3 } : { series_count: 3 },
+  )
+  vi.mocked(api.post).mockResolvedValue({ running: false })
+  const wrapper = mountShelf()
+  await flushPromises()
+  const refresh = findMenuItem(wrapper, '强制刷新封面与元数据')!
+  refresh.vm.$emit('click')
+  await flushPromises()
+  expect(wrapper.get('.shelf-confirm').text()).toContain('最多处理 200 部')
+  findButton(wrapper, '取消')!.vm.$emit('click')
+  await flushPromises()
+  expect(wrapper.find('.shelf-confirm').exists()).toBe(false)
+  expect(api.post).not.toHaveBeenCalled()
+  refresh.vm.$emit('click')
+  await flushPromises()
+  findButton(wrapper, '确认执行')!.vm.$emit('click')
+  await flushPromises()
+  expect(api.post).toHaveBeenCalledWith(
+    'manga/metadata/scrape-all',
+    { limit: 200, force: true, use_ai: false },
+    expect.anything(),
+  )
+  wrapper.unmount()
+})
+
+it('仅在当前标签页打开详情时保存分页与滚动位置', async () => {
+  vi.mocked(api.get).mockImplementation(async path =>
+    path === 'manga/series' ? { items: series, total: 3 } : { series_count: 3 },
+  )
+  const wrapper = mountShelf()
+  await flushPromises()
+  const link = wrapper.get('.cover-card__link')
+  await link.trigger('click', { ctrlKey: true })
+  expect(window.history.state?.mpShelfPosition).toBeUndefined()
+  await link.trigger('click')
+  expect(window.history.state.mpShelfPosition).toEqual({ page: 1, top: window.scrollY })
+  wrapper.unmount()
 })

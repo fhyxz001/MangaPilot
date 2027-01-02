@@ -413,8 +413,9 @@ onBeforeUnmount(() => observer?.disconnect())
   --nav-top: max(0.75rem, env(safe-area-inset-top));
   position: absolute;
   inset: 0;
-  background: #f4f1ea;
-  color: var(--ink, #403831);
+  /* 与夜间展厅背景同色，首帧到达前不闪白 */
+  background: #1e232c;
+  color: var(--ink, #f0f2f5);
 }
 .showroom {
   display: block;
@@ -436,7 +437,6 @@ button {
 .gallery {
   position: absolute;
   inset: calc(var(--nav-top) + 3.25rem) 0 calc(6.5rem + env(safe-area-inset-bottom));
-  color: #403831;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 6vw 2rem;
@@ -454,7 +454,7 @@ button {
 }
 h3 {
   margin-block: 1rem;
-  font-size: 0.9rem;
+  font-size: var(--mp-text-body);
   font-weight: 500;
 }
 .shelf {
@@ -462,8 +462,10 @@ h3 {
   grid-template-columns: repeat(auto-fill, minmax(min(7rem, 100%), 1fr));
   gap: 1.25rem;
   padding: 0.8rem;
-  border-bottom: 0.55rem solid #d7c09c;
-  box-shadow: 0 8px 10px -8px #603f2759;
+  border-bottom: 0.5rem solid #39424f;
+  box-shadow:
+    0 2px 0 #f2bd27,
+    0 14px 16px -10px rgba(4, 7, 12, 0.7);
 }
 .shelf button {
   min-width: 0;
@@ -473,8 +475,9 @@ h3 {
   display: block;
   aspect-ratio: 0.68;
   overflow: hidden;
-  background: #e4d9c6;
-  box-shadow: 1px 3px 6px #43332040;
+  border-radius: 2px;
+  background: #2d3542;
+  box-shadow: 0 4px 12px rgba(4, 7, 12, 0.42);
   margin-bottom: 0.5rem;
 }
 .cover :deep(img),
@@ -484,7 +487,7 @@ h3 {
   object-fit: cover;
 }
 .shelf button:is(:hover, :focus-visible, .current) .cover {
-  outline: 2px solid #896a47;
+  outline: 2px solid var(--brass, #f2bd27);
   outline-offset: 3px;
 }
 strong,

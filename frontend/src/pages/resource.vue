@@ -885,13 +885,13 @@ watch(
   border-color: currentColor;
 }
 .result-tabs span {
-  font-size: 12px;
+  font-size: var(--mp-text-caption);
   font-variant-numeric: tabular-nums;
 }
 .result-tools {
   justify-content: space-between;
   padding: 12px 20px;
-  font-size: 13px;
+  font-size: var(--mp-text-subbody);
   color: rgba(var(--v-theme-on-surface), 0.75);
   background: rgba(var(--v-theme-on-surface), 0.035);
 }
@@ -976,7 +976,7 @@ watch(
   bottom: 6px;
   padding: 1px 8px;
   border: 1px solid white;
-  font-size: 12px;
+  font-size: var(--mp-text-caption);
   font-weight: 600;
   color: #fff;
   background: rgba(0, 0, 0, 0.62);
@@ -992,7 +992,7 @@ watch(
 
 .candidate-title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--mp-text-title);
   line-height: 1.4;
   overflow: hidden;
   display: -webkit-box;
@@ -1022,14 +1022,14 @@ watch(
   overflow-wrap: anywhere;
 }
 .resource-title {
-  font-size: 15px;
+  font-size: var(--mp-text-title);
   font-weight: 600;
   white-space: normal;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .resource-stats {
-  font-size: 13px;
+  font-size: var(--mp-text-subbody);
   flex-wrap: wrap;
   gap: 4px 14px;
   margin: 6px 0;
@@ -1062,7 +1062,7 @@ summary {
     padding: 0 8px;
     gap: 4px;
     justify-content: space-around;
-    font-size: 13px;
+    font-size: var(--mp-text-subbody);
   }
   .download-row {
     grid-template-columns: minmax(0, 1fr);

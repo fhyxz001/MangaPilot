@@ -2127,7 +2127,7 @@ header {
 }
 .tool-btn {
   padding: 0.42rem 0.78rem;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   background: var(--ed-chip);
 }
 .tool-btn[aria-pressed='true'] {
@@ -2189,7 +2189,7 @@ header {
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
 }
 .confirm-text {
-  font-size: 0.92rem;
+  font-size: var(--mp-text-body);
   font-weight: 600;
   text-align: center;
 }
@@ -2231,7 +2231,7 @@ header {
   backdrop-filter: blur(12px);
 }
 .preview-hint {
-  font-size: 0.76rem;
+  font-size: var(--mp-text-caption);
   color: var(--ed-muted);
   text-align: center;
 }
@@ -2279,7 +2279,7 @@ canvas {
   align-items: center;
   justify-content: space-between;
   padding: 0.65rem 0.85rem;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   font-weight: 600;
   border-bottom: 1px solid var(--ed-line);
 }
@@ -2324,20 +2324,20 @@ canvas {
   min-width: 0;
 }
 .layer-name {
-  font-size: 0.82rem;
+  font-size: var(--mp-text-subbody);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .layer-sub {
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   color: var(--ed-muted);
 }
 .layers-empty {
   margin: 0;
   padding: 1.5rem 0.75rem;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   color: var(--ed-muted);
   text-align: center;
 }
@@ -2360,7 +2360,7 @@ footer {
   overflow-x: hidden;
 }
 .status {
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   color: var(--ed-muted);
   text-align: center;
   max-width: 100%;
@@ -2384,7 +2384,7 @@ footer {
   padding: 0.24rem 0.55rem;
   border-radius: 0.55rem;
   background: var(--ed-chip);
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   max-width: 100%;
 }
 .ctrl-field select {
@@ -2428,13 +2428,13 @@ button {
   border: 0;
   border-radius: 2rem;
   padding: 0.46rem 0.88rem;
-  font-size: 0.82rem;
+  font-size: var(--mp-text-subbody);
   cursor: pointer;
 }
 .mini-btn {
   padding: 0.24rem 0.48rem;
   border-radius: 6px;
-  font-size: 0.73rem;
+  font-size: var(--mp-text-caption);
   background: var(--ed-mini);
 }
 .mini-btn.active {
@@ -2484,30 +2484,30 @@ button:disabled {
   .tabs button,
   .mode-switch button {
     padding: 0.32rem 0.62rem;
-    font-size: 0.76rem;
+    font-size: var(--mp-text-caption);
   }
   .tool-btn {
     padding: 0.34rem 0.54rem;
-    font-size: 0.74rem;
+    font-size: var(--mp-text-caption);
   }
   footer {
     padding: 0.4rem 0.45rem 0.5rem;
     gap: 0.35rem;
   }
   .status {
-    font-size: 0.72rem;
+    font-size: var(--mp-text-caption);
   }
   .ctrl-field {
     padding: 0.22rem 0.42rem;
     gap: 0.28rem;
-    font-size: 0.74rem;
+    font-size: var(--mp-text-caption);
   }
   .slider-field input[type='range'] {
     width: min(5.2rem, 24vw);
   }
   button {
     padding: 0.38rem 0.62rem;
-    font-size: 0.76rem;
+    font-size: var(--mp-text-caption);
   }
   .preview-bar {
     width: 100%;

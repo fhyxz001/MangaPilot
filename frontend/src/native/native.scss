@@ -74,13 +74,11 @@ html[data-native-chrome='active'] {
     inset-block-end: 0 !important;
   }
 
-  // 弹窗之外降低亮度并显著模糊，保留弹窗自身文字和控件的清晰度。
+  // 弹窗之外降低亮度，保留弹窗自身文字和控件的清晰度。
   .v-dialog > .v-overlay__scrim,
   .v-menu > .v-overlay__scrim {
     background: rgba(var(--v-theme-background), 0.74) !important;
     opacity: 1 !important;
-    backdrop-filter: blur(22px) saturate(0.75);
-    -webkit-backdrop-filter: blur(22px) saturate(0.75);
   }
 
   .theme-customizer-panel-host[role='dialog'] {

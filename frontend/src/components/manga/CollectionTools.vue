@@ -676,10 +676,10 @@ async function apply() {
   min-width: 0;
 }
 h2 {
-  font-size: 1.15rem;
+  font-size: var(--mp-text-heading);
 }
 h3 {
-  font-size: 1rem;
+  font-size: var(--mp-text-title);
 }
 .toolbar,
 .actions,
@@ -720,7 +720,7 @@ aside {
   min-width: 0;
   text-align: start;
   padding-inline-end: 4px;
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
 }
 .series-line:hover,
 .focus {
@@ -728,7 +728,7 @@ aside {
 }
 small {
   color: rgba(var(--v-theme-on-surface), 0.72);
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
 }
 .fields,
 .covers {
@@ -755,7 +755,7 @@ figure span {
   place-items: center;
 }
 figcaption {
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   padding: 6px;
 }
 .diff {
@@ -767,7 +767,7 @@ figcaption {
   grid-template-columns: 75px 1fr 12px 1fr;
   gap: 8px;
   padding-block: 5px;
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
 }
 .delta b {
   color: rgb(var(--v-theme-primary));
@@ -775,7 +775,7 @@ figcaption {
 .failures {
   max-height: 140px;
   overflow: auto;
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
 }
 input {
   max-width: 100%;

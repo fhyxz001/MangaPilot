@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { ComponentPublicInstance } from 'vue'
+import FooterMoreSheet from './FooterMoreSheet.vue'
 import { getNavMenus } from '@/router/i18n-menu'
-import { NavMenu } from '@/@layouts/types'
 import { useI18n } from 'vue-i18n'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import {
@@ -18,7 +19,7 @@ import {
 } from '@/composables/dynamicButtonRegistry'
 import type { DynamicButtonMenuItem } from '@/composables/useDynamicButton'
 import { usePublishFooterDockGeometry } from '@/composables/useFooterDockGeometry'
-import { buildFooterMenus } from '@/utils/footerNavigation'
+import { buildFooterMenus, buildFooterMoreGroups, findOwnerMenuPath } from '@/utils/footerNavigation'
 import { nativeChromeActive } from '@/native/layout'
 
 const { register: registerSharedDynamicButton, unregister: unregisterSharedDynamicButton } = dynamicButtonRegistry
@@ -67,23 +68,31 @@ const navMenus = computed(() => {
   return filterMenusByPermission(allMenus, userPermissions.value)
 })
 
-/** 根据当前路径获取网页 Dock 的已授权入口。 */
-function getMenuPathFromRoute(path: string): string {
-  const matchedMenu = navMenus.value.find((menu: NavMenu) => menu.footer === true && path.startsWith(menu.to as string))
-  return matchedMenu ? (matchedMenu.to as string) : '/dashboard'
-}
-
-// 当前选中的菜单，初始值基于当前路由
-const currentMenu = ref<string>(getMenuPathFromRoute(route.path))
-
 // 过滤出底部菜单项
 const footerMenus = computed(() => buildFooterMenus(navMenus.value))
 
-// 监听路由变化来更新currentMenu
+// 没有进入底栏的页面，收在“更多”面板里
+const moreMenuGroups = computed(() => buildFooterMoreGroups(navMenus.value))
+
+// 高亮只由路由决定：归属底栏页面就亮对应按钮，否则只亮“更多”，两者互斥。
+const activeMenuPath = computed(() => findOwnerMenuPath(navMenus.value, route.path))
+const isMoreActive = computed(() => !footerMenus.value.some(menu => menu.to === activeMenuPath.value))
+
+const isMoreSheetOpen = ref(false)
+const moreButtonRef = ref<ComponentPublicInstance | null>(null)
+
+// 面板关闭后把焦点交还给“更多”按钮，键盘和读屏用户不会丢失位置。
+watch(
+  isMoreSheetOpen,
+  open => {
+    if (!open) (moreButtonRef.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
+
 watch(
   () => route.path,
   newPath => {
-    currentMenu.value = getMenuPathFromRoute(newPath)
     // 路由离开后立即撤销旧命令；新页面可在同一状态窗口直接替换它。
     const registration = dynamicButtonRegistry.registration.value
     if (registration?.button.routePath && registration.button.routePath !== newPath) {
@@ -193,6 +202,11 @@ onUnmounted(() => clearTimeout(accessoryExitTimer))
 const shouldRenderFooterNav = computed(() => appMode.value && props.showNav && !nativeChromeActive.value)
 const shouldRevealFooterNav = computed(() => shouldRenderFooterNav.value && !isLaunchLoading.value)
 
+// 底栏收起（切回桌面布局或原生外壳接管）时一并关闭，避免底栏再次出现时面板自动弹出。
+watch([() => route.fullPath, shouldRenderFooterNav], () => {
+  isMoreSheetOpen.value = false
+})
+
 const dockContainerRef = ref<HTMLElement | null>(null)
 const dockGroupRef = ref<HTMLElement | null>(null)
 // Agent 形象插件需要避让 Dock，几何由 Footer 自己发布，外部不按样式类名查 DOM。
@@ -263,19 +277,20 @@ function handleDynamicMenuItemClick(item: DynamicButtonMenuItem) {
           <VCardText class="footer-card-content">
             <!-- 添加指示器 -->
             <div ref="indicator" class="nav-indicator"></div>
-            <VBtnToggle class="footer-btn-group" :mandatory="true" variant="plain" v-model="currentMenu">
+            <!-- 选中态由 active 指定，不用 VBtnToggle 自带的点击选中，否则打开“更多”会多亮一个按钮。 -->
+            <VBtnToggle class="footer-btn-group" variant="plain">
               <!-- 遍历底部菜单项 -->
               <VBtn
                 v-for="menu in footerMenus"
                 :key="menu.to"
                 :to="menu.to"
-                :variant="currentMenu === menu.to ? 'text' : 'plain'"
+                :active="activeMenuPath === menu.to"
+                :variant="activeMenuPath === menu.to ? 'text' : 'plain'"
                 color="primary"
                 :ripple="false"
                 class="footer-nav-btn"
                 rounded="pill"
-                :class="{ 'footer-nav-btn-active': currentMenu === menu.to }"
-                :value="menu.to"
+                :class="{ 'footer-nav-btn-active': activeMenuPath === menu.to }"
                 :aria-label="menu.title"
               >
                 <div class="btn-content">
@@ -286,15 +301,19 @@ function handleDynamicMenuItemClick(item: DynamicButtonMenuItem) {
 
               <!-- 更多按钮 -->
               <VBtn
-                :variant="currentMenu === '/dashboard' ? 'text' : 'plain'"
+                v-if="moreMenuGroups.length"
+                ref="moreButtonRef"
+                :active="isMoreActive"
+                :variant="isMoreActive ? 'text' : 'plain'"
                 color="primary"
                 :ripple="false"
-                to="/dashboard"
                 rounded="pill"
                 class="footer-nav-btn"
-                :class="{ 'footer-nav-btn-active': currentMenu === '/dashboard' }"
-                value="/dashboard"
+                :class="{ 'footer-nav-btn-active': isMoreActive }"
                 :aria-label="t('nav.more')"
+                aria-haspopup="dialog"
+                :aria-expanded="isMoreSheetOpen"
+                @click="isMoreSheetOpen = true"
               >
                 <div class="btn-content">
                   <VIcon icon="mdi-dots-horizontal" size="32"></VIcon>
@@ -349,6 +368,7 @@ function handleDynamicMenuItemClick(item: DynamicButtonMenuItem) {
         </VCard>
       </div>
     </div>
+    <FooterMoreSheet v-model="isMoreSheetOpen" :groups="moreMenuGroups" :active-path="activeMenuPath" />
   </Teleport>
 </template>
 

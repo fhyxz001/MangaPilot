@@ -64,7 +64,7 @@ export type ThemeCustomizerTheme = ThemePreference
 
 /** 统一玻璃外观的持久化设置，App 运行时只投影原生所需限制。 */
 export interface ThemeCustomizerSettings {
-  /** 仅在用户开启时启用网页玻璃材质及其实时计算，参数独立保留。 */
+  /** 玻璃主题已停用，读取与保存时恒为 false；字段与下方参数保留给插件和旧数据读取。 */
   glassEnabled: boolean
   /** 仅在用户开启时启用节日彩蛋动效与 Logo 节日挂件，默认开启。 */
   holidayEffectsEnabled: boolean
@@ -246,7 +246,8 @@ function normalizeThemeCustomizerSettings(
     : fallback.glassPreset
 
   const normalized: ThemeCustomizerSettings = {
-    glassEnabled: typeof settings.glassEnabled === 'boolean' ? settings.glassEnabled : fallback.glassEnabled,
+    // 本地旧设置、服务端副本和插件写入都经过这里，已开启玻璃的用户随之回到普通主题。
+    glassEnabled: false,
     holidayEffectsEnabled:
       typeof settings.holidayEffectsEnabled === 'boolean'
         ? settings.holidayEffectsEnabled
@@ -340,7 +341,7 @@ const settingsState = ref<ThemeCustomizerSettings>(readThemeCustomizerSettings()
 function nativeAppearanceDefaults() {
   return {
     ...getDefaultGlassCustomizerSettings(),
-    glassEnabled: true,
+    glassEnabled: false,
     layout: 'vertical' as const,
     radius: 'large' as const,
   }
@@ -352,7 +353,7 @@ const activeSettings = computed(() =>
 const glassEffectsEnabled = computed(() => activeSettings.value.glassEnabled)
 const holidayEffectsEnabled = computed(() => activeSettings.value.holidayEffectsEnabled)
 
-/** 共享玻璃总开关；原生套壳只使用固定外观，不改写网页偏好。 */
+/** 共享玻璃总开关；玻璃主题停用后恒为 false，保留导出供渲染组件判断。 */
 export function useGlassEffectsEnabled() {
   return readonly(glassEffectsEnabled)
 }
@@ -543,13 +544,12 @@ export function applyThemeCustomizerRootSettings(
   document.body.setAttribute('data-theme-radius', settings.radius)
 }
 
-/** 使用相同语义色切换普通与玻璃材质，并保存明暗偏好。 */
+/** 应用并保存明暗偏好。 */
 function applyThemePreference(preference: ThemeCustomizerTheme, themeApi: VuetifyThemeApi) {
   localStorage.setItem('theme', preference)
   themeApi.global.name.value = glassEffectsEnabled.value ? 'glass' : 'plain'
   applyGlassThemePalette(themeApi, preference)
   applyDocumentThemeChrome(preference, {
-    glassEnabled: glassEffectsEnabled.value,
     persistLoaderColors: true,
     primary: themeApi.global.current.value.colors.primary,
   })
@@ -677,21 +677,9 @@ export function isDefaultThemeCustomizerSettings(settings: ThemeCustomizerSettin
     theme: 'auto',
   })
 
+  // 玻璃参数已无界面入口，旧值不算自定义，否则重置徽标无法解释。
   return (
-    settings.glassEnabled === defaults.glassEnabled &&
     settings.holidayEffectsEnabled === defaults.holidayEffectsEnabled &&
-    settings.glassAppearance === defaults.glassAppearance &&
-    settings.glassUIStyle === defaults.glassUIStyle &&
-    settings.glassDeformationStrength === defaults.glassDeformationStrength &&
-    settings.glassDynamicsMode === defaults.glassDynamicsMode &&
-    settings.glassFlowStrength === defaults.glassFlowStrength &&
-    settings.glassPreset === defaults.glassPreset &&
-    JSON.stringify(settings.glassPresetOverrides) === JSON.stringify(defaults.glassPresetOverrides) &&
-    settings.glassQuality === defaults.glassQuality &&
-    settings.glassReflectionStrength === defaults.glassReflectionStrength &&
-    settings.glassTransmissionStrength === defaults.glassTransmissionStrength &&
-    settings.glassTranslationStrength === defaults.glassTranslationStrength &&
-    settings.glassTransparencyStrength === defaults.glassTransparencyStrength &&
     settings.layout === defaults.layout &&
     settings.primaryColor === defaults.primaryColor &&
     settings.radius === defaults.radius &&
@@ -736,7 +724,7 @@ export function useThemeCustomizer() {
     return updateSettings({ primaryColor: color })
   }
 
-  /** 切换玻璃材质与计算，不重置已保存的玻璃参数。 */
+  /** 玻璃主题已停用，传入值会被归一为 false；保留方法避免破坏调用方。 */
   function setGlassEnabled(glassEnabled: boolean) {
     return updateSettings({ glassEnabled })
   }

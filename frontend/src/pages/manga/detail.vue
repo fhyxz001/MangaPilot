@@ -129,6 +129,16 @@ async function afterDelete(removed: number[]) {
 const changes = ref<SeriesChange[]>([])
 const historyDialog = ref(false)
 const gaps = ref<{ volumes: string[]; chapters: string[] }>({ volumes: [], chapters: [] })
+// 任一类缺号超过此数量就默认折叠，避免长编号把目录挤出首屏。
+const GAP_LIMIT = 12
+const gapsOpen = ref(false)
+const gapsFoldable = computed(() => gaps.value.volumes.length > GAP_LIMIT || gaps.value.chapters.length > GAP_LIMIT)
+const gapSummary = computed(() => {
+  const { volumes, chapters } = gaps.value
+  return [volumes.length && `${volumes.length} 卷`, chapters.length && `${chapters.length} 话`]
+    .filter(Boolean)
+    .join('、')
+})
 let detailSeq = 0
 
 const canArchive = computed(() => readableBooks.value.length > 0)
@@ -306,6 +316,7 @@ async function loadDetail() {
     items.value = []
     selected.value = []
     gaps.value = { volumes: [], chapters: [] }
+    gapsOpen.value = false
     progress.value = undefined
     descending.value = false
     jumpQuery.value = ''
@@ -550,19 +561,21 @@ onBeforeUnmount(() => {
     <VProgressLinear v-if="loading && series" indeterminate color="primary" class="mb-3" />
 
     <VCard v-if="loading && !series" class="mb-4 pa-4 detail-hero" aria-label="加载漫画详情">
-      <VRow class="detail-hero__content">
-        <VCol cols="12" sm="4" md="2" class="series-cover">
+      <div class="detail-hero__content">
+        <div class="series-cover">
           <div class="mp-cover-frame series-jacket detail-skel-block" />
-        </VCol>
-        <VCol cols="12" sm="8" md="7" lg="7" class="series-info">
+        </div>
+        <div class="series-head">
           <div class="detail-skel-line detail-skel-line--title mb-3" />
+          <div class="detail-skel-line detail-skel-line--meta mb-4" />
+          <div class="detail-skel-line detail-skel-line--btn" />
+        </div>
+        <div class="series-body">
           <div class="detail-skel-line detail-skel-line--meta mb-2" />
-          <div class="detail-skel-line detail-skel-line--meta mb-4" style="inline-size: 65%" />
-          <div class="detail-skel-line detail-skel-line--btn mb-3" />
           <div class="detail-skel-line mb-2" />
           <div class="detail-skel-line" style="inline-size: 80%" />
-        </VCol>
-      </VRow>
+        </div>
+      </div>
     </VCard>
 
     <VCard v-if="series" class="mb-4 pa-4 detail-hero">
@@ -572,14 +585,14 @@ onBeforeUnmount(() => {
         :style="{ backgroundImage: `url(${series.cover_url})` }"
         aria-hidden="true"
       />
-      <VRow class="detail-hero__content">
-        <VCol cols="12" sm="4" md="2" class="series-cover">
+      <div class="detail-hero__content">
+        <div class="series-cover">
           <div class="mp-cover-frame series-jacket">
             <VImg v-if="series.cover_url" :src="series.cover_url" cover height="100%" />
             <VIcon v-else icon="mdi-book-open-page-variant-outline" size="48" />
           </div>
-        </VCol>
-        <VCol cols="12" sm="8" md="7" lg="7" class="series-info">
+        </div>
+        <div class="series-head">
           <div class="d-flex flex-wrap align-center gap-2 mb-2">
             <h2 class="series-title text-break">{{ series.title_zh || series.title }}</h2>
             <VChip
@@ -596,6 +609,7 @@ onBeforeUnmount(() => {
               variant="text"
               color="primary"
               prepend-icon="mdi-open-in-new"
+              class="metadata-link"
               :href="sourceUrls[series.metadata_source] + metadataPageId(series.metadata_source, series.metadata_id)"
               target="_blank"
               rel="noopener noreferrer"
@@ -612,27 +626,6 @@ onBeforeUnmount(() => {
             <span v-if="series.metadata_source && !(sourceUrls[series.metadata_source] && series.metadata_id)">{{
               series.metadata_source
             }}</span>
-            <span v-if="series.title_ja">日：{{ series.title_ja }}</span>
-            <span v-if="series.title_en">英：{{ series.title_en }}</span>
-          </div>
-
-          <div v-if="series.aliases.length" class="text-caption text-medium-emphasis mb-2">
-            别名：{{ series.aliases.join(' / ') }}
-          </div>
-
-          <div
-            v-if="series.authors.length || series.circles.length || series.tags.length"
-            class="text-body-2 mb-2 d-flex flex-column gap-1"
-          >
-            <div v-if="series.authors.length">
-              <span class="text-medium-emphasis">作者：</span>{{ series.authors.join(' / ') }}
-            </div>
-            <div v-if="series.circles.length">
-              <span class="text-medium-emphasis">社团：</span>{{ series.circles.join(' / ') }}
-            </div>
-            <div v-if="series.tags.length" class="text-caption text-medium-emphasis">
-              {{ series.tags.join(' · ') }}
-            </div>
           </div>
 
           <div v-if="latestBook && progress" class="reading-position mb-3">
@@ -645,12 +638,12 @@ onBeforeUnmount(() => {
           <div v-if="progressFailed && readingAction" class="mb-2 text-body-2" role="status">
             未能获取阅读进度，可从目录选择卷话。<VBtn size="small" variant="text" @click="refreshProgress">重试</VBtn>
           </div>
-          <div class="d-flex flex-wrap gap-2 align-center">
+          <div class="series-actions d-flex flex-wrap gap-2 align-center">
             <VBtn
               v-if="readingAction"
               color="primary"
               prepend-icon="mdi-book-open-page-variant"
-              class="reading-action"
+              class="reading-action series-primary"
               :loading="progressLoading || loading"
               :disabled="progressLoading || loading"
               :to="{
@@ -665,6 +658,7 @@ onBeforeUnmount(() => {
                 v-if="canSearch"
                 prepend-icon="mdi-magnify"
                 color="primary"
+                class="series-primary"
                 :to="{ path: '/resource', query: { keyword: series.title_zh || series.title } }"
                 >查找资源</VBtn
               >
@@ -710,15 +704,45 @@ onBeforeUnmount(() => {
               />
             </MoreActions>
           </div>
+        </div>
+        <div class="series-body">
+          <div
+            v-if="series.title_ja || series.title_en"
+            class="text-body-2 text-medium-emphasis mb-2 d-flex flex-wrap gap-x-3 gap-y-1"
+          >
+            <span v-if="series.title_ja">日：{{ series.title_ja }}</span>
+            <span v-if="series.title_en">英：{{ series.title_en }}</span>
+          </div>
+
+          <!-- 别名本身就是 summary：收起时截成一行，展开后换行显示全部。 -->
+          <details v-if="series.aliases.length" class="series-aliases text-caption text-medium-emphasis mb-2">
+            <summary>别名：{{ series.aliases.join(' / ') }}</summary>
+          </details>
+
+          <div
+            v-if="series.authors.length || series.circles.length || series.tags.length"
+            class="text-body-2 mb-2 d-flex flex-column gap-1"
+          >
+            <div v-if="series.authors.length">
+              <span class="text-medium-emphasis">作者：</span>{{ series.authors.join(' / ') }}
+            </div>
+            <div v-if="series.circles.length">
+              <span class="text-medium-emphasis">社团：</span>{{ series.circles.join(' / ') }}
+            </div>
+            <div v-if="series.tags.length" class="text-caption text-medium-emphasis">
+              {{ series.tags.join(' · ') }}
+            </div>
+          </div>
+
           <p v-if="series.summary" class="series-summary mt-3 mb-0 text-break">{{ series.summary }}</p>
           <VersionHub ref="versions" :key="`version-${series.id}`" :series-id="series.id" @changed="loadDetail" />
           <BatchRename ref="organize" hide-trigger :series-ids="[series.id]" @changed="loadDetail" />
           <SeriesBinding ref="merge" hide-trigger :source-id="seriesId" @saved="afterBinding" />
-        </VCol>
-        <VCol cols="12" md="3" lg="3" class="d-flex align-start justify-md-end">
+        </div>
+        <div class="series-radar d-flex align-start justify-md-end">
           <SeriesRadarChart compact :tags="series.tags" :metadata-source="series.metadata_source" />
-        </VCol>
-      </VRow>
+        </div>
+      </div>
     </VCard>
 
     <p v-if="series?.scrape_error" class="text-caption text-medium-emphasis mb-3">
@@ -729,8 +753,16 @@ onBeforeUnmount(() => {
     </p>
     <VAlert v-if="gaps.volumes.length || gaps.chapters.length" type="warning" variant="tonal" class="mb-3">
       <strong>编号缺口</strong>（按已收录的最大整数编号检查）
-      <div v-if="gaps.volumes.length">缺卷：{{ gaps.volumes.join('、') }}</div>
-      <div v-if="gaps.chapters.length">缺话：{{ gaps.chapters.join('、') }}</div>
+      <div v-if="gapsFoldable" class="d-flex flex-wrap align-center gap-2">
+        <span>缺 {{ gapSummary }}</span>
+        <VBtn size="small" variant="text" :aria-expanded="gapsOpen" @click="gapsOpen = !gapsOpen">{{
+          gapsOpen ? '收起' : '展开'
+        }}</VBtn>
+      </div>
+      <template v-if="!gapsFoldable || gapsOpen">
+        <div v-if="gaps.volumes.length">缺卷：{{ gaps.volumes.join('、') }}</div>
+        <div v-if="gaps.chapters.length">缺话：{{ gaps.chapters.join('、') }}</div>
+      </template>
     </VAlert>
     <VDialog v-model="historyDialog" max-width="660" scrollable>
       <VCard>
@@ -1267,8 +1299,30 @@ onBeforeUnmount(() => {
 .candidate-cover {
   width: 48px;
 }
-.series-info {
+.series-head,
+.series-body {
+  min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+.series-head {
+  grid-area: head;
+}
+.series-body {
+  grid-area: body;
+}
+.series-cover {
+  grid-area: cover;
+}
+.series-radar {
+  grid-area: radar;
+}
+.series-aliases > summary {
+  cursor: pointer;
+}
+.series-aliases:not([open]) > summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .reading-position {
   display: flex;
@@ -1276,12 +1330,13 @@ onBeforeUnmount(() => {
   gap: 4px 16px;
   border-inline-start: 3px solid currentColor;
   padding-inline-start: 10px;
-  font-size: var(--mp-font-body);
+  font-size: var(--mp-text-body);
 }
-.reading-action {
+.reading-action,
+.metadata-link {
   max-inline-size: 100%;
 }
-.reading-action :deep(.v-btn__content) {
+:is(.reading-action, .metadata-link) :deep(.v-btn__content) {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1296,7 +1351,7 @@ onBeforeUnmount(() => {
   padding-inline: 8px;
   background: var(--mp-paper);
   border: 1px solid currentColor;
-  font-size: var(--mp-font-body);
+  font-size: var(--mp-text-body);
 }
 .chapter-mark {
   padding-inline: 5px;
@@ -1312,24 +1367,29 @@ onBeforeUnmount(() => {
   background: var(--mp-tone);
 }
 .series-title {
-  font-size: clamp(1.375rem, 2vw, 2rem);
+  font-size: clamp(var(--mp-text-page-title), 2vw, var(--mp-text-hero));
   font-weight: 900;
   line-height: 1.25;
 }
 .series-summary {
   border-block-start: var(--mp-thin-border);
   padding-block-start: 0.75rem;
-  font-size: var(--mp-font-body);
+  font-size: var(--mp-text-body);
   line-height: 1.75;
 }
 .detail-hero__content {
   position: relative;
   z-index: 1;
+  display: grid;
+  grid-template:
+    'cover head radar' auto
+    'cover body radar' 1fr / minmax(0, 2fr) minmax(0, 7fr) minmax(0, 3fr);
+  gap: 0.75rem 1.5rem;
 }
 .chapter-heading {
   border-block-end: var(--mp-frame-border);
   background: var(--mp-tone);
-  font-size: var(--mp-font-section-title);
+  font-size: var(--mp-text-heading);
 }
 .chapter-number {
   margin-inline-end: 0.5rem;
@@ -1365,29 +1425,7 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
   padding: 0.75rem 1rem;
 }
-.chapter-row + .chapter-readable {
-  cursor: pointer;
-}
-.detail-skel-block {
-  background: var(--mp-tone-soft);
-}
-.detail-skel-line {
-  block-size: 0.9rem;
-  border-radius: 3px;
-  background: var(--mp-tone-soft);
-}
-.detail-skel-line--title {
-  block-size: 2rem;
-  inline-size: 55%;
-}
-.detail-skel-line--meta {
-  inline-size: 75%;
-}
-.detail-skel-line--btn {
-  block-size: 2.25rem;
-  inline-size: 11rem;
-}
-.chapter-row {
+.chapter-row + .chapter-row {
   border-block-start: 1px dashed var(--mp-ink-soft);
 }
 .chapter-row:is(:hover, :focus-within),
@@ -1409,34 +1447,33 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
 }
-@media (max-width: 37.49rem) {
-  .series-cover {
-    max-width: 10rem;
-    margin-inline: auto;
+@media (max-width: 59.99rem) {
+  .detail-hero__content {
+    grid-template:
+      'cover head' auto
+      'cover body' 1fr
+      'radar radar' auto / minmax(0, 1fr) minmax(0, 2fr);
   }
-  .chapter-readable {
-  cursor: pointer;
 }
-.detail-skel-block {
-  background: var(--mp-tone-soft);
-}
-.detail-skel-line {
-  block-size: 0.9rem;
-  border-radius: 3px;
-  background: var(--mp-tone-soft);
-}
-.detail-skel-line--title {
-  block-size: 2rem;
-  inline-size: 55%;
-}
-.detail-skel-line--meta {
-  inline-size: 75%;
-}
-.detail-skel-line--btn {
-  block-size: 2.25rem;
-  inline-size: 11rem;
-}
-.chapter-row {
+@media (max-width: 37.49rem) {
+  .detail-hero__content {
+    grid-template:
+      'cover head' auto
+      'body body' auto
+      'radar radar' auto / min(7rem, 34%) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+  .series-actions > :deep(.v-btn) {
+    flex: 1 1 auto;
+    padding-inline: 0.5rem;
+  }
+  .series-actions > .series-primary {
+    flex-basis: 100%;
+  }
+  .detail-skel-line--btn {
+    inline-size: 100%;
+  }
+  .chapter-row {
     padding-inline: 0.5rem;
     gap: 0.25rem;
   }

@@ -1982,19 +1982,22 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .global-shelf-overlay {
-  --paper: #1f1c19;
-  --glass: rgba(31, 27, 24, 0.72);
-  --glass-strong: rgba(31, 27, 24, 0.9);
-  --ink: #f4ece0;
-  --ink-muted: rgba(244, 236, 224, 0.66);
-  --brass: #c9a675;
-  --brass-ink: #1e1712;
-  --soft: rgba(255, 246, 232, 0.08);
-  --soft-hover: rgba(255, 246, 232, 0.14);
-  --line: rgba(255, 244, 226, 0.14);
-  --shadow: 0 12px 32px rgba(8, 6, 4, 0.34);
-  --vignette-top: rgba(18, 15, 12, 0.48);
-  --vignette-bottom: rgba(18, 15, 12, 0.56);
+  /* 与店内钢架、亮黄灯箱及书籍预览面板同一套石墨灰 + 亮黄配色 */
+  --paper: #1e232c;
+  --glass: rgba(24, 30, 40, 0.74);
+  --glass-strong: rgba(24, 30, 40, 0.92);
+  --ink: #f0f2f5;
+  --ink-muted: rgba(224, 231, 241, 0.68);
+  --brass: #f2bd27;
+  --brass-ink: #111720;
+  --brass-soft: rgba(242, 189, 39, 0.16);
+  --soft: rgba(222, 231, 244, 0.08);
+  --soft-hover: rgba(222, 231, 244, 0.15);
+  --line: rgba(222, 231, 244, 0.14);
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow: 0 14px 36px rgba(4, 7, 12, 0.42);
+  --vignette-top: rgba(11, 14, 20, 0.5);
+  --vignette-bottom: rgba(11, 14, 20, 0.58);
 
   position: fixed;
   inset: 0;
@@ -2086,7 +2089,7 @@ onBeforeUnmount(() => {
   min-inline-size: 5rem;
   min-block-size: 2.75rem;
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 .wake-handle::after {
   content: '';
@@ -2112,7 +2115,7 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   background: var(--glass-strong);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  box-shadow: var(--sheen), var(--shadow);
   backdrop-filter: blur(18px) saturate(1.18);
   -webkit-backdrop-filter: blur(18px) saturate(1.18);
 }
@@ -2122,7 +2125,10 @@ onBeforeUnmount(() => {
 .dock-pill {
   pointer-events: auto;
   background: var(--glass);
-  box-shadow: 0 2px 10px #0001;
+  border: 1px solid var(--line);
+  box-shadow:
+    var(--sheen),
+    0 6px 20px rgba(4, 7, 12, 0.28);
 }
 .caption-pill {
   pointer-events: none;
@@ -2152,7 +2158,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.375rem;
   padding-inline: 0.625rem;
-  font-size: 0.8125rem;
+  font-size: var(--mp-text-subbody);
   font-weight: 600;
   color: var(--ink);
 }
@@ -2218,8 +2224,13 @@ button[aria-pressed='true'],
   font-weight: 600;
 }
 
-.primary-btn:hover {
+.primary-btn:hover,
+.term.accent:hover,
+.inline-act:hover {
   filter: brightness(1.06);
+}
+.term:not(.accent):hover {
+  background: var(--soft-hover);
 }
 
 .compact {
@@ -2242,7 +2253,7 @@ button:disabled {
 .meta-count {
   color: var(--ink-muted);
   padding-inline-end: 0.75rem;
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 
 option {
@@ -2266,7 +2277,7 @@ option {
   text-overflow: ellipsis;
 }
 .cat-badge {
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
   padding-inline: 0.25rem;
   color: var(--ink);
   white-space: nowrap;
@@ -2300,7 +2311,7 @@ option {
   border-top: 1px solid var(--line);
 }
 .group-title {
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   color: var(--ink-muted);
   font-weight: 600;
 }
@@ -2311,7 +2322,7 @@ option {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   min-block-size: 2rem;
 }
 .row-action {
@@ -2354,7 +2365,7 @@ option {
   grid-template-columns: 1.5rem 5.5rem minmax(0, 1fr);
   gap: 0.4rem;
   align-items: center;
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 .bay-row input {
   cursor: text;
@@ -2435,13 +2446,13 @@ input[type='search']::placeholder {
 }
 .candidate-meta small {
   color: var(--ink-muted);
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
 }
 .candidate-empty {
   padding: 0.6rem;
   text-align: center;
   color: var(--ink-muted);
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 .candidate-foot {
   display: flex;
@@ -2464,7 +2475,7 @@ input[type='search']::placeholder {
   padding-inline: 0.65rem;
   border-radius: 999px;
   background: var(--soft);
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 .chip-btn small {
   opacity: 0.72;
@@ -2483,7 +2494,7 @@ input[type='search']::placeholder {
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--soft);
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 
 .field-item,
@@ -2531,7 +2542,7 @@ input[type='search']::placeholder {
   border-radius: 999px;
   background: var(--brass);
   color: var(--brass-ink);
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   font-weight: 600;
 }
 .inline-act.muted {
@@ -2600,12 +2611,12 @@ input[type='search']::placeholder {
   background: var(--soft-hover);
 }
 .mode-btn[aria-pressed='true'] {
-  background: var(--soft-hover);
-  color: var(--ink);
+  background: var(--brass-soft);
+  color: var(--brass);
   font-weight: 600;
 }
 .mode-label {
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
 }
 
 .modern-scene .stage-vignette {
@@ -2669,7 +2680,7 @@ input[type='search']::placeholder {
   border-radius: 20px;
   background: var(--glass);
   border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  box-shadow: var(--sheen), var(--shadow);
   backdrop-filter: blur(18px);
 }
 .empty-actions {
@@ -2715,20 +2726,20 @@ input[type='search']::placeholder {
   border-bottom: 1px solid var(--line);
 }
 .quick-head strong {
-  font-size: 0.82rem;
+  font-size: var(--mp-text-subbody);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .quick-head small {
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   color: var(--ink-muted);
 }
 .quick-menu button {
   text-align: left;
   padding: 0.5rem 0.65rem;
   border-radius: 8px;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
 }
 .quick-menu button:hover {
   background: var(--soft-hover);
@@ -2741,7 +2752,7 @@ input[type='search']::placeholder {
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(10, 10, 10, 0.52);
+  background: rgba(11, 14, 20, 0.56);
   backdrop-filter: blur(8px);
 }
 .help-card {
@@ -2754,7 +2765,7 @@ input[type='search']::placeholder {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.45rem 0.9rem;
   margin: 0.75rem 0 0;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   align-items: center;
 }
 .shortcut-list dd {
@@ -2768,7 +2779,7 @@ kbd {
   background: var(--soft);
   border: 1px solid var(--line);
   font-family: inherit;
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   white-space: nowrap;
 }
 
@@ -2784,6 +2795,16 @@ kbd {
 .panel-fade-leave-to {
   opacity: 0;
   transform: translateY(-6px);
+}
+
+/* 背景模糊随画布重绘，仅在有鼠标的宽屏启用，触屏设备只用半透明底色 */
+@media (min-width: 721px) and (hover: hover) {
+  .pill-group,
+  .caption-pill,
+  .dock-pill {
+    backdrop-filter: blur(14px) saturate(1.15);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  }
 }
 
 @media (max-width: 720px) {

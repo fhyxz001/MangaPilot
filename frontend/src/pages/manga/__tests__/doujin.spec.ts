@@ -1,5 +1,5 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { MangaItem } from '@/api/manga'
 import api from '@/api'
 import { readerApi, type ReaderBook } from '@/api/mangaReader'
@@ -22,6 +22,11 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 vi.mock('@/stores', () => ({ useGlobalSettingsStore: () => ({ get: () => true }) }))
+
+afterEach(() => {
+  window.history.replaceState(null, '')
+  localStorage.removeItem('mp-doujin-author-v2')
+})
 it('相同条目编号的页面、进度和书签请求使用独立前缀', async () => {
   const book = { id: 5, version: 'v' } as ReaderBook
   const source = { source: 'doujin' } as const
@@ -139,6 +144,167 @@ it('使用索引标题和作者，兼容 7z、cb7、图片文件夹，拒绝不�
   expect(toWork(item(5, '/doujin/A/../春.cbz'))).toBeUndefined()
   expect(toWork(item(6, '/doujin/A/合集/春/春.cbz'))).toBeUndefined()
   expect(exactTag('artist', 'a "b"')).toBe('artist:"a \\"b\\""$')
+})
+function mountFlat() {
+  const wrapper = shallowMount(Doujin, {
+    global: {
+      renderStubDefaultSlot: true,
+      stubs: {
+        VSelect: true,
+        VTextField: true,
+        MangaCoverCard: {
+          name: 'MangaCoverCard',
+          props: ['title', 'subtitle', 'to', 'progress'],
+          emits: ['open'],
+          template: '<article><slot name="badges" /><slot name="meta" /><slot name="actions" /></article>',
+        },
+        ShelfPager: {
+          name: 'ShelfPager',
+          props: ['modelValue', 'length'],
+          emits: ['update:modelValue'],
+          template: '<nav />',
+        },
+      },
+    },
+  })
+  const cards = () => wrapper.findAllComponents({ name: 'MangaCoverCard' })
+  return {
+    wrapper,
+    cards,
+    titles: () => cards().map(card => card.props('title')),
+    pager: () => wrapper.getComponent({ name: 'ShelfPager' }),
+    async goPage(page: number) {
+      wrapper.getComponent({ name: 'ShelfPager' }).vm.$emit('update:modelValue', page)
+      await flushPromises()
+    },
+  }
+}
+/** 每页只给一本与页码同名的作品，便于判断当前显示的是哪一页。 */
+function mockShelf(listItems: (page: number) => unknown) {
+  vi.mocked(api.get).mockImplementation(async (path, config) => {
+    if (path === 'doujin/authors') return { authors: [] }
+    if (path === 'doujin/groups') return { collections: [], filters: [] }
+    if (path === 'doujin/scan/status') return { running: false }
+    if (path === 'doujin/items') return listItems(config?.params?.page)
+    return {}
+  })
+}
+const pageItem = (page: number) => ({ ...item(page, `/doujin/A/${page}.zip`), page: 1 })
+
+it('平铺书架按页切换并保留勾选，页码越界时回到最后一页，点标签从第 1 页搜索', async () => {
+  let total = 60
+  mockShelf(page => ({
+    items:
+      (page - 1) * 24 < total
+        ? [
+            {
+              ...pageItem(page),
+              page: 2,
+              favorite: true,
+              finished: page === 2,
+              tags: [{ namespace: 'female', value: 'x' }],
+            },
+          ]
+        : [],
+    total,
+  }))
+  const { wrapper, cards, titles, pager, goPage } = mountFlat()
+  try {
+    await flushPromises()
+    expect(pager().props('length')).toBe(3)
+    expect(titles()).toEqual(['1'])
+    expect(cards()[0].props()).toMatchObject({
+      subtitle: 'A',
+      to: { path: '/manga/doujin/detail', query: { id: '1' } },
+      progress: { label: '读至 2/8 页', percent: 25 },
+    })
+    expect(cards()[0].text()).toContain('已收藏')
+    await wrapper.get('[aria-label="选择 1"]').setValue(true)
+
+    await goPage(2)
+    expect(api.get).toHaveBeenLastCalledWith('doujin/items', {
+      params: expect.objectContaining({ page: 2, count: 24 }),
+    })
+    expect(titles()).toEqual(['2'])
+    expect(cards()[0].props('progress')).toBeNull()
+    expect(cards()[0].text()).toContain('已读')
+    expect(wrapper.text()).toContain('清空已选 1 本')
+    await goPage(1)
+    expect((wrapper.get('[aria-label="选择 1"]').element as HTMLInputElement).checked).toBe(true)
+
+    await goPage(3)
+    total = 30
+    await wrapper.get('[aria-label="刷新索引"]').trigger('click')
+    await flushPromises()
+    expect(pager().props()).toMatchObject({ modelValue: 2, length: 2 })
+    expect(titles()).toEqual(['2'])
+
+    await wrapper.get('.tags button').trigger('click')
+    await flushPromises()
+    const searches = vi
+      .mocked(api.get)
+      .mock.calls.filter(([path, config]) => path === 'doujin/items' && config?.params?.q === 'female:"x"$')
+    expect(searches.map(([, config]) => config?.params?.page)).toEqual([1])
+    expect(titles()).toEqual(['1'])
+  } finally {
+    wrapper.unmount()
+  }
+})
+it('过期的分页响应不覆盖新页，翻页失败时只提示重试', async () => {
+  let resolveOld!: (value: unknown) => void
+  const pending = new Promise(resolve => {
+    resolveOld = resolve
+  })
+  let broken = false
+  mockShelf(page => {
+    if (broken) throw new Error('offline')
+    return page === 2 ? pending : { items: [pageItem(page)], total: 60 }
+  })
+  const { wrapper, cards, titles, goPage } = mountFlat()
+  try {
+    await flushPromises()
+    expect(cards()[0].props('progress')).toBeNull()
+    await goPage(2)
+    await goPage(3)
+    resolveOld({ items: [pageItem(2)], total: 60 })
+    await flushPromises()
+    expect(titles()).toEqual(['3'])
+    broken = true
+    await goPage(1)
+    expect(titles()).toEqual([])
+    expect(wrapper.text()).toContain('读取书架失败')
+    expect(wrapper.find('.empty').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+it('打开详情时记住位置，返回后恢复筛选、页码和滚动位置', async () => {
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const position = {
+    page: 2,
+    top: 600,
+    author: '',
+    query: 'pages:>20',
+    state: 'is:unread',
+    favorite: false,
+    sort: 'title',
+    flat: true,
+  }
+  window.history.replaceState({ mpDoujinPosition: position }, '')
+  mockShelf(page => ({ items: [pageItem(page)], total: 60 }))
+  const { wrapper, cards } = mountFlat()
+  try {
+    await flushPromises()
+    expect(api.get).toHaveBeenCalledWith('doujin/items', {
+      params: { page: 2, count: 24, q: 'pages:>20 is:unread', sort: 'title' },
+    })
+    expect(scroll).toHaveBeenCalledWith({ top: 600, behavior: 'instant' })
+    expect(window.history.state.mpDoujinPosition).toBeNull()
+    cards()[0].vm.$emit('open')
+    expect(window.history.state.mpDoujinPosition).toEqual({ ...position, top: window.scrollY })
+  } finally {
+    wrapper.unmount()
+  }
 })
 it('切换作者后仅加载作者当前页，从作品条目而非系列进入阅读器', async () => {
   vi.mocked(api.get).mockClear()

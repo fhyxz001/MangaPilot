@@ -2,16 +2,15 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
 import client from '@/api'
 import { mangaSuwayomiApi, type SuwayomiManga, type SuwayomiSettings } from '@/api/mangaSuwayomi'
+import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
 import SuwayomiGrid from '@/components/manga/SuwayomiGrid.vue'
 import MangaFollow from '@/components/manga/MangaFollow.vue'
 import Suwayomi from '../suwayomi.vue'
 
 const route = vi.hoisted(() => ({ query: { q: '', tab: '' } }))
-const push = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', async importOriginal => ({
   ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => route,
-  useRouter: () => ({ push }),
 }))
 
 vi.mock('@/api', async importOriginal => ({
@@ -55,6 +54,7 @@ function mountPage() {
         RouterLink: { props: ['to'], template: '<a><slot /></a>' },
         SuwayomiLibrary: false,
         SuwayomiSearch: false,
+        SuwayomiGrid: false,
         SuwayomiSettingsPanel: false,
         SuwayomiQueue: false,
         VDialog: { template: '<div />' },
@@ -105,7 +105,7 @@ async function switchTab(wrapper: ReturnType<typeof mountPage>, label: string) {
   await flushPromises()
 }
 
-it('从空书架进入检索，点选漫画跳转独立详情页', async () => {
+it('从空书架进入检索，结果链接到独立详情页', async () => {
   route.query.tab = 'library'
   vi.mocked(mangaSuwayomiApi.listSources).mockResolvedValueOnce([
     { id: '1', name: '甲', lang: 'zh', supports_latest: true, is_nsfw: false },
@@ -124,9 +124,10 @@ it('从空书架进入检索，点选漫画跳转独立详情页', async () => {
     await clickButton(wrapper, '检索')
     const grid = wrapper.getComponent(SuwayomiGrid)
     expect(grid.props('items')[0].in_library).toBe(false)
-    grid.vm.$emit('select', book)
-    await flushPromises()
-    expect(push).toHaveBeenCalledWith({ path: '/manga/suwayomi/detail', query: { id: String(book.id) } })
+    expect(grid.getComponent(MangaCoverCard).props('to')).toEqual({
+      path: '/manga/suwayomi/detail',
+      query: { id: book.id },
+    })
     expect(mangaSuwayomiApi.listSources).toHaveBeenCalledTimes(1)
     expect(mangaSuwayomiApi.search).toHaveBeenCalledTimes(1)
   } finally {

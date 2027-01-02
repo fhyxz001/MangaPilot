@@ -1,14 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import client from '@/api'
 import { useMangaPanel } from '@/views/dashboard/useMangaPanel'
-import {
-  mangaSuwayomiApi as api,
-  type SuwayomiDownloadStatus,
-  type SuwayomiManga,
-  type SuwayomiSettings,
-} from '@/api/mangaSuwayomi'
+import { mangaSuwayomiApi as api, type SuwayomiDownloadStatus, type SuwayomiSettings } from '@/api/mangaSuwayomi'
 import MangaFollow from '@/components/manga/MangaFollow.vue'
 import SuwayomiQueue from '@/components/manga/SuwayomiQueue.vue'
 import SuwayomiLibrary from '@/components/manga/SuwayomiLibrary.vue'
@@ -25,7 +20,6 @@ const sections = [
 ] as const
 type Section = (typeof sections)[number]['id']
 // 布局按 fullPath 创建页面。只在进入时解析意图，切换页签不重建路由。
-const router = useRouter()
 const { q, tab: requestedTab } = useRoute().query
 const keyword = typeof q === 'string' ? q.trim() : ''
 const entry = sections.find(section => section.id === requestedTab)?.id ?? (keyword ? 'search' : 'local')
@@ -63,9 +57,6 @@ const library = ref<InstanceType<typeof SuwayomiLibrary>>()
 const search = ref<InstanceType<typeof SuwayomiSearch>>()
 const queue = ref<InstanceType<typeof SuwayomiQueue>>()
 const queuedIds = ref<number[]>([])
-function openDetail(book: SuwayomiManga) {
-  void router.push({ path: '/manga/suwayomi/detail', query: { id: String(book.id) } })
-}
 function updateQueue(status: SuwayomiDownloadStatus) {
   queuedIds.value = status.queue.map(row => row.chapter_id)
 }
@@ -182,7 +173,6 @@ onMounted(loadSettings)
           v-if="opened.has('library')"
           ref="library"
           :active="tab === 'library'"
-          @select="openDetail"
           @search="selectTab('search')"
         />
         <SuwayomiSearch
@@ -190,7 +180,6 @@ onMounted(loadSettings)
           ref="search"
           :active="tab === 'search'"
           :keyword="keyword"
-          @select="openDetail"
         />
         <div v-show="tab === 'downloads'">
           <SuwayomiQueue ref="queue" :enabled="enabled" :active="tab === 'downloads'" @updated="updateQueue" />
@@ -217,7 +206,7 @@ onMounted(loadSettings)
   padding: 14px 0;
   border-top: var(--mp-thin-border);
   color: inherit;
-  font-size: 14px;
+  font-size: var(--mp-text-body);
 }
 .activity > div {
   flex: 1;

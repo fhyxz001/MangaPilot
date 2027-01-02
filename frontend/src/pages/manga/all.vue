@@ -2,7 +2,11 @@
 import { mangaApi } from '@/api/manga'
 import { mangaU115Api } from '@/api/mangaU115'
 import { useShelfDisplay } from '@/components/manga/useShelfDisplay'
+import CoverSizeControl from '@/components/manga/CoverSizeControl.vue'
+import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
+import ShelfGrid from '@/components/manga/ShelfGrid.vue'
 import ShelfHeader from '@/components/manga/ShelfHeader.vue'
+import ShelfPager from '@/components/manga/ShelfPager.vue'
 
 /** 两个来源分别分页，避免同名作品或不同库的同一编号互相覆盖。 */
 type Source = 'local' | 'cloud'
@@ -20,22 +24,26 @@ const sections = reactive([
   makeSection('local', '本地书架', '/manga'),
   makeSection('cloud', '115 云书架', '/manga/115'),
 ])
-const { coverSize, coverSizes, coverLabels, reading, loadProgress } = useShelfDisplay()
+const { reading, loadProgress } = useShelfDisplay()
 const query = ref<string | null>('')
 const keyword = ref('')
 const count = 12
-async function load(section: ReturnType<typeof makeSection>, page = section.page, append = false) {
+function resumeAction(id: number) {
+  const resumeId = reading.value[id]?.resumeId
+  return resumeId ? { label: '继续阅读', to: { path: '/manga/reader', query: { id: resumeId } } } : null
+}
+async function load(section: ReturnType<typeof makeSection>, page = section.page) {
   const seq = ++section.sequence
   section.loading = true
   section.failed = false
   const params = { q: keyword.value || undefined, page, count, sort: 'updated_at' }
   try {
     const result =
-      section.key === 'local' ? await mangaApi.listSeries(params) : await mangaU115Api.listIndexSeries(params)
+      section.key === 'local' ? await mangaApi.listSeries(params, 'silent') : await mangaU115Api.listIndexSeries(params)
     if (seq !== section.sequence) return
     const lastPage = Math.max(1, Math.ceil(result.total / count))
-    if (!append && page > lastPage) return void load(section, lastPage)
-    const mapped = result.items.map(row =>
+    if (page > lastPage) return void load(section, lastPage)
+    section.books = result.items.map(row =>
       'book_count' in row
         ? { id: row.id, title: row.title, author: row.author, count: row.book_count, cover: row.cover_url }
         : {
@@ -46,9 +54,6 @@ async function load(section: ReturnType<typeof makeSection>, page = section.page
             cover: row.cover_url,
           },
     )
-    section.books = append
-      ? [...section.books, ...mapped.filter(b => !section.books.some(old => old.id === b.id))]
-      : mapped
     if (section.key === 'local') void loadProgress(result.items.map(item => item.id))
     section.total = result.total
     section.page = page
@@ -78,21 +83,7 @@ onDeactivated(() => {
 
 <template>
   <main class="all-shelves">
-    <ShelfHeader all
-      ><label class="cover-size">
-        封面
-        <input
-          v-model.number="coverSize"
-          type="range"
-          min="0"
-          max="2"
-          step="1"
-          aria-label="封面大小"
-          :aria-valuetext="coverLabels[coverSize]"
-        />
-        <span>{{ coverLabels[coverSize] }}</span>
-      </label></ShelfHeader
-    >
+    <ShelfHeader all><CoverSizeControl /></ShelfHeader>
     <form class="d-flex align-center gap-2" role="search" @submit.prevent="search()">
       <VTextField
         v-model="query"
@@ -113,74 +104,44 @@ onDeactivated(() => {
         <VBtn :to="source.path" variant="text" append-icon="mdi-arrow-right">进入书架</VBtn>
       </header>
       <VProgressLinear v-if="source.loading && source.books.length" indeterminate :aria-label="`正在读取${source.title}`" />
-      <div
-        v-if="source.loading && !source.books.length"
-        class="books shelf-grid"
-        :class="`shelf-size-${coverSize}`"
-        :style="{ '--cover-width': `${coverSizes[coverSize]}px` }"
-        :aria-label="`正在读取${source.title}`"
+      <VAlert v-if="source.failed && source.books.length" type="error" variant="tonal" class="mt-3"
+        >{{ source.title }}刷新失败，下方仍是上次的结果。<VBtn variant="text" @click="load(source)">重试</VBtn></VAlert
       >
-        <div v-for="n in 6" :key="n" class="book">
-          <div class="mp-cover-frame jacket" style="background: var(--mp-tone-soft)" />
-          <div style="block-size: 1rem; margin-block-start: 6px; background: var(--mp-tone-soft)" />
-          <div style="block-size: 0.78rem; inline-size: 60%; margin-block-start: 4px; background: var(--mp-tone-soft)" />
-        </div>
-      </div>
+      <ShelfGrid
+        v-if="source.loading && !source.books.length"
+        class="books"
+        loading
+        :placeholders="count"
+        :label="`${source.title}书目`"
+      />
       <VAlert v-else-if="source.failed && !source.books.length" type="error" variant="tonal"
         >{{ source.title }}加载失败。<VBtn variant="text" @click="load(source)">重试</VBtn></VAlert
       >
       <template v-else-if="source.books.length">
-        <div
-          class="books shelf-grid"
-          :class="`shelf-size-${coverSize}`"
-          :style="{ '--cover-width': `${coverSizes[coverSize]}px` }"
-        >
-          <RouterLink
+        <ShelfGrid class="books" :label="`${source.title}书目`">
+          <MangaCoverCard
             v-for="book in source.books"
             :key="book.id"
-            class="book"
+            :title="book.title"
+            :subtitle="book.author"
+            :cover="book.cover"
             :to="
               source.key === 'local'
                 ? { path: '/manga/detail', query: { id: book.id } }
                 : { path: '/manga/115', query: { series: book.id } }
             "
+            :progress="source.key === 'local' ? reading[book.id] : null"
+            :action="source.key === 'local' ? resumeAction(book.id) : null"
           >
-            <div class="mp-cover-frame jacket">
-              <VImg v-if="book.cover" :src="book.cover" cover height="100%" />
-              <template v-else
-                ><VIcon :icon="source.key === 'local' ? 'mdi-book-outline' : 'mdi-cloud-outline'" size="26" /><b>{{
-                  book.title
-                }}</b></template
-              >
-              <div v-if="source.key === 'local' && reading[book.id]" class="cover-reading">
-                <span class="reading-label"
-                  ><VIcon v-if="reading[book.id].finished" icon="mdi-check" size="14" />{{
-                    reading[book.id].label
-                  }}</span
-                >
-                <div
-                  class="reading-track"
-                  role="progressbar"
-                  :aria-label="`${book.title} 系列阅读进度`"
-                  :aria-valuenow="reading[book.id].percent"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
-                  <span :style="{ width: `${reading[book.id].percent}%` }" />
-                </div>
-              </div>
-            </div>
-            <strong class="text-truncate" :title="book.title">{{ book.title }}</strong>
-            <small class="text-truncate"
-              >{{ book.count }} 卷/话 <template v-if="book.author">· {{ book.author }}</template></small
+            <template #meta
+              ><span class="num">{{ book.count }} 卷/话</span></template
             >
-          </RouterLink>
-        </div>
-        <VPagination
-          v-if="source.total > count"
+          </MangaCoverCard>
+        </ShelfGrid>
+        <ShelfPager
           :model-value="source.page"
           :length="Math.ceil(source.total / count)"
-          :total-visible="5"
+          :label="`${source.title}分页`"
           @update:model-value="load(source, $event)"
         />
       </template>
@@ -202,7 +163,6 @@ onDeactivated(() => {
 </template>
 
 <style lang="scss" scoped>
-@use '@/components/manga/shelf-display';
 .all-shelves {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -218,45 +178,16 @@ header {
   background: var(--mp-tone-soft) var(--mp-paper);
 }
 h2 {
-  font-size: 1.15rem;
+  font-size: var(--mp-text-heading);
   font-weight: 900;
 }
 small {
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   color: var(--mp-ink-muted);
   font-weight: 500;
 }
 .books {
   margin-block: 16px;
-}
-.book {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-  text-decoration: none;
-}
-.jacket {
-  position: relative;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-  background: var(--mp-tone) var(--mp-paper);
-}
-.jacket :deep(.v-img) {
-  position: absolute;
-  inset: 0;
-}
-.jacket b {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  padding-inline: 10px;
-  overflow-wrap: anywhere;
-  text-align: center;
 }
 .empty {
   display: flex;

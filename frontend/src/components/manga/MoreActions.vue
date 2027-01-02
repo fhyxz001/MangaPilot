@@ -39,4 +39,16 @@ defineProps<{ label: string; compact?: boolean; wide?: boolean }>()
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* 分组小标题与条目左缘对齐，组间用细线隔开。 */
+.wide-actions :deep(.v-list-subheader) {
+  min-block-size: 0;
+  padding: 0.5rem 1.25rem 0.25rem !important;
+  color: var(--mp-ink-muted);
+  font-size: var(--mp-text-caption);
+  font-weight: 700;
+}
+.wide-actions :deep(.v-list-subheader:not(:first-child)) {
+  margin-block-start: 0.375rem;
+  border-block-start: var(--mp-thin-border);
+}
 </style>

@@ -130,7 +130,7 @@ const historyChartOptions = computed(() => {
       lineCap: 'round',
       curve: 'smooth',
     },
-    colors: [currentTheme.value.success, currentTheme.value.warning],
+    colors: [currentTheme.value.success, currentTheme.value.info],
     legend: { show: false },
     markers: {
       size: 0,
@@ -757,7 +757,7 @@ onBeforeMount(() => {
 }
 
 .site-data-summary-card--warning {
-  --site-data-accent: var(--v-theme-warning);
+  --site-data-accent: var(--v-theme-info);
 }
 
 .site-data-summary-card--info {
@@ -924,7 +924,7 @@ onBeforeMount(() => {
 }
 
 .site-data-legend-dot--download {
-  background: rgb(var(--v-theme-warning));
+  background: rgb(var(--v-theme-info));
 }
 
 .site-data-legend-dot--seed {

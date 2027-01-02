@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="hud-icon-btn"
-                :title="stageMood === 'alabaster' ? '切换暗夜胡桃木' : '切换暖白橡木'"
+                :title="stageMood === 'alabaster' ? '切换到夜间' : '切换到日间'"
                 @click="toggleMood"
               >
                 <VIcon :icon="stageMood === 'alabaster' ? 'mdi-weather-night' : 'mdi-white-balance-sunny'" size="16" />
@@ -360,14 +360,14 @@ onBeforeUnmount(() => {
 }
 
 .manga-hero-stage {
-  --stage-paper: #23201d;
-  --stage-glass: rgba(31, 27, 24, 0.74);
-  --stage-ink: #f4ece0;
-  --stage-muted: rgba(244, 236, 224, 0.66);
-  --stage-brass: #c9a675;
-  --stage-brass-ink: #1e1712;
-  --stage-line: rgba(255, 244, 226, 0.14);
-  --stage-hover: rgba(255, 246, 232, 0.14);
+  --stage-paper: #1e232c;
+  --stage-glass: rgba(24, 30, 40, 0.78);
+  --stage-ink: #f0f2f5;
+  --stage-muted: rgba(224, 231, 241, 0.68);
+  --stage-brass: #f2bd27;
+  --stage-brass-ink: #111720;
+  --stage-line: rgba(222, 231, 244, 0.14);
+  --stage-hover: rgba(222, 231, 244, 0.14);
 
   position: relative;
   overflow: hidden;
@@ -381,14 +381,14 @@ onBeforeUnmount(() => {
 }
 
 .manga-hero-stage--alabaster {
-  --stage-paper: #cbc4b8;
-  --stage-glass: rgba(249, 245, 238, 0.78);
-  --stage-ink: #2a221c;
-  --stage-muted: rgba(42, 34, 28, 0.62);
-  --stage-brass: #8f6b41;
-  --stage-brass-ink: #fcf8f2;
-  --stage-line: rgba(54, 38, 22, 0.14);
-  --stage-hover: rgba(54, 38, 22, 0.12);
+  --stage-paper: #c9ced6;
+  --stage-glass: rgba(247, 249, 252, 0.82);
+  --stage-ink: #1d2430;
+  --stage-muted: rgba(29, 36, 48, 0.66);
+  --stage-brass: #13479a;
+  --stage-brass-ink: #fcfdff;
+  --stage-line: rgba(18, 28, 45, 0.14);
+  --stage-hover: rgba(18, 28, 45, 0.1);
 }
 
 .manga-hero-stage--theater {
@@ -461,7 +461,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--stage-line);
   border-radius: 999px;
   background: var(--stage-glass);
-  box-shadow: 0 10px 28px rgba(12, 9, 6, 0.22);
+  box-shadow: 0 10px 28px rgba(4, 7, 12, 0.24);
   backdrop-filter: blur(18px) saturate(1.16);
   -webkit-backdrop-filter: blur(18px) saturate(1.16);
   color: var(--stage-ink);

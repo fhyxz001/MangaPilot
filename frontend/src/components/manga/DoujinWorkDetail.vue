@@ -209,7 +209,7 @@ async function scrape() {
   gap: 20px;
   padding-inline-end: 16px;
 }
-.overview div {
+.overview > div:not(.cover-box) {
   flex: 1 1 160px;
   min-inline-size: 0;
 }
@@ -239,6 +239,6 @@ a {
   margin-block: 10px;
 }
 h2 {
-  font-size: 1.2rem;
+  font-size: var(--mp-text-page-title);
 }
 </style>

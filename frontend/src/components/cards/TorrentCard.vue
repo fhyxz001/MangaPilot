@@ -199,7 +199,7 @@ watch(
               {{ torrent?.seeders }}
             </span>
             <span v-if="torrent?.peers" class="d-flex align-center font-weight-semibold">
-              <VIcon size="small" color="warning" icon="mdi-arrow-down" class="mr-1"></VIcon>
+              <VIcon size="small" color="info" icon="mdi-arrow-down" class="mr-1"></VIcon>
               {{ torrent?.peers }}
             </span>
           </div>

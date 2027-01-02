@@ -74,6 +74,8 @@ function addWallShelves(
     box(m.steelDark, depth - 0.045, base - 0.04, length, x + side * 0.018, (base - 0.04) / 2, center)
     box(labeled ? m.panel : m.steel, 0.016, base - 0.055, length - 0.04, frontX + side * 0.028, base / 2 + 0.004, center)
     box(m.metal, 0.01, 0.026, length, frontX + side * 0.022, 0.014, center)
+    // 首层层板下的踢脚灯带，与地面溢光对应
+    box(m.strip, 0.01, 0.008, length - 0.1, frontX + side * 0.01, base - 0.054, center)
 
     for (let i = 0; i <= bays; i++) {
       const z = start + i * span
@@ -400,6 +402,7 @@ export function addShelves(
     const { box, build } = boxBatch(group, cube, shadows)
     box(m.steelDark, w - 0.14, 0.072, d - 0.14, 0, 0.044, 0)
     box(m.metal, w - 0.12, 0.018, 0.012, 0, 0.018, d / 2 - 0.068)
+    box(m.strip, w - 0.22, 0.009, 0.012, 0, 0.074, d / 2 - 0.056)
     for (const fx of [-w / 2 + 0.16, w / 2 - 0.16]) {
       for (const fz of [-d / 2 + 0.12, d / 2 - 0.12]) {
         box(m.metal, 0.048, 0.016, 0.048, fx, 0.008, fz)

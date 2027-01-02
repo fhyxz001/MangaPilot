@@ -329,7 +329,7 @@ defineExpose({ focusSearchInput, nativePanel, nativeSearchPage: nativePanel })
   block-size: 36px;
   border: 1px solid var(--mp-ink);
   background: var(--mp-tone-soft) var(--mp-paper);
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
   min-inline-size: 0;
   span {
     overflow: hidden;
@@ -356,7 +356,7 @@ defineExpose({ focusSearchInput, nativePanel, nativeSearchPage: nativePanel })
   input {
     flex: 1;
     min-inline-size: 0;
-    font-size: 1rem;
+    font-size: var(--mp-text-title);
     color: inherit;
     outline: 0;
   }
@@ -371,12 +371,12 @@ defineExpose({ focusSearchInput, nativePanel, nativeSearchPage: nativePanel })
   h3 {
     background: var(--mp-tone);
     padding: 6px 16px;
-    font-size: 0.84rem;
+    font-size: var(--mp-text-subbody);
     font-weight: 800;
   }
   p {
     padding: 10px 16px;
-    font-size: 0.88rem;
+    font-size: var(--mp-text-body);
     color: var(--mp-ink-muted);
     margin: 0;
   }
@@ -418,7 +418,7 @@ defineExpose({ focusSearchInput, nativePanel, nativeSearchPage: nativePanel })
 .clear-history,
 footer {
   padding: 8px 16px;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   color: var(--mp-ink-muted);
 }
 .clear-history {

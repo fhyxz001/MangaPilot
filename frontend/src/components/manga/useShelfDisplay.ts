@@ -23,7 +23,8 @@ export function useShelfDisplay() {
   let current = 0
   const progressBySeries = shallowRef<Record<number, SeriesProgress>>({})
   const reading = computed(() => {
-    const badges: Record<number, { label: string; percent: number; finished: boolean }> = {}
+    // resumeId 仅在最近一卷尚未读完时提供，卡片据此显示「继续阅读」；下一卷编号在列表页未知，不猜测。
+    const badges: Record<number, { label: string; percent: number; finished: boolean; resumeId?: number }> = {}
     for (const [id, progress] of Object.entries(progressBySeries.value)) {
       if (!progress?.readable_count) continue
       const { latest, finished_count: finishedCount, readable_count: count } = progress
@@ -35,7 +36,7 @@ export function useShelfDisplay() {
       )
       const percent = finished ? 100 : Math.min(99, Math.max(1, Math.round((100 * (finishedCount + partial)) / count)))
       const label = finished ? '已读完' : latest.finished ? `已读 ${finishedCount}/${count} 卷` : `阅读中 ${percent}%`
-      badges[Number(id)] = { label, percent, finished }
+      badges[Number(id)] = { label, percent, finished, resumeId: latest.finished ? undefined : latest.id }
     }
     return badges
   })

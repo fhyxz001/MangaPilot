@@ -9,8 +9,6 @@ export type ThemeColorScheme = 'light' | 'dark'
 /** 文档根节点与启动层的配色同步选项。 */
 interface ApplyDocumentThemeChromeOptions {
   background?: string
-  /** 关闭时不匹配玻璃材质 CSS，保留当前明暗配色。 */
-  glassEnabled?: boolean
   persistLoaderColors?: boolean
   primary?: string
 }
@@ -37,7 +35,7 @@ export function getThemeColorScheme(preference: unknown = readThemePreference())
   return normalized === 'auto' ? (checkPrefersColorSchemeIsDark() ? 'dark' : 'light') : normalized
 }
 
-/** 明暗主题使用纸墨灰阶，语义由图标、文字和边框表达；系统变化时保留用户主色。 */
+/** 明暗主题使用纸墨灰阶，只有错误和警告带印刷色，数值与 manga-theme.scss 一致；系统变化时保留用户主色。 */
 export function getGlassThemePalette(colorScheme: ThemeColorScheme = getThemeColorScheme()) {
   const darkPalette = {
     dark: true,
@@ -48,12 +46,12 @@ export function getGlassThemePalette(colorScheme: ThemeColorScheme = getThemeCol
       'success': '#F2F2F2',
       'info': '#F2F2F2',
       'on-info': '#151515',
-      'warning': '#F2F2F2',
-      'error': '#F2F2F2',
-      'on-error': '#151515',
+      'warning': '#E2B258',
+      'error': '#F08070',
+      'on-error': '#222222',
       'on-primary': '#151515',
       'on-success': '#151515',
-      'on-warning': '#151515',
+      'on-warning': '#222222',
       'background': '#151515',
       'on-background': '#F2F2F2',
       'surface': '#222222',
@@ -116,8 +114,8 @@ export function getGlassThemePalette(colorScheme: ThemeColorScheme = getThemeCol
       'success': '#141414',
       'info': '#141414',
       'on-info': '#FFFFFD',
-      'warning': '#141414',
-      'error': '#141414',
+      'warning': '#8A5A0C',
+      'error': '#A83226',
       'on-error': '#FFFFFD',
       'on-success': '#FFFFFD',
       'on-warning': '#FFFFFD',
@@ -215,7 +213,8 @@ export function applyDocumentThemeChrome(
 ) {
   const preference = normalizeThemePreference(themePreference)
   appearancePreference.value = preference
-  const resolvedTheme = options.glassEnabled === false ? 'plain' : 'glass'
+  // 玻璃主题的样式已移除，根节点始终使用普通主题，否则会丢失全局样式。
+  const resolvedTheme = 'plain'
   const colorScheme = getThemeColorScheme(preference)
   const palette = getGlassThemePalette(colorScheme).colors
   const background = options.background || palette.background

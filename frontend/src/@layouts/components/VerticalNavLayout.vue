@@ -378,46 +378,6 @@ export default defineComponent({
     }
   }
 
-  @at-root {
-    // 只有具备连续透射背景的特殊主题可解释顶栏四周的空间；WCO 与连接式导航保持附着。
-    html[data-theme='glass'] .layout-wrapper.layout-nav-type-vertical.layout-navbar-floating-eligible .layout-navbar {
-      inset-block-start: 0;
-      inset-inline: 0;
-      transform: translate3d(0, 0, 0) scaleX(1);
-      transform-origin: center top;
-      transition:
-        background-color var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-        border-color var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-        border-radius var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-        box-shadow var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-        transform var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing);
-
-      .navbar-content-container {
-        transform: scaleX(1);
-        transform-origin: center top;
-        transition:
-          background-color var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-          border-color var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-          border-radius var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-          box-shadow var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing),
-          opacity 180ms var(--mp-motion-ease-standard),
-          transform var(--shell-floating-navbar-motion-duration) var(--shell-floating-navbar-motion-easing);
-      }
-    }
-
-    html[data-theme='glass']
-      .layout-wrapper.layout-nav-type-vertical.layout-navbar-floating-eligible.layout-navbar-away-from-top
-      .layout-navbar {
-      border-radius: var(--shell-floating-navbar-radius);
-      overflow: clip;
-      transform: translate3d(0, var(--shell-floating-navbar-inset), 0) scaleX(var(--shell-floating-navbar-scale-x));
-
-      .navbar-content-container {
-        transform: scaleX(var(--shell-floating-navbar-content-scale-x));
-      }
-    }
-  }
-
   // App 始终保留底部一级导航，因此下滚可让上下文顶栏退出内容区。
   &.layout-app-shell.layout-navbar-compact:not(.layout-standalone-pwa-shell):not(.layout-window-controls-overlay-shell)
     .layout-navbar {

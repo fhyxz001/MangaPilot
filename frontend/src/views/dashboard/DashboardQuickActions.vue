@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
-const actionColors = ['primary', 'success', 'warning', 'info', 'secondary', 'error', 'teal', 'primary']
+// 入口图标只作装饰，不使用带告警含义的 warning / error。
+const actionColors = ['primary', 'success', 'primary', 'info', 'secondary', 'primary', 'teal', 'primary']
 </script>
 
 <template>

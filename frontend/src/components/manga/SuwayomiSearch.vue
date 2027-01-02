@@ -6,7 +6,6 @@ import { suwayomiError, updateUnread } from './suwayomi'
 
 /** 全局搜索只预填关键词，不代替用户选择扩展源并提交查询。 */
 const props = defineProps<{ active: boolean; keyword: string }>()
-const emit = defineEmits<{ select: [book: SuwayomiManga] }>()
 const sources = ref<SuwayomiSource[]>([])
 const sourceId = ref('')
 const source = computed(() => sources.value.find(row => row.id === sourceId.value))
@@ -168,32 +167,33 @@ onMounted(loadSources)
       search
       :source="source?.name"
       :loading="searching"
-      @select="emit('select', $event)"
     />
     <div v-else-if="!sourceError && !searchError" class="empty mt-4">
       <VIcon icon="mdi-book-search-outline" size="40" />
       <span class="mp-empty-bubble">{{ emptyText }}</span>
     </div>
-    <div
-      v-if="searchPage && (searchPage > 1 || hasNext)"
-      class="d-flex flex-wrap align-center justify-center gap-3 mt-4"
-    >
-      <VBtn
-        variant="tonal"
-        size="small"
-        :disabled="searchPage <= 1 || searching || loadingSources"
-        @click="runSearch(searchPage - 1)"
-        >上一页</VBtn
-      >
-      <span class="text-body-2 num">第 {{ searchPage }} 页</span>
-      <VBtn
-        variant="tonal"
-        size="small"
-        :disabled="!hasNext || searching || loadingSources"
-        @click="runSearch(searchPage + 1)"
-        >下一页</VBtn
-      >
-    </div>
+    <!-- 接口只返回是否有下一页，没有总页数，因此不能直接用 ShelfPager，只沿用它的版式。 -->
+    <nav v-if="searchPage && (searchPage > 1 || hasNext)" class="search-pager" aria-label="检索结果分页">
+      <div class="search-pager__pages">
+        <VBtn
+          variant="text"
+          density="comfortable"
+          prepend-icon="mdi-chevron-left"
+          :disabled="searchPage <= 1 || searching || loadingSources"
+          @click="runSearch(searchPage - 1)"
+          >上一页</VBtn
+        >
+        <VBtn
+          variant="text"
+          density="comfortable"
+          append-icon="mdi-chevron-right"
+          :disabled="!hasNext || searching || loadingSources"
+          @click="runSearch(searchPage + 1)"
+          >下一页</VBtn
+        >
+      </div>
+      <span class="search-pager__count num">第 {{ searchPage }} 页</span>
+    </nav>
   </VCard>
 </template>
 <style scoped>
@@ -211,6 +211,20 @@ onMounted(loadSources)
 }
 .search-tools > * {
   min-width: 0;
+}
+.search-pager {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-block-start: 1.25rem;
+}
+.search-pager__pages {
+  display: flex;
+  gap: 0.5rem;
+}
+.search-pager__count {
+  color: var(--mp-ink-muted);
+  font-size: var(--mp-text-caption);
 }
 @container (max-width: 46rem) {
   .search-tools,

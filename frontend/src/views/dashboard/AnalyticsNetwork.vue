@@ -102,7 +102,7 @@ const chartOptions = computed(() => {
       lineCap: 'butt',
       curve: 'smooth',
     },
-    colors: [currentTheme.value.warning, currentTheme.value.info],
+    colors: [currentTheme.value.success, currentTheme.value.info],
     fill: {
       opacity: [0.2, 0.12],
     },
@@ -265,7 +265,7 @@ useKeepAliveRefresh(refresh)
 }
 
 .network-dot--upload {
-  background: rgb(var(--v-theme-warning));
+  background: rgb(var(--v-theme-success));
 }
 
 .network-dot--download {

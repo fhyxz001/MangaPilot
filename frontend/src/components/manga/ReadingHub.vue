@@ -2,6 +2,10 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { social, type ShelfEntry, type HistoryEntry } from '@/api/mangaSocial'
 import { useRoute, useRouter } from 'vue-router'
+import { useToast } from 'vue-toastification'
+import MangaCoverCard from './MangaCoverCard.vue'
+import ShelfGrid from './ShelfGrid.vue'
+import ShelfPager from './ShelfPager.vue'
 
 const sections = [
   ['history', '阅读历史'],
@@ -20,9 +24,11 @@ const statuses = [
 const views = [...sections, ...statuses, ['opds', 'OPDS']]
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const requestedView = () => views.find(([key]) => key === route.query.view)?.[0] ?? 'history'
 const view = ref(requestedView())
 const onShelf = computed(() => statuses.some(([key]) => key === view.value))
+const listLabel = computed(() => (onShelf.value ? '我的书单' : view.value === 'recommend' ? '推荐漫画' : '阅读历史'))
 const page = ref(1)
 const size = 24
 const total = ref(0)
@@ -74,9 +80,20 @@ watch(() => route.query.view, syncView)
 function clearKey(item?: HistoryEntry) {
   return item ? `item-${item.id}-${item.created}` : 'all'
 }
-function openHistory(item: HistoryEntry) {
-  if (!item.available) return
-  void router.push({ path: '/manga/reader', query: { id: item.id, restart: item.finished ? '1' : undefined } })
+function historyLink(item: HistoryEntry) {
+  return { path: '/manga/reader', query: { id: item.id, restart: item.finished ? '1' : undefined } }
+}
+function historyProgress(item: HistoryEntry) {
+  if (item.finished) return { label: '已读完', percent: 100, finished: true }
+  const percent = Math.min(100, Math.round((100 * item.page) / Math.max(1, item.total)))
+  return { label: `${item.page} / ${item.total} 页`, percent }
+}
+/** 今年的记录省略年份，更早的省略时刻，窄卡片里也能完整显示。 */
+function readAt(updated: number) {
+  const date = new Date(updated * 1000)
+  return date.getFullYear() === new Date().getFullYear()
+    ? date.toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString()
 }
 async function clear(item?: HistoryEntry) {
   if (clearing.value) return
@@ -91,7 +108,7 @@ async function clear(item?: HistoryEntry) {
     await social.clear(item)
     window.dispatchEvent(new Event('manga-social-change'))
   } catch {
-    error.value = '清除阅读记录失败，请重试。'
+    toast.error('清除阅读记录失败，请重试。')
   } finally {
     clearing.value = false
   }
@@ -145,7 +162,11 @@ async function copyAddress() {
         </button>
       </nav>
       <VDivider />
-      <VProgressLinear v-if="loading" indeterminate aria-label="加载阅读面板" />
+      <VProgressLinear
+        v-if="loading && (entries.length || view === 'opds')"
+        indeterminate
+        aria-label="加载阅读面板"
+      />
       <VCardText>
         <VAlert v-if="error" type="error" variant="tonal"
           >{{ error }}<VBtn variant="text" @click="load()">重试</VBtn></VAlert
@@ -193,7 +214,7 @@ async function copyAddress() {
               @update:model-value="switchView"
             />
             <VSpacer />
-            <span>{{ total }} {{ view === 'history' ? '条' : '部' }}</span>
+            <span v-if="!loading || entries.length" class="num">{{ total }} {{ view === 'history' ? '条' : '部' }}</span>
             <template v-if="view === 'history' && total">
               <VBtn
                 size="small"
@@ -217,95 +238,66 @@ async function copyAddress() {
             </p>
             <VBtn variant="tonal" color="primary" to="/manga">去书架挑一本</VBtn>
           </div>
-          <div v-else class="shelf-grid">
-            <article
-              v-for="item in entries"
-              :key="'created' in item ? `${item.id}-${item.created}` : item.id"
-              class="book"
-              :class="{ 'book--clickable': 'created' in item && item.available }"
-              @click="'created' in item && openHistory(item)"
-            >
-              <RouterLink
-                v-if="!('created' in item)"
-                class="mp-cover-frame cover"
-                :to="{ path: '/manga/detail', query: { id: item.id } }"
-                :aria-label="item.title"
-              >
-                <VImg v-if="item.cover" :src="item.cover" cover width="100%" height="100%" />
-                <VIcon v-else icon="mdi-book-open-outline" size="32" />
-              </RouterLink>
-              <div v-else class="mp-cover-frame cover">
-                <VImg v-if="item.cover" :src="item.cover" cover width="100%" height="100%" />
-                <VIcon v-else icon="mdi-book-open-outline" size="32" />
-              </div>
-              <div class="book-body">
-                <template v-if="'created' in item">
-                  <b class="text-truncate">{{ item.series || item.title }}</b>
-                  <span v-if="item.series" class="text-truncate">{{ item.title }}</span>
-                  <small>{{ new Date(item.updated * 1000).toLocaleString() }}</small>
-                  <VProgressLinear
-                    :model-value="(100 * item.page) / Math.max(1, item.total)"
-                    color="primary"
-                    :aria-label="`${item.title} 阅读进度`"
-                  />
-                  <small>{{ item.finished ? '已读完 · ' : '' }}{{ item.page }} / {{ item.total }} 页</small>
-                  <div class="d-flex align-center gap-1" @click.stop>
-                    <VBtn
-                      v-if="item.available"
-                      color="primary"
-                      variant="tonal"
-                      size="small"
-                      :to="{ path: '/manga/reader', query: { id: item.id, restart: item.finished ? '1' : undefined } }"
-                      >{{ item.finished ? '再次阅读' : '继续阅读' }}</VBtn
-                    >
-                    <small v-else>文件暂不可读</small>
-                    <VSpacer />
-                    <VBtn
-                      v-if="confirmClearKey === clearKey(item)"
-                      size="small"
-                      color="error"
-                      variant="flat"
-                      :disabled="clearing"
-                      @click="clear(item)"
-                      >确认移除</VBtn
-                    >
-                    <VBtn
-                      v-if="confirmClearKey === clearKey(item)"
-                      size="small"
-                      variant="text"
-                      @click="confirmClearKey = null"
-                      >取消</VBtn
-                    >
+          <template v-else>
+            <ShelfGrid :loading="loading && !entries.length" :label="listLabel">
+              <template v-for="item in entries" :key="'created' in item ? clearKey(item) : item.id">
+                <MangaCoverCard
+                  v-if="'created' in item"
+                  :title="item.series || item.title"
+                  :subtitle="item.series ? item.title : undefined"
+                  :cover="item.cover"
+                  :to="historyLink(item)"
+                  :progress="historyProgress(item)"
+                  :disabled="!item.available"
+                >
+                  <template v-if="!item.available" #badges>
+                    <span class="mp-speech-badge">文件暂不可读</span>
+                  </template>
+                  <!-- 确认按钮需要整行宽度，此时让出阅读时间的位置。 -->
+                  <template v-if="confirmClearKey !== clearKey(item)" #meta>
+                    <span class="num">{{ readAt(item.updated) }}</span>
+                  </template>
+                  <template #actions>
+                    <template v-if="confirmClearKey === clearKey(item)">
+                      <VBtn
+                        class="clear-btn"
+                        size="small"
+                        color="error"
+                        variant="flat"
+                        :disabled="clearing"
+                        :aria-label="`确认移除${item.title}的阅读记录`"
+                        @click="clear(item)"
+                        >移除</VBtn
+                      >
+                      <VBtn class="clear-btn" size="small" variant="text" @click="confirmClearKey = null">取消</VBtn>
+                    </template>
                     <VBtn
                       v-else
                       size="small"
                       variant="text"
-                      icon="mdi-close"
+                      icon="mdi-delete-outline"
                       :disabled="clearing"
-                      :aria-label="`清除${item.title}阅读进度`"
+                      :aria-label="`移除${item.title}的阅读记录`"
                       @click="clear(item)"
                     />
-                  </div>
-                </template>
-                <template v-else>
-                  <RouterLink class="book-title" :to="{ path: '/manga/detail', query: { id: item.id } }">{{
-                    item.title
-                  }}</RouterLink>
-                  <small class="text-truncate">{{ item.authors.join(' / ') || '未知作者' }}</small>
-                  <span v-if="item.reason" class="reason">{{ item.reason }}</span>
-                  <span v-if="item.note" class="note">{{ item.note }}</span>
-                </template>
-              </div>
-            </article>
-          </div>
-          <VPagination
-            v-if="pages > 1"
-            :model-value="page"
-            :length="pages"
-            class="mt-4"
-            :total-visible="5"
-            @update:model-value="load"
-          />
+                  </template>
+                </MangaCoverCard>
+                <MangaCoverCard
+                  v-else
+                  :title="item.title"
+                  :subtitle="item.authors.join(' / ') || '未知作者'"
+                  :cover="item.cover"
+                  :to="{ path: '/manga/detail', query: { id: item.id } }"
+                >
+                  <template v-if="item.reason || item.note" #meta>
+                    <span v-if="item.reason" class="entry-note entry-note--reason">{{ item.reason }}</span>
+                    <span v-if="item.note" class="entry-note">{{ item.note }}</span>
+                  </template>
+                </MangaCoverCard>
+              </template>
+            </ShelfGrid>
+            <ShelfPager :model-value="page" :length="pages" :label="`${listLabel}分页`" @update:model-value="load" />
+          </template>
         </template>
       </VCardText>
     </VCard>
@@ -332,7 +324,7 @@ async function copyAddress() {
 }
 .reading-sections button {
   min-height: 48px;
-  font-size: 14px;
+  font-size: var(--mp-text-body);
   color: var(--mp-muted-fg);
   border-bottom: 3px solid transparent;
 }
@@ -344,71 +336,27 @@ async function copyAddress() {
 .external-reader {
   justify-self: end;
   color: var(--mp-muted-fg);
-  font-size: 14px;
+  font-size: var(--mp-text-body);
   min-height: 40px;
 }
 .status-select {
   max-inline-size: 10rem;
 }
-.book--clickable {
-  cursor: pointer;
-}
-.shelf-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 335px), 1fr));
-  gap: 14px;
-}
-.book {
-  display: grid;
-  grid-template-columns: min(31%, 108px) minmax(0, 1fr);
-  gap: 14px;
-  padding: 12px;
-  border-block-start: var(--mp-frame-border);
-  border-block-end: var(--mp-thin-border);
-  position: relative;
-}
-.book:focus-within,
-.book:hover {
-  background: var(--mp-tone-soft);
-}
-.cover {
-  display: grid;
-  place-items: center;
-  align-self: start;
-  width: 100%;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  color: var(--mp-ink-muted);
-}
-.book-body {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.book-title {
-  font-weight: 700;
-  color: inherit;
-  font-size: 1rem;
-  line-height: 1.4;
-}
-.book-title:hover,
-.reason {
-  color: rgb(var(--v-theme-primary));
-}
-.book-body small,
-.note {
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  font-size: 0.8rem;
-}
-.note,
-.reason,
-.book-title {
+.entry-note {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.entry-note--reason {
+  color: var(--mp-ink);
+}
+.clear-btn {
+  min-inline-size: 0;
+  padding-inline: 8px;
 }
 .opds {
   max-width: 760px;

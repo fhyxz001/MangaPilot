@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import type { StageMood } from './types'
 
 function mulberry32(seed: number) {
   let a = seed >>> 0
@@ -32,168 +31,90 @@ function tile(canvas: HTMLCanvasElement, anisotropy: number, color = true) {
   return texture
 }
 
-// 缓存程序化离屏画布，避免切换主题时重复做百万级像素计算；每个 WebGL 实例仍独立持有 GPU 纹理。
-export type WoodFinish = 'oak' | 'ash' | 'walnut'
-const woodCanvasCache = new Map<
-  WoodFinish,
-  { diffuse: HTMLCanvasElement; height: HTMLCanvasElement; rough: HTMLCanvasElement }
->()
+/** 冲孔背板一张贴图覆盖的世界尺寸；背板 UV 与滚动换算共用。 */
+export const PEGBOARD_SPAN = 4
+let pegboardCanvases: { map: HTMLCanvasElement; bump: HTMLCanvasElement } | undefined
 
-/** 同一块拼接木皮连续包覆层板与倒角前沿，同步输出漫反射、高度与木蜡油粗糙度贴图。 */
-export function createWoodShelfTextures(_mood: StageMood, anisotropy: number, finish: WoodFinish = 'oak') {
-  let cached = woodCanvasCache.get(finish)
-  if (!cached) {
-    const w = 1024
-    const h = 512
-    const [diffuseCanvas, ctx] = makeCanvas(w, h)
-    const [reliefCanvas, reliefCtx] = makeCanvas(w, h)
-    const [roughCanvas, roughCtx] = makeCanvas(w, h)
-    const diffuse = ctx.createImageData(w, h)
-    const height = reliefCtx.createImageData(w, h)
-    const rough = roughCtx.createImageData(w, h)
-    // 换光不换板，橡木有髓射线、胡桃木偏深、白蜡木浅且纹路较直。
-    const oak = finish === 'oak'
-    const ash = finish === 'ash'
-    const rand = mulberry32(oak ? 7184 : ash ? 3811 : 9241)
-    const base = oak ? [198, 178, 152] : ash ? [223, 211, 188] : [127, 94, 74]
-    const fibers = Array.from({ length: h * 2 }, () => rand() - 0.5)
-    // 横向三道柔和宽板拼接带，给整板增加真实实木家具工艺层次。
-    const bands = [0, 170, 344]
-    const bandShift = [0, 3.2, -2.6]
-    const bandPhase = [0, 1.9, 4.1]
-    const tau = Math.PI * 2
+/**
+ * 日系钢架冲孔背板：每张含一根开槽立柱与 19 列冲孔，四边可无缝平铺。
+ * 底色接近白色，明暗交给材质颜色和顶点遮蔽，昼夜共用同一对画布。
+ */
+export function createPegboardTextures(anisotropy: number) {
+  if (!pegboardCanvases) {
+    const size = 1024
+    const count = 20
+    const step = size / count
+    const [map, ctx] = makeCanvas(size, size)
+    // 凹凸只需表现孔位和立柱轮廓，半尺寸即可
+    const [bump, relief] = makeCanvas(size / 2, size / 2)
+    relief.scale(0.5, 0.5)
+    const disc = (target: CanvasRenderingContext2D, color: string, x: number, y: number, r: number) => {
+      target.fillStyle = color
+      target.beginPath()
+      target.arc(x, y, r, 0, Math.PI * 2)
+      target.fill()
+    }
+    ctx.fillStyle = '#f3f5f8'
+    ctx.fillRect(0, 0, size, size)
+    relief.fillStyle = '#b4b4b4'
+    relief.fillRect(0, 0, size, size)
 
-    for (let y = 0; y < h; y++) {
-      let band = 0
-      if (y >= bands[2]) band = 2
-      else if (y >= bands[1]) band = 1
-      const seamDist = Math.min(Math.abs(y - bands[1]), Math.abs(y - bands[2]))
-      const seamShade = seamDist <= 1 ? (seamDist === 0 ? -15 : -6) : 0
-      const phaseOffset = bandPhase[band]
-      const toneShift = bandShift[band]
-
-      for (let x = 0; x < w; x++) {
-        const u = (x / w) * tau
-        const drift =
-          Math.sin(u + phaseOffset) * 4.2 + Math.sin(u * 2 + 1.8 + phaseOffset) * 2.1 + Math.sin(u * 6) * 0.42
-        const v = y + drift * (ash ? 0.42 : 1) * Math.sin(y * 0.032 + phaseOffset) + Math.sin(3 * u + y * 0.015) * 2
-        const grain = Math.sin(v * 0.34 + Math.sin(v * 0.085) * 2.0 + Math.sin(u + v * 0.048))
-        const line = fibers[Math.floor(v * 2 + fibers.length) % fibers.length]
-        const pores = Math.max(0, line - 0.2) * (0.5 + 0.5 * Math.cos(34 * u + y))
-        const ray = oak ? Math.max(0, Math.sin(u * 22 + y * 0.08)) * (rand() > 0.92 ? 4 : 0) : 0
-        const tone =
-          grain * 3.8 +
-          Math.sin(v * 0.072) * 5.2 +
-          line * 16 -
-          pores * 48 +
-          ray +
-          toneShift +
-          seamShade +
-          (rand() - 0.5) * 7
-
-        const i = (y * w + x) * 4
-        diffuse.data[i] = clampByte(base[0] + tone)
-        diffuse.data[i + 1] = clampByte(base[1] + tone * 0.96)
-        diffuse.data[i + 2] = clampByte(base[2] + tone * 0.9)
-        diffuse.data[i + 3] = 255
-
-        const hVal = clampByte(134 + tone * 1.9 + seamShade * 1.4)
-        height.data[i] = height.data[i + 1] = height.data[i + 2] = hVal
-        height.data[i + 3] = 255
-
-        // 导管和拼缝偏哑光，打磨木肌保留细腻缎面木蜡油反光。
-        const baseRough = oak ? 168 : ash ? 183 : 152
-        const rVal = clampByte(baseRough + pores * 66 - grain * 10 - (seamShade < 0 ? -36 : 0) + (rand() - 0.5) * 10)
-        rough.data[i] = rough.data[i + 1] = rough.data[i + 2] = rVal
-        rough.data[i + 3] = 255
+    // 冲孔：右下侧留一圈受光翻边，孔内深色；对比压低，不与封面争抢注意力
+    for (let row = 0; row < count; row++) {
+      for (let column = 1; column < count; column++) {
+        const x = (column + 0.5) * step
+        const y = (row + 0.5) * step
+        disc(ctx, 'rgba(255,255,255,0.7)', x + 1.3, y + 1.3, 6.4)
+        disc(ctx, 'rgba(70,82,100,0.46)', x, y, 5.8)
+        disc(relief, '#5c5c5c', x, y, 6)
       }
     }
-    ctx.putImageData(diffuse, 0, 0)
-    reliefCtx.putImageData(height, 0, 0)
-    roughCtx.putImageData(rough, 0, 0)
-    cached = { diffuse: diffuseCanvas, height: reliefCanvas, rough: roughCanvas }
-    woodCanvasCache.set(finish, cached)
-  }
 
-  const map = tile(cached.diffuse, anisotropy, true)
-  const bumpMap = tile(cached.height, anisotropy, false)
-  const roughnessMap = tile(cached.rough, anisotropy, false)
+    // 立柱投在背板上的阴影：主光来自左侧，右边更宽
+    const shadow = ctx.createLinearGradient(step, 0, step * 1.7, 0)
+    shadow.addColorStop(0, 'rgba(24,31,43,0.4)')
+    shadow.addColorStop(1, 'rgba(24,31,43,0)')
+    ctx.fillStyle = shadow
+    ctx.fillRect(step, 0, step * 0.7, size)
+    const edge = ctx.createLinearGradient(size - 10, 0, size, 0)
+    edge.addColorStop(0, 'rgba(24,31,43,0)')
+    edge.addColorStop(1, 'rgba(24,31,43,0.26)')
+    ctx.fillStyle = edge
+    ctx.fillRect(size - 10, 0, 10, size)
+
+    // 开槽钢立柱：两侧折边受光，槽孔成对等距
+    const rail = ctx.createLinearGradient(0, 0, step, 0)
+    rail.addColorStop(0, '#8b95a3')
+    rail.addColorStop(0.1, '#667080')
+    rail.addColorStop(0.86, '#59626f')
+    rail.addColorStop(1, '#3f4752')
+    ctx.fillStyle = rail
+    ctx.fillRect(0, 0, step, size)
+    relief.fillStyle = '#e4e4e4'
+    relief.fillRect(0, 0, step, size)
+    for (let row = 0; row < count; row++) {
+      const y = (row + 0.5) * step - 11
+      for (const x of [step * 0.27, step * 0.6]) {
+        ctx.fillStyle = '#a2acb9'
+        ctx.fillRect(x + 1, y + 1, 7, 22)
+        ctx.fillStyle = '#242a33'
+        ctx.fillRect(x, y, 7, 22)
+        relief.fillStyle = '#4a4a4a'
+        relief.fillRect(x, y, 7, 22)
+      }
+    }
+    pegboardCanvases = { map, bump }
+  }
+  const map = tile(pegboardCanvases.map, anisotropy)
+  const bumpMap = tile(pegboardCanvases.bump, anisotropy, false)
   return {
     map,
     bumpMap,
-    roughnessMap,
     dispose() {
       map.dispose()
       bumpMap.dispose()
-      roughnessMap.dispose()
     },
   }
-}
-
-const backCanvasCache = new Map<StageMood, HTMLCanvasElement>()
-
-/** 低对比度艺术石灰岩/微水泥护墙板，附带建筑竖向分缝，衬托彩色漫画封面。 */
-export function createBackPanelTexture(mood: StageMood, anisotropy: number) {
-  let canvas = backCanvasCache.get(mood)
-  if (!canvas) {
-    const [next, ctx] = makeCanvas(768, 768)
-    const light = mood !== 'obsidian'
-    const rand = mulberry32(light ? 1001 : 2027)
-    ctx.fillStyle = light ? '#dcd6cc' : '#383430'
-    ctx.fillRect(0, 0, 768, 768)
-
-    // 柔和矿物云影底色
-    for (let i = 0; i < 42; i++) {
-      const cx = rand() * 768
-      const cy = rand() * 768
-      const r = 70 + rand() * 160
-      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r)
-      const alpha = light ? 0.022 : 0.032
-      g.addColorStop(0, rand() > 0.5 ? `rgba(255,250,242,${alpha})` : `rgba(20,16,14,${alpha})`)
-      g.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = g
-      ctx.fillRect(cx - r, cy - r, r * 2, r * 2)
-    }
-
-    // 细微矿物砂感与极淡竖向拉丝
-    for (let i = 0; i < 5200; i++) {
-      ctx.fillStyle =
-        rand() > 0.5 ? `rgba(255,252,244,${light ? 0.03 : 0.022})` : `rgba(22,18,15,${light ? 0.025 : 0.04})`
-      const x = rand() * 768
-      const y = rand() * 768
-      const len = rand() ** 3 * 160 + 2
-      ctx.fillRect(x, y, 1, len)
-      if (y + len > 768) ctx.fillRect(x, y - 768, 1, len)
-    }
-
-    // 建筑感护墙板极克制竖向榫槽分缝（每周期 2 道，滚动自然连续）
-    for (const sx of [0, 384]) {
-      ctx.fillStyle = light ? 'rgba(65,54,42,0.11)' : 'rgba(10,8,6,0.34)'
-      ctx.fillRect(sx, 0, 2, 768)
-      ctx.fillStyle = light ? 'rgba(255,253,248,0.22)' : 'rgba(255,245,232,0.045)'
-      ctx.fillRect(sx + 2, 0, 1, 768)
-    }
-
-    canvas = next
-    backCanvasCache.set(mood, canvas)
-  }
-  return tile(canvas, anisotropy, true)
-}
-
-/** 哑光拉丝黄铜/暗古铜纹理，用于书挡与层板极细收口线。 */
-export function createBrassTexture(mood: StageMood, anisotropy: number) {
-  const [canvas, ctx] = makeCanvas(128, 128)
-  const rand = mulberry32(6103)
-  ctx.fillStyle = mood !== 'obsidian' ? '#b89b72' : '#856b4d'
-  ctx.fillRect(0, 0, 128, 128)
-  for (let y = 0; y < 128; y++) {
-    const bright = rand() > 0.5
-    const alpha = 0.03 + rand() * 0.06
-    ctx.fillStyle = bright ? `rgba(255,244,220,${alpha})` : `rgba(38,26,14,${alpha})`
-    ctx.fillRect(0, y, 128, 1)
-  }
-  const tex = tile(canvas, anisotropy, true)
-  return tex
 }
 
 /** 日本漫画护封（カバー）凹凸贴图：细微纸肌 + 距书脊约 4% 处的柔韧开封压痕线（スジ入れ）。 */
@@ -430,7 +351,7 @@ export function createForeEdgeTexture(
   return { map, dispose: () => map.dispose() }
 }
 
-/** 暖灰接触环境光遮蔽条：书底柔和贴合木板，避免死黑边界。 */
+/** 冷灰接触环境光遮蔽条：书底柔和贴合钢制层板，避免死黑边界。 */
 export function createContactAoTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 128)
   const data = ctx.createImageData(256, 128)
@@ -439,9 +360,9 @@ export function createContactAoTexture(): THREE.CanvasTexture {
       const dx = Math.max(0, Math.abs(x - 127.5) - 96) / 14
       const dy = Math.max(0, Math.abs(y - 63.5) - 18) / 20
       const i = (y * 256 + x) * 4
-      data.data[i] = 28
-      data.data[i + 1] = 20
-      data.data[i + 2] = 14
+      data.data[i] = 12
+      data.data[i + 1] = 16
+      data.data[i + 2] = 23
       const distance = dx * dx + dy * dy
       data.data[i + 3] = 154 * Math.exp(-distance * 4) + 101 * Math.exp(-distance)
     }

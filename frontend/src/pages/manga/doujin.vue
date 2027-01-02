@@ -5,28 +5,46 @@ import { useEhTags } from '@/api/doujinEh'
 import { exactTag, toWork, type Work } from '@/components/manga/doujin'
 import DoujinOrganizer from '@/components/manga/DoujinOrganizer.vue'
 import DoujinEhQueue from '@/components/manga/DoujinEhQueue.vue'
+import CoverSizeControl from '@/components/manga/CoverSizeControl.vue'
+import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
+import ShelfGrid from '@/components/manga/ShelfGrid.vue'
+import ShelfPager from '@/components/manga/ShelfPager.vue'
 import { mapWorkToShelfBook, type ShelfBookData } from '@/components/manga3d/types'
+import { findNearestScrollTarget } from '@/utils/scrollTarget'
 
 const MangaShelf3D = defineAsyncComponent(() => import('@/components/manga3d/MangaShelf3D.vue'))
 const route = useRoute()
 const router = useRouter()
 const { formatTag } = useEhTags()
 const key = 'mp-doujin-author-v2'
-const author = ref(recall())
-const flat = ref(!author.value)
+/** 打开详情会卸载本页，返回原历史条目时据此恢复筛选、页码和滚动位置。 */
+interface ReturnPosition {
+  page: number
+  top: number
+  author: string
+  query: string
+  state: string
+  favorite: boolean
+  sort: string
+  flat: boolean
+}
+const returned = takeReturnPosition()
+let restoreTop = returned?.top
+const author = ref(returned?.author ?? recall())
+const flat = ref(returned?.flat ?? !author.value)
 const scanning = ref(false)
 const scanError = ref('')
 const report = ref<ScanStatus>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let debounce: ReturnType<typeof setTimeout> | undefined
-const initialQuery = typeof route.query.q === 'string' ? route.query.q : ''
+const initialQuery = returned?.query ?? (typeof route.query.q === 'string' ? route.query.q : '')
 const input = ref(initialQuery)
 const query = ref(initialQuery)
 const showReport = ref(false)
 const showSyntax = ref(false)
-const sort = ref('created')
-const state = ref('')
-const favorite = ref(false)
+const sort = ref(returned?.sort ?? 'created')
+const state = ref(returned?.state ?? '')
+const favorite = ref(returned?.favorite ?? false)
 const sortOptions = [
   { title: '入库时间', value: 'created' },
   { title: '标题', value: 'title' },
@@ -59,13 +77,13 @@ const loading = ref(false)
 const failed = ref(false)
 const hovered = ref('')
 const checked = ref<number[]>([])
-const page = ref(1)
+const page = ref(returned?.page ?? 1)
 const pageSize = 24
 const total = ref(0)
 const pages = computed(() => Math.ceil(total.value / pageSize))
-const hasMore = computed(() => visible.value.length < total.value)
-const sentinel = ref<HTMLElement>()
-let observer: IntersectionObserver | undefined
+const stage = ref<HTMLElement>()
+/** 当前书目对应的查询。换页或换筛选失败时清掉旧书，避免与页码不符。 */
+let shownQuery = ''
 const books = computed(() => visible.value.map(mapWorkToShelfBook))
 let disposed = false
 let generation = 0
@@ -77,6 +95,27 @@ function recall() {
   } catch {
     return ''
   }
+}
+function takeReturnPosition(): ReturnPosition | undefined {
+  const entry = window.history.state
+  const position = entry?.mpDoujinPosition
+  if (!position || !Number.isSafeInteger(position.page) || position.page < 1 || !Number.isFinite(position.top)) return
+  window.history.replaceState({ ...entry, mpDoujinPosition: null }, '')
+  return position
+}
+function saveReturnPosition() {
+  const target = findNearestScrollTarget(stage.value ?? null)
+  const position: ReturnPosition = {
+    page: page.value,
+    top: target instanceof HTMLElement ? target.scrollTop : window.scrollY,
+    author: author.value,
+    query: query.value,
+    state: state.value,
+    favorite: favorite.value,
+    sort: sort.value,
+    flat: flat.value,
+  }
+  window.history.replaceState({ ...window.history.state, mpDoujinPosition: position }, '')
 }
 function chooseAuthor(value: string) {
   author.value = value
@@ -103,7 +142,7 @@ function type(value: string | null) {
     chooseAuthor('')
   }, 250)
 }
-/** 同次更新只请求一个结果页；筛选变化和翻页分开处理，旧响应不覆盖新结果。 */
+/** 筛选或排序变化先同步回到第 1 页，与翻页合并成一次请求；旧响应不覆盖新结果。 */
 watch(
   [predicate, sort],
   () => {
@@ -111,37 +150,49 @@ watch(
   },
   { flush: 'sync' },
 )
-watch([predicate, sort, page], ([nextPred, nextSort, nextPage], [oldPred, oldSort]) => {
-  void load(nextPage > 1 && nextPred === oldPred && nextSort === oldSort)
+watch([predicate, sort, page], () => {
+  restoreTop = undefined
+  scrollToListTop()
+  void load()
 })
 watch(base, () => void loadAuthors())
 watch(books, () => {
   hovered.value = ''
 })
-async function load(append = false) {
+/** 只在列表顶部已滚出视口时回卷，避免把上方的搜索框推走。80px 与侧栏的吸顶距离一致。 */
+function scrollToListTop() {
+  const list = stage.value
+  if (list && list.getBoundingClientRect().top < 80) list.scrollIntoView?.({ block: 'start' })
+}
+async function load() {
   const request = ++generation
+  const requested = JSON.stringify([predicate.value, sort.value, page.value])
   loading.value = true
   failed.value = false
   try {
     const result = await doujinApi.listItems(page.value, predicate.value, sort.value, pageSize)
     if (request !== generation || disposed) return
     total.value = result.total
-    if (!append && page.value > Math.max(1, pages.value)) {
-      page.value = Math.max(1, pages.value)
+    // 删除或重新扫描后页码可能越界，改到最后一页并由侦听器重新请求。
+    const lastPage = Math.max(1, pages.value)
+    if (page.value > lastPage) {
+      page.value = lastPage
       return
     }
-    const items = result.items.map(item => toWork(item)).filter((item): item is Work => !!item)
-    visible.value = append
-      ? [...visible.value, ...items.filter(item => !visible.value.some(old => old.id === item.id))]
-      : items
+    visible.value = result.items.map(item => toWork(item)).filter((item): item is Work => !!item)
+    shownQuery = requested
   } catch {
-    if (request === generation) failed.value = true
+    if (request !== generation) return
+    failed.value = true
+    if (shownQuery !== requested) visible.value = []
   } finally {
     if (request === generation) loading.value = false
   }
-}
-function loadMore() {
-  if (!loading.value && hasMore.value) page.value += 1
+  if (restoreTop === undefined || failed.value) return
+  const top = restoreTop
+  restoreTop = undefined
+  await nextTick()
+  if (request === generation) findNearestScrollTarget(stage.value ?? null).scrollTo({ top, behavior: 'instant' })
 }
 async function loadAuthors() {
   const request = ++authorRequest
@@ -200,28 +251,32 @@ async function scan(start = false) {
 onMounted(() => {
   refresh()
   void scan()
-  if (typeof IntersectionObserver !== 'undefined') {
-    observer = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) loadMore()
-    })
-    if (sentinel.value) observer.observe(sentinel.value)
-  }
-})
-watch(sentinel, el => {
-  observer?.disconnect()
-  if (el && observer) observer.observe(el)
 })
 onBeforeUnmount(() => {
   disposed = true
   clearTimeout(timer)
   clearTimeout(debounce)
-  observer?.disconnect()
   generation++
   authorRequest++
   groupRequest++
 })
+function detailRoute(work: Work) {
+  return { path: '/manga/doujin/detail', query: { id: String(work.id) } }
+}
+/** 3D 书架没有链接可点，由选中事件跳转；平铺卡片直接使用同一目标的链接。 */
 function openDetail(work: Work) {
-  void router.push({ path: '/manga/doujin/detail', query: { id: String(work.id) } })
+  saveReturnPosition()
+  void router.push(detailRoute(work))
+}
+/** 已读由角标表示。标为未读后页码为 1，因此从第 2 页起才算在读，与详情页一致。 */
+function readingProgress(work: Work) {
+  const current = work.page ?? 0
+  if (work.finished || !work.page_count || current <= 1) return null
+  const percent = Math.min(99, Math.max(1, Math.round((100 * current) / work.page_count)))
+  return { label: `读至 ${current}/${work.page_count} 页`, percent }
+}
+function metaText(work: Work) {
+  return [work.page_count ? `${work.page_count} 页` : '', labels[work.scrape_status ?? '']].filter(Boolean).join(' · ')
 }
 function selectBook(book: ShelfBookData, index: number) {
   if (books.value[index]?.id === book.id && visible.value[index]) openDetail(visible.value[index])
@@ -331,7 +386,7 @@ function hover(book: ShelfBookData | null) {
           </button>
         </nav>
       </aside>
-      <main class="stage">
+      <main ref="stage" class="stage">
         <div class="toolbar">
           <VSelect v-model="state" label="筛选" :items="states" variant="outlined" density="compact" hide-details />
           <VSelect v-model="sort" label="排序" :items="sortOptions" variant="outlined" density="compact" hide-details />
@@ -349,20 +404,15 @@ function hover(book: ShelfBookData | null) {
         </div>
         <div class="caption">
           <h2>{{ author || (base ? '筛选结果' : '全部作品') }} · {{ total }} 本</h2>
+          <CoverSizeControl v-if="flat && visible.length" />
           <VBtn v-if="checked.length" variant="text" @click="checked = []">清空已选 {{ checked.length }} 本</VBtn>
         </div>
         <VProgressLinear v-if="loading && visible.length" indeterminate aria-label="正在读取书架" class="mb-2" />
-        <div v-if="loading && !visible.length" class="grid" aria-label="正在读取书架">
-          <div v-for="n in 12" :key="n" class="book-skel">
-            <div class="cover mp-cover-frame book-skel__box" />
-            <div class="book-skel__line" />
-            <div class="book-skel__line book-skel__line--sm" />
-          </div>
-        </div>
-        <VAlert v-else-if="failed && !visible.length" type="error" variant="tonal"
-          >读取书架失败。<VBtn variant="text" @click="load(false)">重试</VBtn></VAlert
+        <VAlert v-if="failed" type="error" variant="tonal" class="mb-3"
+          >读取书架失败。<VBtn variant="text" @click="load()">重试</VBtn></VAlert
         >
-        <div v-else-if="!visible.length" class="empty">
+        <ShelfGrid v-if="loading && !visible.length" loading label="同人志列表" />
+        <div v-else-if="!visible.length && !failed" class="empty">
           <template v-if="predicate"
             >没有匹配的作者或作品。<VBtn variant="text" @click="search('')">清空筛选</VBtn></template
           >
@@ -373,52 +423,55 @@ function hover(book: ShelfBookData | null) {
             <p>默认目录：/vol1/1000/Doujinshi，可通过 DOUJIN_DATA_DIR 调整。</p>
           </template>
         </div>
-        <div v-else-if="flat" class="grid">
-          <article v-for="work in visible" :key="work.id" :class="{ checked: checked.includes(work.id) }">
-            <button type="button" class="book" :data-work="work.id" @click="openDetail(work)">
-              <span class="cover">
-                <img v-if="work.cover_url" loading="lazy" :src="work.cover_url" alt="" />
-                <span v-else>{{ work.is_corrupt ? '文件损坏' : work.title }}</span>
-                <span v-if="work.finished || work.favorite" class="stamp"
-                  >{{ work.favorite ? '已收藏 ' : '' }}{{ work.finished ? '已读' : '' }}</span
-                >
-                <progress
-                  v-if="work.page_count"
-                  :value="work.finished ? work.page_count : (work.page ?? 0)"
-                  :max="work.page_count"
-                  :aria-label="`阅读进度 ${work.page ?? 0}/${work.page_count}`"
-                />
-              </span>
-              <b>{{ work.title }}</b>
-              <small>{{ work.author }} · {{ work.page_count }} 页 {{ labels[work.scrape_status ?? ''] }}</small>
-            </button>
-            <label class="pick"
-              ><input v-model="checked" :value="work.id" type="checkbox" :aria-label="`选择 ${work.title}`"
-            /></label>
-            <div class="tags">
+        <ShelfGrid v-else-if="visible.length && flat" label="同人志列表">
+          <div
+            v-for="work in visible"
+            :key="work.id"
+            class="work"
+            :class="{ 'work--checked': checked.includes(work.id) }"
+          >
+            <MangaCoverCard
+              :title="work.title"
+              :subtitle="work.author"
+              :cover="work.cover_url"
+              :to="detailRoute(work)"
+              :progress="readingProgress(work)"
+              @open="saveReturnPosition"
+            >
+              <template #badges>
+                <span v-if="work.is_corrupt" class="mp-speech-badge">文件损坏</span>
+                <span v-if="work.favorite" class="mp-speech-badge">已收藏</span>
+                <span v-if="work.finished" class="mp-speech-badge">已读</span>
+              </template>
+              <template #meta>{{ metaText(work) }}</template>
+              <template #actions>
+                <label class="pick"
+                  ><input v-model="checked" :value="work.id" type="checkbox" :aria-label="`选择 ${work.title}`"
+                /></label>
+              </template>
+            </MangaCoverCard>
+            <div v-if="work.tags?.length" class="tags">
               <button
-                v-for="tag in work.tags?.slice(0, 3)"
+                v-for="tag in work.tags.slice(0, 3)"
                 :key="exactTag(tag.namespace, tag.value)"
                 type="button"
+                :title="formatTag(tag.namespace, tag.value)"
                 @click="search(exactTag(tag.namespace, tag.value))"
               >
                 {{ formatTag(tag.namespace, tag.value) }}
               </button>
             </div>
-          </article>
-        </div>
-        <div v-else class="shelf">
+          </div>
+        </ShelfGrid>
+        <div v-else-if="visible.length" class="shelf">
           <MangaShelf3D :books="books" @select="selectBook" @hover-change="hover" />
         </div>
-        <div v-if="total" class="caption">
+        <div v-if="visible.length" class="caption">
           <span class="text-truncate">{{
-            flat
-              ? `已加载 ${visible.length} / ${total} 本 · 勾选封面可批量整理或刮削`
-              : hovered || '左右滑动浏览，点击封面查看作品'
+            flat ? '勾选作品可批量整理或刮削，翻页后仍保留勾选。' : hovered || '左右滑动浏览，点击封面查看作品'
           }}</span>
-          <VBtn v-if="hasMore" variant="tonal" size="small" :loading="loading" @click="loadMore">加载更多</VBtn>
         </div>
-        <div v-if="hasMore && flat" ref="sentinel" style="block-size: 1px" aria-hidden="true" />
+        <ShelfPager v-model="page" :length="pages" label="同人志分页" />
       </main>
     </div>
   </section>
@@ -448,35 +501,8 @@ function hover(book: ShelfBookData | null) {
 }
 h1,
 h2 {
-  font-size: 1.25rem;
+  font-size: var(--mp-text-page-title);
   overflow-wrap: anywhere;
-}
-.book-skel {
-  display: grid;
-  gap: 6px;
-}
-.book-skel__box {
-  background: var(--mp-tone-soft);
-}
-.book-skel__line {
-  block-size: 0.95rem;
-  border-radius: 2px;
-  background: var(--mp-tone-soft);
-}
-.book-skel__line--sm {
-  inline-size: 62%;
-  block-size: 0.78rem;
-}
-details {
-  margin-block-end: 14px;
-  font-size: 0.9rem;
-  max-block-size: 200px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-summary {
-  cursor: pointer;
-  color: rgb(var(--v-theme-primary));
 }
 .library {
   display: grid;
@@ -492,7 +518,7 @@ aside strong {
   display: block;
   padding: 12px;
 }
-nav {
+aside nav {
   position: sticky;
   inset-block-start: 80px;
   overflow: auto;
@@ -522,16 +548,16 @@ nav small {
 }
 .stage {
   min-inline-size: 0;
+  scroll-margin-block-start: 80px;
 }
 .caption {
   min-block-size: 50px;
   justify-content: space-between;
 }
 .caption span,
-.empty p,
-.book small {
-  font-size: 0.86rem;
-  color: rgba(var(--v-theme-on-surface), 0.75);
+.empty p {
+  font-size: var(--mp-text-body);
+  color: var(--mp-ink-muted);
 }
 .shelf {
   block-size: clamp(320px, 60dvh, 800px);
@@ -542,73 +568,19 @@ nav small {
   text-align: center;
   padding-block: 12vh;
 }
-.grid {
+/* 标题、作者和信息行高度固定，标签数量不同时各卡片仍从顶部对齐。 */
+.work {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
-  gap: 24px 18px;
-}
-article,
-.cover {
-  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   min-inline-size: 0;
 }
-.book {
-  display: block;
-  inline-size: 100%;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.book b,
-.book small,
-.tags button {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cover {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 2/3;
-  overflow: hidden;
-  border-radius: 3px 8px 8px 3px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-  box-shadow: 0 3px 8px #0002;
-  margin-block-end: 8px;
-}
-.book:hover .cover,
-.checked .cover {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: 2px;
-}
-.cover img {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  object-fit: cover;
-}
-.stamp {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 6px;
-  padding: 3px 6px;
-  color: white;
-  background: #141720dc;
-  border-radius: 4px;
-  font-size: 0.75rem;
-}
-progress {
-  position: absolute;
-  inset-block-end: 0;
-  inline-size: 100%;
-  block-size: 5px;
-  accent-color: rgb(var(--v-theme-primary));
+.work--checked :deep(.mp-cover-frame) {
+  box-shadow:
+    0 0 0 2px var(--mp-ink),
+    4px 4px 0 var(--mp-ink);
 }
 .pick {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
   display: grid;
   place-items: center;
   inline-size: 42px;
@@ -617,7 +589,7 @@ progress {
 }
 .pick input {
   appearance: auto;
-  accent-color: rgb(var(--v-theme-primary));
+  accent-color: var(--mp-ink);
   inline-size: 20px;
   block-size: 20px;
   cursor: pointer;
@@ -626,11 +598,18 @@ progress {
   display: flex;
   gap: 8px;
   min-inline-size: 0;
-  color: rgb(var(--v-theme-primary));
-  font-size: 0.8rem;
+  color: var(--mp-ink-muted);
+  font-size: var(--mp-text-caption);
 }
 .tags button {
   min-block-size: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tags button:hover {
+  color: var(--mp-ink);
+  text-decoration: underline;
 }
 button:focus-visible {
   outline: 2px solid rgb(var(--v-theme-primary));
@@ -654,7 +633,7 @@ button:focus-visible {
   aside strong {
     display: none;
   }
-  nav {
+  aside nav {
     display: flex;
     gap: 4px;
     position: static;
@@ -665,10 +644,6 @@ button:focus-visible {
   }
   .shelf {
     block-size: 48dvh;
-  }
-  .grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(124px, 100%), 1fr));
-    gap: 16px 12px;
   }
 }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { defaults, prefKey, readPreferences } from '@/components/manga/readerPreferences'
+import { useReaderTools } from '@/composables/useReaderTools'
 import { useRoute, useRouter } from 'vue-router'
 import { readerApi, type ReaderBook, type ReaderPosition, type ReaderSource } from '@/api/mangaReader'
 
@@ -12,7 +13,6 @@ const page = ref(1)
 const loading = ref(false)
 const error = ref('')
 const tip = ref('')
-const tools = ref(true)
 const settings = ref(false)
 const endPanel = ref<HTMLDialogElement>()
 const finishing = ref(false)
@@ -21,6 +21,7 @@ const saving = ref(false)
 const dirty = ref(false)
 const conflict = ref<ReaderPosition>()
 const saveFailed = ref(false)
+const confirmLeaveUnsaved = ref(false)
 const marking = ref(false)
 const failed = ref(new Set<number>())
 const attempts = ref<Record<number, number>>({})
@@ -29,6 +30,31 @@ const loaded = ref(new Set<number>())
 const preferences = reactive({ ...defaults })
 const { mode, fit, rtl, zoom, tone } = toRefs(preferences)
 const custom = ref(false)
+const {
+  tools,
+  showTools,
+  hideTools,
+  toggleTools,
+  stayTools,
+  stopTools,
+  markScroll,
+  scrolled,
+  toolsListeners,
+} = useReaderTools({
+  bars: '.mp-reader .chrome',
+  held: () =>
+    loading.value ||
+    !!error.value ||
+    settings.value ||
+    finishing.value ||
+    confirmLeaveUnsaved.value ||
+    !!conflict.value ||
+    saveFailed.value ||
+    !!endPanel.value?.open,
+  // 图片放大后底部有横向滚动条，唤出底栏会挡住它。
+  bottomEdge: () => !viewport.value || viewport.value.offsetHeight <= viewport.value.clientHeight,
+  onFirstHide: () => notify('点击画面中央显示工具栏'),
+})
 let bookKey = ''
 let restoring = false
 
@@ -110,6 +136,10 @@ const pages = computed(() =>
       : [page.value],
 )
 const atEnd = computed(() => page.value + Number(spread.value) >= total.value)
+// 连续滚动始终自上而下，从右向左只影响翻页布局的底栏。
+const reversed = computed(() => rtl.value && mode.value !== 'scroll')
+const forwardTitle = computed(() => (atEnd.value ? (finishing.value ? '正在同步进度' : '读完本卷') : '下一页'))
+const forwardText = computed(() => (atEnd.value ? (finishing.value ? '同步中' : '读完') : ''))
 let generation = 0
 let pending: Promise<void> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -184,7 +214,7 @@ async function open() {
   error.value = ''
   settings.value = false
   endPanel.value?.close()
-  tools.value = true
+  showTools()
   clearTimeout(timer)
   await persist()
   if (seq !== generation) return
@@ -267,7 +297,7 @@ async function finishVolume() {
     if (target !== book.value || !target.finished || dirty.value || conflict.value || !active.value || loading.value)
       return
     settings.value = false
-    tools.value = true
+    showTools()
     endPanel.value?.showModal()
   } finally {
     finishing.value = false
@@ -292,7 +322,6 @@ async function changePart(id?: number) {
   } else if (cloudSource.value?.source === 'doujin') query.source = 'doujin'
   await router.replace({ path: '/manga/reader', query })
 }
-const confirmLeaveUnsaved = ref(false)
 async function leave(toShelf = false, force = false) {
   endPanel.value?.close()
   await persist()
@@ -336,12 +365,19 @@ function turn(direction: number) {
     mode.value === 'double' && !landscape.value.has(page.value - 1) && !landscape.value.has(page.value - 2)
   jump(page.value + (direction > 0 ? (spread.value ? 2 : 1) : backPair ? -2 : -1))
 }
+// 手势和键盘翻页后立刻让出画面；卷末和切卷时页码不变，工具栏保持原状。
+function browse(move: () => void) {
+  const from = page.value
+  move()
+  if (page.value !== from) hideTools()
+}
 async function align() {
   await nextTick()
   const view = viewport.value
   if (!view) return
   const node = view.querySelector<HTMLElement>(`[data-page="${page.value}"]`)
   view.scrollTop = mode.value === 'scroll' && node ? node.offsetTop : 0
+  markScroll(view.scrollTop)
   view.scrollLeft = Math.max(0, (view.scrollWidth - view.clientWidth) / 2)
   preload()
 }
@@ -369,6 +405,7 @@ function onImage(event: Event, n: number) {
     const before = img.offsetHeight
     img.classList.remove('pending')
     viewport.value.scrollTop += img.offsetHeight - before
+    markScroll(viewport.value.scrollTop)
   }
   loaded.value.add(n)
 }
@@ -378,11 +415,15 @@ function onScroll() {
     frame = 0
     const view = viewport.value
     if (!view || !book.value || mode.value !== 'scroll') return
+    scrolled(view.scrollTop)
+    const atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 2
+    // 读到卷末时露出底栏，直接可以点「读完」。
+    if (atBottom && !tools.value) showTools()
     const rect = view.getBoundingClientRect()
     const element = document
       .elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height * 0.42)
       .find(el => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined
-    const n = view.scrollTop + view.clientHeight >= view.scrollHeight - 2 ? total.value : Number(element?.dataset.page)
+    const n = atBottom ? total.value : Number(element?.dataset.page)
     if (n && page.value !== n) {
       page.value = n
       book.value.finished = false
@@ -411,7 +452,7 @@ function touchEnd(e: TouchEvent) {
   const dy = e.changedTouches[0].clientY - startY
   if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.4)) {
     ignoreClick = true
-    turn((dx < 0 ? 1 : -1) * (rtl.value ? -1 : 1))
+    browse(() => turn((dx < 0 ? 1 : -1) * (rtl.value ? -1 : 1)))
   }
 }
 function clickPage(e: MouseEvent) {
@@ -420,8 +461,8 @@ function clickPage(e: MouseEvent) {
     return
   }
   const ratio = e.clientX / window.innerWidth
-  if (mode.value === 'scroll' || (ratio > 0.3 && ratio < 0.7)) tools.value = !tools.value
-  else turn((ratio < 0.3 ? -1 : 1) * (rtl.value ? -1 : 1))
+  if (mode.value === 'scroll' || (ratio > 0.3 && ratio < 0.7)) toggleTools()
+  else browse(() => turn((ratio < 0.3 ? -1 : 1) * (rtl.value ? -1 : 1)))
 }
 let lastWheel = 0
 function wheel(e: WheelEvent) {
@@ -434,7 +475,7 @@ function wheel(e: WheelEvent) {
     return
   if (Math.abs(e.deltaY) < 15 || performance.now() - lastWheel < 360) return
   lastWheel = performance.now()
-  turn(Math.sign(e.deltaY))
+  browse(() => turn(Math.sign(e.deltaY)))
 }
 async function fullscreen() {
   try {
@@ -464,29 +505,29 @@ function keydown(e: KeyboardEvent) {
     return
   if (e.key === 'Escape') {
     settings.value = false
-    tools.value = true
+    showTools()
     return
   }
   if (settings.value || !book.value || (e.target instanceof HTMLButtonElement && e.key === ' ')) return
   switch (e.key) {
     case 'ArrowLeft':
-      turn(rtl.value ? 1 : -1)
+      browse(() => turn(rtl.value ? 1 : -1))
       break
     case 'ArrowRight':
-      turn(rtl.value ? -1 : 1)
+      browse(() => turn(rtl.value ? -1 : 1))
       break
     case 'PageUp':
-      turn(-1)
+      browse(() => turn(-1))
       break
     case 'PageDown':
     case ' ':
-      turn(1)
+      browse(() => turn(1))
       break
     case 'Home':
-      jump(1)
+      browse(() => jump(1))
       break
     case 'End':
-      jump(total.value)
+      browse(() => jump(total.value))
       break
     case 'f':
       void fullscreen()
@@ -516,6 +557,8 @@ function stop() {
   generation++
   clearTimeout(timer)
   clearTimeout(noticeTimer)
+  tip.value = ''
+  stopTools()
   cancelAnimationFrame(frame)
   frame = 0
   document.removeEventListener('visibilitychange', visibility)
@@ -534,8 +577,8 @@ onBeforeUnmount(stop)
 
 <template>
   <Teleport to="body">
-    <section v-if="active" ref="root" class="mp-reader" :class="tone" aria-label="漫画阅读器">
-      <header v-show="tools || settings || !book" class="chrome top">
+    <section v-if="active" ref="root" class="mp-reader" :class="tone" aria-label="漫画阅读器" v-on="toolsListeners">
+      <header class="chrome top" :class="{ tucked: !(tools || settings || !book) }">
         <button title="返回" @click="leave()"><VIcon icon="mdi-arrow-left" /></button>
         <div class="heading">
           <strong>{{ book?.series || '漫画阅读' }}</strong
@@ -580,28 +623,42 @@ onBeforeUnmount(stop)
             </div>
           </div>
         </div>
-        <footer v-show="tools" class="chrome bottom">
+        <footer class="chrome bottom" :class="{ tucked: !(tools || confirmLeaveUnsaved) }">
           <div v-if="confirmLeaveUnsaved" class="unsaved-bar" role="alert">
             <span>阅读进度尚未同步，仍然离开？</span>
             <button type="button" @click="leave(false, true)">仍然离开</button>
             <button type="button" @click="confirmLeaveUnsaved = false">留在当前页</button>
           </div>
-          <button title="上一页" @click="turn(-1)"><VIcon icon="mdi-chevron-left" /></button>
+          <button
+            :disabled="reversed && finishing"
+            :title="reversed ? forwardTitle : '上一页'"
+            :aria-label="reversed ? forwardTitle : '上一页'"
+            @click="turn(reversed ? 1 : -1)"
+          >
+            <VIcon icon="mdi-chevron-left" />{{ reversed ? forwardText : '' }}
+          </button>
+          <!-- Firefox 的方向键只认 dir 属性，不认 CSS direction。 -->
           <input
             type="range"
             min="1"
             :max="total"
             :value="page"
+            :dir="reversed ? 'rtl' : undefined"
             :style="{ '--read': `${total > 1 ? ((page - 1) / (total - 1)) * 100 : 100}%` }"
             aria-label="阅读进度"
             @input="jump(Number(($event.target as HTMLInputElement).value))"
           />
           <span>{{ page }}{{ spread ? `–${page + 1}` : '' }} / {{ total }}</span>
-          <button :disabled="finishing" :title="atEnd ? '读完本卷' : '下一页'" @click="turn(1)">
-            {{ atEnd ? (finishing ? '同步中' : '读完') : '' }}<VIcon icon="mdi-chevron-right" />
+          <button
+            :disabled="!reversed && finishing"
+            :title="reversed ? '上一页' : forwardTitle"
+            :aria-label="reversed ? '上一页' : forwardTitle"
+            @click="turn(reversed ? -1 : 1)"
+          >
+            {{ reversed ? '' : forwardText }}<VIcon icon="mdi-chevron-right" />
           </button>
         </footer>
-        <dialog ref="endPanel" class="volume-end" aria-labelledby="volume-end-title">
+        <dialog ref="endPanel" class="volume-end" aria-labelledby="volume-end-title" @close="stayTools">
           <h2 id="volume-end-title">本卷读完！</h2>
           <p>{{ book.title }} · 共 {{ total }} 页</p>
           <button v-if="next" class="end-primary" @click="changePart(next.id)">继续阅读 · {{ next.title }}</button>
@@ -679,7 +736,7 @@ onBeforeUnmount(stop)
           <div>
             <button v-for="n in book.bookmarks" :key="n" @click="jump(n)">第 {{ n }} 页</button>
           </div>
-          <small>点击中央隐藏工具栏 · 左右滑动翻页 · B 书签 · F 全屏</small>
+          <small>点击中央显示或隐藏工具栏 · 左右滑动翻页 · B 书签 · F 全屏</small>
           <small>{{ saving || dirty ? '正在同步进度…' : book.finished ? '已读完' : '阅读进度已同步' }}</small>
         </aside>
       </template>
@@ -700,7 +757,7 @@ onBeforeUnmount(stop)
   z-index: 3000;
   background: #000000;
   color: #f5f5f5;
-  font-size: 14px;
+  font-size: var(--mp-text-body);
   --accent: #ffffff;
   font-variant-numeric: tabular-nums;
 }
@@ -787,6 +844,20 @@ aside,
   gap: 8px;
   background-image: radial-gradient(circle, #ffffff1a 1px, transparent 1.1px);
   background-size: 7px 7px;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+/* 只做透明处理而不移出布局，键盘焦点进入时仍能重新唤出。 */
+.tucked {
+  opacity: 0;
+  pointer-events: none;
+}
+.top.tucked {
+  transform: translateY(-12px);
+}
+.bottom.tucked {
+  transform: translateY(12px);
 }
 .unsaved-bar {
   display: flex;
@@ -798,7 +869,7 @@ aside,
   padding: 6px 10px;
   border: 1px solid #f5f5f5;
   background: #222;
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
 }
 .top {
   top: 0;
@@ -818,6 +889,11 @@ aside,
     linear-gradient(#555, #555) center / 100% 6px no-repeat;
   cursor: pointer;
   border-radius: 0;
+}
+.bottom input[type='range'][dir='rtl'] {
+  background-position:
+    right center,
+    center;
 }
 .bottom input::-webkit-slider-thumb {
   appearance: none;
@@ -950,7 +1026,7 @@ aside {
 }
 aside .line:first-child {
   border-bottom: 2px solid #fff;
-  font-size: 1.1rem;
+  font-size: var(--mp-text-heading);
 }
 aside button:not([title]) {
   border: 1px solid currentColor;
@@ -1018,6 +1094,11 @@ input[type='number'] {
 :is(.notice, .center) button:is(:hover, :focus-visible) {
   color: white;
   background: #111;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chrome {
+    transition: none;
+  }
 }
 @media (forced-colors: active) {
   .bottom input[type='range'] {

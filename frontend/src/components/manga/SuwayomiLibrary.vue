@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { mangaSuwayomiApi as api, type SuwayomiCategory, type SuwayomiManga } from '@/api/mangaSuwayomi'
+import CoverSizeControl from './CoverSizeControl.vue'
 import SuwayomiGrid from './SuwayomiGrid.vue'
 import { suwayomiError, updateUnread } from './suwayomi'
 
-/** 书架只负责当前分类和本地筛选，详情与检索入口由上层打开。 */
+/** 书架只负责当前分类和本地筛选，检索入口由上层打开。 */
 defineProps<{ active: boolean }>()
-const emit = defineEmits<{ select: [book: SuwayomiManga]; search: [] }>()
+const emit = defineEmits<{ search: [] }>()
 const notice = ref<{ type: 'success' | 'info' | 'error'; text: string }>()
 const library = ref<SuwayomiManga[]>([])
 const categories = ref<SuwayomiCategory[]>([])
@@ -128,18 +129,25 @@ onMounted(loadLibrary)
         >
       </div>
     </div>
-    <div class="d-flex flex-wrap align-center justify-space-between gap-2 my-3">
-      <span class="num text-caption text-medium-emphasis"
-        >显示 {{ visibleBooks.length }} / {{ library.length }} 部</span
-      >
-      <VChip
-        :aria-pressed="unreadOnly"
-        :color="unreadOnly ? 'primary' : undefined"
-        :prepend-icon="unreadOnly ? 'mdi-check' : 'mdi-book-open-outline'"
-        size="small"
-        @click="unreadOnly = !unreadOnly"
-        >只看未读 · {{ unread }}</VChip
-      >
+    <!-- 加载失败时没有可统计的书目，不显示 0 部。 -->
+    <div
+      v-if="library.length || loadingLibrary"
+      class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3"
+    >
+      <span class="num text-caption text-medium-emphasis">{{
+        library.length ? `显示 ${visibleBooks.length} / ${library.length} 部` : '正在加载书架…'
+      }}</span>
+      <div class="d-flex flex-wrap align-center gap-3">
+        <CoverSizeControl />
+        <VChip
+          :aria-pressed="unreadOnly"
+          :color="unreadOnly ? 'primary' : undefined"
+          :prepend-icon="unreadOnly ? 'mdi-check' : 'mdi-book-open-outline'"
+          size="small"
+          @click="unreadOnly = !unreadOnly"
+          >只看未读 · {{ unread }}</VChip
+        >
+      </div>
     </div>
     <VAlert v-if="notice" :type="notice.type" variant="tonal" closable class="mb-3" @click:close="notice = undefined">{{
       notice.text
@@ -147,12 +155,7 @@ onMounted(loadLibrary)
     <VAlert v-if="libraryError" type="error" variant="tonal" class="mb-3"
       >{{ libraryError }}<VBtn variant="text" @click="loadLibrary">重试</VBtn></VAlert
     >
-    <SuwayomiGrid
-      v-if="visibleBooks.length || loadingLibrary"
-      :items="visibleBooks"
-      :loading="loadingLibrary"
-      @select="emit('select', $event)"
-    />
+    <SuwayomiGrid v-if="visibleBooks.length || loadingLibrary" :items="visibleBooks" :loading="loadingLibrary" />
     <div v-else-if="!libraryError" class="empty">
       <VIcon icon="mdi-bookshelf" size="40" />
       <template v-if="library.length"
@@ -175,6 +178,7 @@ onMounted(loadLibrary)
   display: grid;
   gap: 0.75rem;
   align-items: center;
+  margin-block-end: 0.75rem;
   padding-block-end: 0.75rem;
   border-block-end: 1px solid var(--mp-ink);
   grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) auto;

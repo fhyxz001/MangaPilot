@@ -384,7 +384,7 @@ function select(m: Member) {
 .hint,
 small {
   color: rgba(var(--v-theme-on-surface), 0.72);
-  font-size: 0.84rem;
+  font-size: var(--mp-text-subbody);
 }
 .hint {
   margin: 16px 0;

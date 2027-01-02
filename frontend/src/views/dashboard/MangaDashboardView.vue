@@ -329,7 +329,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   gap: 8px;
 }
 .board-head h1 {
-  font-size: 1.65rem;
+  font-size: var(--mp-text-display);
   font-weight: 900;
   letter-spacing: 0.04em;
   line-height: 1.25;
@@ -337,7 +337,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   color: var(--mp-ink);
 }
 .board-head__tag {
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   font-weight: 700;
   font-style: italic;
   letter-spacing: 0.08em;
@@ -412,7 +412,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 1.05rem;
+  font-size: var(--mp-text-title);
   font-weight: 600;
   color: var(--mp-ink-muted);
   cursor: pointer;
@@ -461,12 +461,12 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   margin-block-end: 10px;
 }
 .home-metrics dt {
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
   color: var(--mp-ink-muted);
 }
 .home-metrics dd {
   margin: 2px 0 0;
-  font-size: 1.15rem;
+  font-size: var(--mp-text-heading);
   font-weight: 800;
 }
 .home-rank {
@@ -481,7 +481,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   border-bottom: 1px solid var(--mp-border-line);
   color: inherit;
   text-decoration: none;
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
 }
 .home-rank-row:last-child {
   border-bottom: 0;
@@ -537,7 +537,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
 }
 .follow-total {
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
   padding-bottom: 8px;
 }
 .follow-item {
@@ -561,7 +561,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   grid-row: 1/3;
   border: 1px solid;
   padding: 3px 6px;
-  font-size: 0.8rem;
+  font-size: var(--mp-text-subbody);
   background: var(--mp-tone-soft);
 }
 .follow-empty {
@@ -575,7 +575,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   background: var(--mp-tone-soft);
 }
 .follow-empty p {
-  font-size: var(--mp-font-body);
+  font-size: var(--mp-text-body);
   color: var(--mp-ink-muted);
 }
 .library-summary {
@@ -587,10 +587,10 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   border-block: var(--mp-frame-border);
   background: var(--mp-tone-soft);
   text-decoration: none;
-  font-size: var(--mp-font-body);
+  font-size: var(--mp-text-body);
 }
 .library-summary strong {
-  font-size: 1rem;
+  font-size: var(--mp-text-title);
 }
 .library-summary b {
   margin-inline-start: auto;
@@ -652,7 +652,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   border-radius: 50%;
   background: var(--mp-ink);
   color: var(--mp-paper);
-  font-size: 0.6875rem;
+  font-size: var(--mp-text-micro);
   font-weight: 900;
   font-style: italic;
   line-height: 1.4;
@@ -671,7 +671,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   min-width: 0;
 }
 .recent-title {
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
   font-weight: 600;
   line-height: 1.35;
   color: var(--mp-ink);
@@ -686,7 +686,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
   color: var(--mp-ink-muted);
   white-space: nowrap;
 }
@@ -716,7 +716,7 @@ const topRanking = computed(() => stats.value?.ranking.slice(0, 5) ?? [])
     gap: 4px;
   }
   .board-head h1 {
-    font-size: 1.3rem;
+    font-size: var(--mp-text-page-title);
   }
   .board-actions :deep(.v-btn:not(.v-btn--icon)) {
     padding-inline: 8px;

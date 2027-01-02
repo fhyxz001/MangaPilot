@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import CoverSizeControl from '@/components/manga/CoverSizeControl.vue'
+import MangaCoverCard from '@/components/manga/MangaCoverCard.vue'
+import ShelfGrid from '@/components/manga/ShelfGrid.vue'
 import ShelfHeader from '@/components/manga/ShelfHeader.vue'
+import ShelfPager from '@/components/manga/ShelfPager.vue'
 import MoreActions from '@/components/manga/MoreActions.vue'
 import U115RenameDialog from '@/components/dialog/U115RenameDialog.vue'
 import GlobalShelfOverlay from '@/components/manga3d/GlobalShelfOverlay.vue'
@@ -53,6 +57,10 @@ const indexQuery = ref('')
 const indexRootFilter = ref('')
 const indexSort = ref('updated_at')
 const loadingIndex = ref(false)
+// 与顶部 error 分开记录：后者可被关闭或被其他操作清空，不能用来判断书架是否真的为空。
+const indexError = ref('')
+const configFailed = ref(false)
+let indexRequest = 0
 const syncing = ref(false)
 let indexPollTimer: ReturnType<typeof setInterval> | undefined
 
@@ -294,14 +302,18 @@ async function loadIndexConfigAndStatus() {
     const [cfg, st] = await Promise.all([mangaU115Api.getIndexConfig(), mangaU115Api.getIndexStatus()])
     indexConfig.value = cfg
     indexStatus.value = st
+    configFailed.value = false
     if (st.running) startIndexPolling()
   } catch (err) {
+    configFailed.value = true
     error.value = getErrorMessage(err, '读取 115 索引状态失败')
   }
 }
 
 async function loadIndexSeries() {
+  const request = ++indexRequest
   loadingIndex.value = true
+  indexError.value = ''
   try {
     const res = await mangaU115Api.listIndexSeries({
       q: indexQuery.value?.trim() || undefined,
@@ -310,13 +322,27 @@ async function loadIndexSeries() {
       page: indexPage.value,
       count: indexPageSize,
     })
+    if (request !== indexRequest) return
+    const lastPage = Math.max(1, Math.ceil((res.total || 0) / indexPageSize))
+    if (indexPage.value > lastPage) {
+      indexPage.value = lastPage
+      return
+    }
     indexSeries.value = res.items || []
     indexTotal.value = res.total || 0
   } catch (err) {
-    error.value = getErrorMessage(err, '读取本地 115 索引失败')
+    if (request === indexRequest) indexError.value = getErrorMessage(err, '读取本地 115 索引失败')
   } finally {
-    loadingIndex.value = false
+    if (request === indexRequest) loadingIndex.value = false
   }
+}
+
+function retryIndex() {
+  if (configFailed.value) {
+    error.value = ''
+    void loadIndexConfigAndStatus()
+  }
+  void loadIndexSeries()
 }
 
 async function triggerSync(rootCids?: string[]) {
@@ -355,8 +381,15 @@ async function persistDirs(dirs: U115MangaDir[]) {
   }
 }
 
+/** 配置没读到时页面上是空的默认值，直接保存会覆盖已有目录；先重新读取，仍失败就中止。 */
+async function ensureIndexConfig() {
+  if (configFailed.value) await loadIndexConfigAndStatus()
+  return !configFailed.value
+}
+
 async function toggleMangaDir(dir: U115MangaDir) {
   error.value = ''
+  if (!(await ensureIndexConfig())) return
   try {
     const exists = configuredCidSet.value.has(dir.cid)
     const next = exists ? indexConfig.value.dirs.filter(item => item.cid !== dir.cid) : [...indexConfig.value.dirs, dir]
@@ -379,7 +412,8 @@ function toggleFolderDir(folder: U115Folder) {
   void toggleMangaDir({ cid: folder.id, name: folder.name, path: `${base}/${folder.name}` })
 }
 
-function openConfigDialog() {
+async function openConfigDialog() {
+  if (!(await ensureIndexConfig())) return
   configDraft.value = {
     ...indexConfig.value,
     dirs: indexConfig.value.dirs.map(item => ({ ...item })),
@@ -554,7 +588,7 @@ async function checkStatus() {
       // 仅在目录浏览标签页或明确传入 cid 时才访问 115 网盘列举接口，避免打开页面就触发风控。
       if (activeTab.value === 'browse') {
         await loadDirectory(currentCid.value)
-      } else if (!indexConfig.value.dirs.length && !indexTotal.value) {
+      } else if (!configFailed.value && !indexError.value && !indexConfig.value.dirs.length && !indexTotal.value) {
         activeTab.value = 'browse'
         await loadDirectory(currentCid.value)
       }
@@ -919,90 +953,76 @@ onBeforeUnmount(() => {
       <!-- Tab 1: 本地索引书架（零网盘请求） -->
       <div v-if="activeTab === 'index'">
         <div class="d-flex flex-wrap align-center gap-2 mb-3">
-          <span class="mp-canvas-pill num text-body-2">共 {{ indexTotal }} 部</span>
+          <span v-if="!indexError || indexSeries.length" class="mp-canvas-pill num text-body-2">
+            共 {{ indexTotal }} 部
+          </span>
           <span class="text-caption text-medium-emphasis">仅在本地缓存封面，不修改网盘文件</span>
+          <VSpacer />
+          <CoverSizeControl v-if="indexSeries.length" />
         </div>
 
+        <VAlert v-if="indexError && indexSeries.length" type="error" variant="tonal" class="mb-3">
+          索引书架刷新失败，下方仍是上次读取的结果。{{ indexError }}
+          <VBtn variant="text" @click="retryIndex">重试</VBtn>
+        </VAlert>
         <VProgressLinear v-if="loadingIndex && indexSeries.length" indeterminate color="primary" class="mb-3" />
 
-        <div v-if="loadingIndex && !indexSeries.length" class="cloud-shelf-grid" aria-label="加载 115 云书架">
-          <div v-for="n in 12" :key="n" class="cloud-shelf-cell">
-            <div class="mp-cover-frame cloud-cover-frame" style="background: var(--mp-tone-soft)" />
-            <div class="pa-2">
-              <div style="block-size: 2.6em; background: var(--mp-tone-soft); border-radius: 2px" />
-              <div style="block-size: 0.78rem; inline-size: 58%; margin-block-start: 6px; background: var(--mp-tone-soft); border-radius: 2px" />
-            </div>
-          </div>
-        </div>
+        <ShelfGrid v-if="loadingIndex && !indexSeries.length" loading label="115 云书架" />
+        <ShelfGrid v-else-if="indexSeries.length" label="115 云书架">
+          <MangaCoverCard
+            v-for="item in indexSeries"
+            :key="item.id"
+            :title="item.title"
+            :subtitle="item.author || item.root_name"
+            :cover="item.cover_url"
+            :action="item.first_book_id && item.first_book_cid ? { label: '阅读' } : null"
+            @open="openSeriesDetail(item)"
+            @action="openIndexedReader(item.first_book_id, item.first_book_cid)"
+          >
+            <template #badges>
+              <span class="mp-speech-badge num">
+                {{
+                  item.picture_count > 0 && item.book_count === 1
+                    ? `${item.picture_count} 页`
+                    : `${item.book_count} 卷`
+                }}
+              </span>
+            </template>
+            <template #meta>
+              <span v-if="indexSort === 'size'" class="num" :title="formatSize(item.total_size)">
+                {{ formatSize(item.total_size) }}
+              </span>
+            </template>
+            <template #actions>
+              <VBtn
+                variant="text"
+                icon="mdi-image-edit-outline"
+                :title="item.cover_url ? '换封面' : '刮削封面'"
+                :aria-label="`${item.cover_url ? '换封面' : '刮削封面'}：${item.title}`"
+                :disabled="coverBusy"
+                @click="pickCover(item)"
+              />
+              <VBtn
+                variant="text"
+                icon="mdi-format-list-bulleted"
+                title="选卷"
+                :aria-label="`选卷：${item.title}`"
+                @click="openSeriesDetail(item)"
+              />
+            </template>
+          </MangaCoverCard>
+        </ShelfGrid>
 
-        <div v-if="indexSeries.length" class="cloud-shelf-grid">
-          <div v-for="item in indexSeries" :key="item.id" class="cloud-shelf-cell">
-            <VCard class="h-100 d-flex flex-column cursor-pointer manga-card" hover @click="openSeriesDetail(item)">
-              <div class="mp-cover-frame cloud-cover-frame">
-                <VImg v-if="item.cover_url" :src="item.cover_url" :alt="item.title" cover height="100%">
-                  <template #placeholder>
-                    <div class="d-flex align-center justify-center fill-height">
-                      <VIcon icon="mdi-book-image-outline" size="36" color="grey" />
-                    </div>
-                  </template>
-                </VImg>
-                <div v-else class="d-flex align-center justify-center fill-height">
-                  <VIcon icon="mdi-book-image-outline" size="42" color="grey" />
-                </div>
-                <div class="cloud-cover-badges">
-                  <span class="mp-speech-badge">
-                    {{
-                      item.picture_count > 0 && item.book_count === 1
-                        ? `${item.picture_count} 页`
-                        : `${item.book_count} 卷`
-                    }}
-                  </span>
-                </div>
-              </div>
-              <div class="pa-2 flex-grow-1 d-flex flex-column">
-                <div class="text-body-2 font-weight-bold cloud-card-title" :title="item.title">
-                  {{ item.title }}
-                </div>
-                <div class="text-caption text-medium-emphasis text-truncate mt-1" :title="item.path">
-                  {{ item.author || item.root_name }}
-                  <span v-if="item.total_size" class="num"> · {{ formatSize(item.total_size) }}</span>
-                </div>
-                <div class="d-flex align-center gap-1 mt-auto pt-2">
-                  <VBtn
-                    size="x-small"
-                    color="primary"
-                    variant="tonal"
-                    prepend-icon="mdi-book-open-page-variant-outline"
-                    :disabled="!item.first_book_id"
-                    @click.stop="openIndexedReader(item.first_book_id, item.first_book_cid)"
-                  >
-                    阅读
-                  </VBtn>
-                  <VSpacer />
-                  <VBtn
-                    size="x-small"
-                    variant="text"
-                    icon="mdi-image-edit-outline"
-                    :title="item.cover_url ? '换封面' : '刮削封面'"
-                    :aria-label="item.cover_url ? '换封面' : '刮削封面'"
-                    :disabled="coverBusy"
-                    @click.stop="pickCover(item)"
-                  />
-                  <VBtn
-                    size="x-small"
-                    variant="text"
-                    icon="mdi-format-list-bulleted"
-                    title="选卷"
-                    aria-label="选卷"
-                    @click.stop="openSeriesDetail(item)"
-                  />
-                </div>
-              </div>
-            </VCard>
+        <VCard v-else-if="indexError || configFailed" class="pa-8 text-center" variant="outlined" role="alert">
+          <div class="mp-empty-bubble mb-4">
+            <VIcon icon="mdi-alert-circle-outline" size="22" class="me-1" />
+            索引书架加载失败
           </div>
-        </div>
+          <div class="text-body-2 text-medium-emphasis mb-4">{{ indexError || '没有读到漫画目录配置。' }}</div>
+          <VBtn color="primary" prepend-icon="mdi-refresh" @click="retryIndex">重试</VBtn>
+        </VCard>
 
-        <VCard v-else-if="!loadingIndex" class="pa-8 text-center" variant="outlined">
+        <VCard v-else class="pa-8 text-center" variant="outlined">
           <div class="mp-empty-bubble mb-4">
             <VIcon icon="mdi-cloud-search-outline" size="22" class="me-1" />
             {{
@@ -1039,9 +1059,7 @@ onBeforeUnmount(() => {
           </VBtn>
         </VCard>
 
-        <div v-if="indexTotal > indexPageSize" class="d-flex justify-center mt-4">
-          <VPagination v-model="indexPage" :length="Math.ceil(indexTotal / indexPageSize)" :total-visible="7" />
-        </div>
+        <ShelfPager v-model="indexPage" :length="Math.ceil(indexTotal / indexPageSize)" label="115 云书架分页" />
       </div>
 
       <!-- Tab 2: 实时目录浏览与漫画目录配置 -->
@@ -1430,46 +1448,6 @@ onBeforeUnmount(() => {
   border-bottom: var(--mp-frame-border);
   background: var(--mp-tone-soft), var(--mp-paper);
 }
-.cloud-shelf-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 14px;
-}
-.cloud-shelf-cell {
-  min-width: 0;
-}
-.cloud-cover-frame {
-  position: relative;
-}
-.cloud-cover-badges {
-  position: absolute;
-  inset-block-start: 6px;
-  inset-inline-end: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.cloud-card-title {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.3;
-  min-height: 2.6em;
-}
-@media (max-width: 600px) {
-  .cloud-shelf-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-}
-.cloud-cover {
-  display: grid;
-  place-items: center;
-  height: 210px;
-  background: var(--mp-tone-soft), var(--mp-paper);
-}
-.cloud-cover :deep(.v-img) { width: 100%; max-height: 210px; }
 .cover-options {
   display: grid;
   gap: 12px;
@@ -1477,17 +1455,6 @@ onBeforeUnmount(() => {
 }
 .cover-options button { min-width: 0; padding: 4px; border: var(--mp-thin-border); }
 .cover-options button:is(:hover, :focus-visible) { outline: 2px solid currentColor; }
-.cloud-index-card {
-  cursor: pointer;
-  border-block-start: var(--mp-frame-border);
-  overflow-wrap: anywhere;
-}
-.cloud-actions {
-  background: var(--mp-hatch-soft), var(--mp-paper);
-}
-.cloud-index-card:is(:hover, :focus-within) .cloud-actions {
-  background: var(--mp-tone), var(--mp-paper-alt);
-}
 .cloud-files .v-list-item + .v-list-item {
   border-top: var(--mp-thin-border);
 }

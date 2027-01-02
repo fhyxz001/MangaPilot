@@ -53,7 +53,7 @@ defineProps<{ cloud?: boolean; all?: boolean }>()
   .shelf-switch > * {
     flex: 1 1 auto;
     gap: 0.2rem;
-    font-size: 0.81rem;
+    font-size: var(--mp-text-subbody);
     padding-inline: 0.25rem;
   }
 }

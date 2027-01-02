@@ -7,14 +7,11 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useUserStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
-import { SUPPORTED_LOCALES, SupportedLocale } from '@/types/i18n'
-import { getCurrentLocale, setI18nLanguage } from '@/plugins/i18n'
 import type { ThemeSwitcherTheme } from '@layouts/types'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePWA, type UIMode } from '@/composables/usePWA'
 import {
   readThemeCustomizerSettings,
-  useGlassEffectsEnabled,
   THEME_CUSTOMIZER_CHANGE_EVENT,
   THEME_CUSTOMIZER_OPEN_EVENT,
   type ThemeCustomizerSettings,
@@ -29,7 +26,6 @@ import { nativeProfileAvatar } from '@/native/profile'
 
 const AboutDialog = defineAsyncComponent(() => import('@/components/dialog/AboutDialog.vue'))
 const CustomCssDialog = defineAsyncComponent(() => import('@/components/dialog/CustomCssDialog.vue'))
-const GlassSettingsDialog = defineAsyncComponent(() => import('@/components/dialog/GlassSettingsDialog.vue'))
 const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
 
 // 用户 Store
@@ -38,7 +34,6 @@ const userStore = useUserStore()
 const { t } = useI18n()
 // PWA
 const { appMode, uiMode, setUIMode } = usePWA()
-const glassEnabled = useGlassEffectsEnabled()
 
 // 提示框
 const $toast = useToast()
@@ -62,9 +57,6 @@ const userAvatarRef = ref<{ $el: HTMLElement } | null>(null)
 
 // 主题菜单是否显示
 const showThemeMenu = ref(false)
-
-// 语言菜单是否显示
-const showLanguageMenu = ref(false)
 
 // 自定义CSS
 const customCSS = ref('')
@@ -335,7 +327,7 @@ function getThemeLayoutTitle(layout: ThemeCustomizerSettings['layout']) {
 }
 
 const currentThemeSummary = computed(() => {
-  const themeTitle = themes.find(theme => theme.name === currentThemeName.value)?.title || t('theme.glass')
+  const themeTitle = themes.find(theme => theme.name === currentThemeName.value)?.title || t('theme.auto')
   const layoutTitle = appMode.value ? '' : getThemeLayoutTitle(themeCustomizerSettings.value.layout)
 
   if (layoutTitle) return `${themeTitle} · ${layoutTitle}`
@@ -392,13 +384,6 @@ watch(editorTheme, theme => {
   customCssDialogController?.updateProps({ editorTheme: theme })
 })
 
-/** 打开玻璃主题的外观与质量设置共享弹窗。 */
-function showGlassSettingsDialog() {
-  if (!glassEnabled.value || nativeChromeActive.value) return
-
-  openSharedDialog(GlassSettingsDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
-}
-
 /** 从用户菜单打开主题定制器，原生套壳显示明暗与主色选择。 */
 function showThemeCustomizerDrawer() {
   showUserMenu.value = false
@@ -425,32 +410,6 @@ async function saveCustomCSS(css: string) {
     $toast.success(t('theme.customCssSaveSuccess'))
   } catch {
     console.error(t('theme.customCssSaveFailed'))
-  }
-}
-
-// 语言相关功能
-const currentLocale = ref<SupportedLocale>(getCurrentLocale())
-
-// 支持的语言列表
-const locales = computed(() => {
-  return Object.entries(SUPPORTED_LOCALES).map(([key, locale]) => ({
-    value: key as SupportedLocale,
-    title: locale.title,
-    flag: locale.flag,
-    icon: `flag-${key.split('-')[0]}`,
-  }))
-})
-
-/** 保存既有语言偏好并重新加载当前文档。 */
-async function changeLocale(locale: SupportedLocale) {
-  showLanguageMenu.value = false
-  try {
-    await setI18nLanguage(locale)
-    currentLocale.value = locale
-    // 刷新页面
-    window.location.reload()
-  } catch (error) {
-    console.error(error)
   }
 }
 
@@ -485,7 +444,7 @@ function nativeProfilePanel(): NativePanelSource {
     },
     sections: [
       { id: 'account', items: account },
-      // 明暗、主色与语言放在同组，保留原顺序且不重复显示主题分类标题。
+      // 明暗与主色放在同组，不重复显示主题分类标题。
       {
         id: 'preferences',
         items: [...themeItems],
@@ -493,12 +452,6 @@ function nativeProfilePanel(): NativePanelSource {
     ],
   }
 }
-
-// 获取当前语言图标
-const getCurrentIcon = computed(() => {
-  const locale = locales.value.find(l => l.value === currentLocale.value)
-  return locale?.flag || '🌐'
-})
 
 // 获取当前主题图标
 const getThemeIcon = computed(() => {
@@ -655,17 +608,7 @@ onUnmounted(() => {
                 </template>
               </VListItem>
 
-              <VDivider class="my-2" />
-
-              <VListItem v-if="glassEnabled && !nativeChromeActive" @click="showGlassSettingsDialog">
-                <template #prepend>
-                  <VIcon icon="mdi-blur-radial" />
-                </template>
-                <VListItemTitle>{{ t('theme.glassSettings') }}</VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
+              <VDivider v-if="canAdmin" class="my-2" />
 
               <VListItem v-if="canAdmin" @click="showCustomCssDialog">
                 <template #prepend>

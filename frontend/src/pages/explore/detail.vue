@@ -405,7 +405,7 @@ onMounted(loadDetail)
 
 .detail-title {
   margin: 0;
-  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  font-size: clamp(var(--mp-text-display), 2.4vw, var(--mp-text-hero));
   font-weight: 700;
   line-height: 1.25;
 }
@@ -415,7 +415,7 @@ onMounted(loadDetail)
   align-items: center;
   padding: 0.14rem 0.48rem;
   border-radius: 4px;
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   font-weight: 700;
   line-height: 1.3;
   color: #fff;
@@ -432,7 +432,7 @@ onMounted(loadDetail)
 
 .detail-alt-titles {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: var(--mp-text-body);
   line-height: 1.45;
   color: rgba(var(--v-theme-on-surface), 0.72);
 }
@@ -442,7 +442,7 @@ onMounted(loadDetail)
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.3rem 1.2rem;
-  font-size: 0.92rem;
+  font-size: var(--mp-text-body);
   line-height: 1.6;
 }
 
@@ -452,7 +452,6 @@ onMounted(loadDetail)
 
 .detail-stats-line {
   margin-top: 0.1rem;
-  font-size: 0.94rem;
 }
 
 .meta-pair {
@@ -496,7 +495,7 @@ onMounted(loadDetail)
   align-items: baseline;
   gap: 0.15rem;
   margin-top: 0.15rem;
-  font-size: 0.9rem;
+  font-size: var(--mp-text-body);
 }
 
 .category-list {
@@ -513,7 +512,7 @@ onMounted(loadDetail)
 }
 
 .category-count {
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   color: rgba(var(--v-theme-on-surface), 0.55);
 }
 
@@ -540,13 +539,13 @@ onMounted(loadDetail)
 }
 
 .score-value strong {
-  font-size: 2.1rem;
+  font-size: var(--mp-text-hero);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .score-value span {
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
   color: rgba(var(--v-theme-on-surface), 0.68);
 }
 
@@ -560,7 +559,7 @@ onMounted(loadDetail)
 .score-stars {
   position: relative;
   display: inline-block;
-  font-size: 0.92rem;
+  font-size: var(--mp-text-body);
   line-height: 1;
   letter-spacing: 0.06em;
 }
@@ -579,7 +578,7 @@ onMounted(loadDetail)
 }
 
 .score-count {
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
   color: rgba(var(--v-theme-on-surface), 0.68);
 }
 
@@ -595,7 +594,7 @@ onMounted(loadDetail)
   grid-template-columns: 2.6rem minmax(0, 1fr) 2.5rem;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.78rem;
+  font-size: var(--mp-text-caption);
 }
 
 .bar-label {
@@ -630,7 +629,7 @@ onMounted(loadDetail)
   margin: 0;
   white-space: pre-wrap;
   line-height: 1.95;
-  font-size: 0.96rem;
+  font-size: var(--mp-text-title);
   color: rgba(var(--v-theme-on-surface), 0.9);
 }
 

@@ -162,7 +162,7 @@ defineExpose({ refresh })
   background: var(--mp-ink);
   color: var(--mp-paper);
   padding: 6px 34px 8px 16px;
-  font-size: 1.38rem;
+  font-size: var(--mp-text-display);
   font-weight: 900;
   letter-spacing: 0.06em;
   line-height: 1.25;
@@ -170,7 +170,7 @@ defineExpose({ refresh })
 }
 .standing-head span {
   margin-inline-end: auto;
-  font: 900 0.75rem serif;
+  font: 900 var(--mp-text-caption) serif;
   letter-spacing: 0.12em;
 }
 .standing-head :deep(.v-btn),
@@ -179,7 +179,7 @@ defineExpose({ refresh })
 }
 .history-link {
   padding: 8px 4px;
-  font-size: var(--mp-font-meta);
+  font-size: var(--mp-text-subbody);
   font-weight: 700;
   white-space: nowrap;
   text-decoration: none;
@@ -278,13 +278,13 @@ defineExpose({ refresh })
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  font-size: 0.75rem;
+  font-size: var(--mp-text-caption);
   line-height: 1.4;
 }
 .standing-lead .standing-meta,
 .standing-empty__copy {
   gap: 8px;
-  font-size: 0.85rem;
+  font-size: var(--mp-text-body);
   padding: clamp(12px, 4cqi, 32px);
 }
 .standing-title,
@@ -294,7 +294,7 @@ defineExpose({ refresh })
   overflow: hidden;
 }
 .standing-title {
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
   font-weight: 800;
 }
 .standing-lead .standing-title {
@@ -429,14 +429,14 @@ defineExpose({ refresh })
     flex-wrap: wrap;
   }
   .standing-head h2 {
-    font-size: 1.125rem;
+    font-size: var(--mp-text-heading);
     padding-inline: 10px 24px;
   }
 }
 @container (max-width: 360px) {
   .speech-empty {
     padding: 12px;
-    font-size: 0.85rem;
+    font-size: var(--mp-text-body);
   }
   .standing-empty__copy {
     gap: 12px;

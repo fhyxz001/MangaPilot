@@ -207,7 +207,7 @@ function search(q: string) {
 p,
 section {
   padding-block: 12px;
-  font-size: 0.9rem;
+  font-size: var(--mp-text-body);
 }
 section {
   border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));

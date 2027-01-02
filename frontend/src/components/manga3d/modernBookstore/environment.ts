@@ -3,6 +3,7 @@ import { resolveQuality, type ExploreSort, type Quality, type StoreFinish } from
 import { stageLighting } from '../stageLighting'
 import type { StageMood } from '../types'
 import { store, type BayOptions, type BookSlot } from './layout'
+import { addLightSpill } from './lightSpill'
 import { createMaterials, type HoverHighlight, type StoreMaterials } from './materials'
 import { addShelves, boxBatch } from './shelves'
 import { wallSize, type StandeeImage } from './wallStickers'
@@ -95,6 +96,9 @@ function addRoom(root: THREE.Group, m: StoreMaterials, cube: THREE.BoxGeometry, 
   box(m.steelDark, w, 0.032, 0.03, 0, h - 0.016, z + 0.012)
   box(m.steelDark, w, 0.088, 0.022, 0, 0.044, z + 0.011)
   box(m.metal, w, 0.014, 0.028, 0, 0.09, z + 0.013)
+  // 后墙洗墙灯槽的遮光板：贴顶下垂约 7cm，从店内平视只挡住墙顶窄窄一条
+  box(m.steelDark, w, 0.07, 0.03, 0, h - 0.035, z + 0.125)
+  box(m.metal, w, 0.008, 0.034, 0, h - 0.072, z + 0.125)
   for (const side of [-1, 1]) {
     box(m.wall, 0.12, h, d, side * (w / 2 + 0.06), h / 2, 0)
     box(m.steelDark, 0.03, 0.032, d, side * (w / 2 - 0.012), h - 0.016, 0)
@@ -362,6 +366,7 @@ export function createEnvironment(
   stickers.userData.region = 'wall'
   root.add(stickers)
   addFixtures(root, palette.materials, cube)
+  const disposeSpill = addLightSpill(root, mood)
   const shelfControls = addShelves(root, palette.materials, quality, cube, palette.setHoverHighlight)
   function updateExploreSort(sort: ExploreSort) {
     palette.updateSortKeys(sort)
@@ -373,7 +378,7 @@ export function createEnvironment(
   const fill = new THREE.HemisphereLight(
     dark ? 0xb8cbe6 : afternoon ? 0xfff3e0 : 0xeef4ff,
     dark ? 0x353d4a : 0xb2bac6,
-    dark ? 0.5 : afternoon ? 0.56 : 0.64,
+    dark ? 0.46 : afternoon ? 0.56 : 0.64,
   )
   const key = new THREE.DirectionalLight(
     dark ? 0xfff2e2 : afternoon ? 0xffefd6 : 0xffffff,
@@ -396,7 +401,8 @@ export function createEnvironment(
 
   // 局部 LED 衰减光池（零额外阴影贴图开销，拉出顶部亮、底部深的真实货架纵深）
   const pools: THREE.PointLight[] = []
-  const poolColor = dark ? 0xf5f3ee : afternoon ? 0xfff4e2 : 0xf4f8ff
+  // 夜间用暖白光池对比冷灰环境光，让书架和展台从背景中浮出来
+  const poolColor = dark ? 0xffeed8 : afternoon ? 0xfff4e2 : 0xf4f8ff
   const poolDefs: Array<[number, number, number, number, number]> =
     resolvedQuality === 'low'
       ? [
@@ -445,6 +451,7 @@ export function createEnvironment(
     geometries.forEach(geometry => geometry.dispose())
     key.dispose()
     pools.forEach(light => light.dispose())
+    disposeSpill()
     palette.dispose()
     root.clear()
   }

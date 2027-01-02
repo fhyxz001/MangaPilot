@@ -1252,7 +1252,7 @@ function renderLoop(now: number) {
         tryAngle = -Math.atan2(tx, depth - pull) + 0.055
         trz = 0
       } else if (distance <= 3) {
-        // 邻册只略微侧让，底边仍落在木板上。
+        // 邻册只略微侧让，底边仍落在层板上。
         const shift = Math.sign(delta) * (4 - distance) * 0.028 * waveAmp
         const adjacent = getSlotPlacement(wrapped + shift, tpl, mode)
         tx = adjacent.x
@@ -2070,7 +2070,7 @@ watch(
         updateCameraFraming()
       }
       buildEndlessRing(target)
-      // 不将书列宽度变化解释为拖动，防止木纹随布局宽度突然滑走。
+      // 不将书列宽度变化解释为拖动，防止背板随布局宽度突然滑走。
       grainOffset = grain - scrollDist
       settleTime = 0
     } else centerOn(target || lastCenterId || id)
@@ -2284,22 +2284,24 @@ function releaseScene() {
   gap: 0.55rem;
   inline-size: fit-content;
   max-inline-size: min(32rem, 90cqw);
-  padding: 0.3rem 0.7rem 0.3rem 0.35rem;
-  border-radius: 0.25rem;
+  padding: 0.4rem 0.95rem 0.4rem 0.45rem;
+  border: 1px solid var(--line, var(--stage-line));
+  border-radius: 0.75rem;
   background: var(--glass-strong, var(--stage-glass));
+  box-shadow: 0 10px 26px rgba(4, 7, 12, 0.32);
   color: var(--ink, var(--stage-ink));
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
   line-height: 1.45;
   pointer-events: none;
   white-space: nowrap;
 
   .spine-card__thumb {
     flex: none;
-    inline-size: 1.4rem;
-    block-size: 2.05rem;
-    border-radius: 2px;
+    inline-size: 1.7rem;
+    block-size: 2.5rem;
+    border-radius: 4px;
     object-fit: cover;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
   }
 
   .spine-card__meta {
@@ -2315,6 +2317,10 @@ function releaseScene() {
     text-overflow: ellipsis;
   }
 
+  span {
+    font-weight: 600;
+  }
+
   small {
     flex: none;
     max-inline-size: 30cqw;
@@ -2323,8 +2329,8 @@ function releaseScene() {
   }
 
   .spine-card__progress {
-    color: var(--ink, var(--stage-ink));
-    opacity: 0.85;
+    color: var(--brass, var(--stage-brass));
+    font-weight: 600;
   }
 }
 
@@ -2336,12 +2342,15 @@ function releaseScene() {
 
 .spine-info-enter-active,
 .spine-info-leave-active {
-  transition: opacity 0.16s ease;
+  transition:
+    opacity 0.16s ease,
+    transform 0.2s cubic-bezier(0.2, 0.72, 0.24, 1);
 }
 
 .spine-info-enter-from,
 .spine-info-leave-to {
   opacity: 0;
+  transform: translateY(6px);
 }
 
 .is-fallback {
@@ -2350,40 +2359,44 @@ function releaseScene() {
 }
 
 .manga-shelf-3d__fallback {
-  --board: #c6b298;
-  --brass: #b89b72;
-  --wall: #dad3c9;
+  --board: #343b46;
+  --brass: #f2bd27;
+  --wall: #e3e7ed;
+  --hole: rgba(48, 58, 74, 0.2);
 
   position: relative;
   block-size: 100%;
   container-type: size;
   background:
-    radial-gradient(ellipse at 32% 10%, rgba(255, 250, 240, 0.34), transparent 58%),
+    radial-gradient(ellipse at 32% 10%, rgba(255, 252, 246, 0.5), transparent 58%),
     linear-gradient(
       180deg,
-      rgba(26, 20, 14, 0.16),
+      rgba(18, 24, 34, 0.14),
       transparent 22%,
       transparent 52%,
-      rgba(26, 20, 14, 0.2) 76%,
+      rgba(18, 24, 34, 0.2) 76%,
       transparent
     ),
+    radial-gradient(circle, var(--hole) 1.5px, transparent 2.2px) 0 0 / 28px 28px,
     var(--wall);
 }
 
 .manga-shelf-3d--obsidian .manga-shelf-3d__fallback {
-  --board: #5c4638;
-  --brass: #856b4d;
-  --wall: #332f2b;
+  --board: #2c3440;
+  --brass: #e3ae1e;
+  --wall: #3b4351;
+  --hole: rgba(10, 14, 21, 0.42);
   background:
-    radial-gradient(ellipse at 50% 8%, rgba(255, 224, 178, 0.16), transparent 62%),
+    radial-gradient(ellipse at 50% 0%, rgba(255, 223, 174, 0.24), transparent 62%),
     linear-gradient(
       180deg,
-      rgba(10, 8, 6, 0.42),
+      rgba(8, 11, 17, 0.3),
       transparent 24%,
       transparent 52%,
-      rgba(10, 8, 6, 0.38) 76%,
+      rgba(8, 11, 17, 0.4) 76%,
       transparent
     ),
+    radial-gradient(circle, var(--hole) 1.5px, transparent 2.2px) 0 0 / 28px 28px,
     var(--wall);
 }
 
@@ -2395,16 +2408,17 @@ function releaseScene() {
   background:
     linear-gradient(
       180deg,
-      rgba(255, 250, 240, 0.24) 0%,
-      transparent 10%,
-      rgba(20, 15, 12, 0.16) 44%,
+      rgba(214, 223, 235, 0.72) 0%,
+      rgba(214, 223, 235, 0.16) 5%,
+      transparent 14%,
+      rgba(8, 11, 17, 0.2) 44%,
       var(--brass) 45%,
       var(--brass) 49%,
-      rgba(20, 14, 9, 0.28) 51%,
-      rgba(24, 16, 9, 0.14) 100%
+      rgba(8, 11, 17, 0.34) 51%,
+      rgba(8, 11, 17, 0.16) 100%
     ),
     var(--board);
-  box-shadow: 0 18px 36px rgba(18, 13, 8, 0.3);
+  box-shadow: 0 18px 36px rgba(8, 11, 17, 0.34);
   content: '';
 }
 
@@ -2431,8 +2445,8 @@ function releaseScene() {
   aspect-ratio: 112 / 176;
   block-size: min(47cqh, 92cqw);
   box-shadow:
-    -2px 0 0 rgba(28, 20, 14, 0.36),
-    5px 9px 14px rgba(18, 13, 9, 0.28);
+    -2px 0 0 rgba(14, 18, 26, 0.36),
+    5px 9px 14px rgba(8, 11, 17, 0.3);
   transform: perspective(1000px) rotateY(15deg);
   transform-origin: bottom;
   transition:
@@ -2452,7 +2466,7 @@ function releaseScene() {
   inline-size: 5px;
   background: repeating-linear-gradient(90deg, #d8cfc0 0 1px, #ece5d5 1px 2px);
   border-radius: 0 1px 1px 0;
-  box-shadow: 2px 2px 5px rgba(18, 13, 9, 0.2);
+  box-shadow: 2px 2px 5px rgba(8, 11, 17, 0.22);
   pointer-events: none;
 }
 
@@ -2480,7 +2494,7 @@ function releaseScene() {
 
 .fallback--spine .fallback-book {
   aspect-ratio: 1 / 8;
-  box-shadow: 2px 4px 8px rgba(18, 13, 9, 0.28);
+  box-shadow: 2px 4px 8px rgba(8, 11, 17, 0.3);
   transform: none;
 }
 
@@ -2499,8 +2513,8 @@ function releaseScene() {
 .fallback-book.is-peak {
   z-index: 1;
   box-shadow:
-    -5px 0 0 rgba(28, 20, 14, 0.36),
-    10px 18px 28px rgba(16, 11, 7, 0.38);
+    -5px 0 0 rgba(14, 18, 26, 0.36),
+    10px 18px 28px rgba(8, 11, 17, 0.4);
   transform: translateY(-2.4cqh) scale(1.05);
 }
 
@@ -2539,7 +2553,7 @@ function releaseScene() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.6875rem;
+  font-size: var(--mp-text-micro);
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   pointer-events: none;
@@ -2547,7 +2561,7 @@ function releaseScene() {
 
 .fallback--spine .fallback-obi {
   writing-mode: vertical-rl;
-  font-size: 0.6875rem;
+  font-size: var(--mp-text-micro);
 }
 
 .is-still .spine-info-enter-active,

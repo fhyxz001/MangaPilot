@@ -29,7 +29,6 @@ vi.mock('../shelfTextures', () => {
   })
   return {
     createPageBlockTextures: textures,
-    createWoodShelfTextures: textures,
     createForeEdgeTexture: textures,
   }
 })

@@ -26,7 +26,7 @@ import { useHolidayEffect } from '@/composables/useHolidayEffect'
 import { isHolidayLayerExcludedRoute, printConsoleEasterEgg } from '@/utils/holiday'
 import { completeLaunchLoading } from '@/composables/useLaunchLoading'
 import { usePWA } from '@/composables/usePWA'
-import '@/styles/themes/glass.scss'
+import '@/styles/themes/plain.scss'
 import { nativeChromeActive } from '@/native/layout'
 import { applyDocumentThemeChrome, readThemePreference } from '@/utils/themePalette'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
@@ -139,7 +139,6 @@ function syncRootLaunchPalette() {
 
   applyDocumentThemeChrome(readThemePreference(), {
     background,
-    glassEnabled: globalTheme.name.value === 'glass',
     persistLoaderColors: true,
     primary,
   })

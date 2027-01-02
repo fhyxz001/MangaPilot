@@ -179,7 +179,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   justify-content: space-between;
 }
 .stats-title h2 {
-  font-size: 1.2rem;
+  font-size: var(--mp-text-page-title);
 }
 .stats-grid {
   display: grid;
@@ -232,7 +232,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.88rem;
+  font-size: var(--mp-text-body);
   border-inline-start: 5px solid;
   padding-inline-start: 8px;
 }
@@ -274,7 +274,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 }
 .rank-pos--first {
   background: var(--mp-ink);
-  font-size: 1.85rem;
+  font-size: var(--mp-text-hero);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 87%, 0 100%);
   padding-bottom: 7px;
   color: var(--mp-paper);
@@ -302,7 +302,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 }
 .rank-title {
   display: block;
-  font-size: 0.875rem;
+  font-size: var(--mp-text-body);
   font-weight: 600;
   line-height: 1.35;
   color: var(--mp-ink);
@@ -325,7 +325,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
 .rank-size {
   grid-area: size;
   text-align: end;
-  font-size: 0.94rem;
+  font-size: var(--mp-text-title);
   font-weight: 800;
   color: var(--mp-ink);
   white-space: nowrap;
@@ -353,7 +353,7 @@ const rankedSize = computed(() => stats.value?.ranking.reduce((sum, row) => sum 
     height: 50px;
   }
   .rank-size {
-    font-size: 0.82rem;
+    font-size: var(--mp-text-subbody);
   }
 }
 </style>

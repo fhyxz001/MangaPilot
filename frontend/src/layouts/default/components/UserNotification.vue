@@ -506,7 +506,7 @@ function getNotificationIcon(item: SystemNotification) {
 function getNotificationColor(item: SystemNotification) {
   if (item.level === 'error') return 'error'
   if (item.level === 'warning') return 'warning'
-  if (getNotificationKind(item) === 'plugin') return 'warning'
+  if (getNotificationKind(item) === 'plugin') return 'info'
   if (item.mtype === '资源下载') return 'info'
   if (item.mtype === '整理入库') return 'success'
   if (item.mtype === '订阅') return 'primary'

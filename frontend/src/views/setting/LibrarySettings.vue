@@ -334,7 +334,7 @@ async function saveSettings() {
   border-radius: 8px;
 }
 .section-picker button {
-  font-size: 14px;
+  font-size: var(--mp-text-body);
   min-height: 44px;
   border-radius: 6px;
 }

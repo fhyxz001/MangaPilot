@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { StoreFinish } from './shelfState'
+import { createPegboardTextures, PEGBOARD_SPAN } from './shelfTextures'
 import { stageLighting } from './stageLighting'
 import type { StageMood } from './types'
 
@@ -53,6 +54,23 @@ const trimProfile: ProfilePoint[] = [
   [-0.127, SHELF_FRONT + 0.003, 0.82],
 ]
 
+// 层板上沿的银色金属折边，紧贴书底勾出一道高光，将书列与炭黑层板分开。
+const lipProfile: ProfilePoint[] = [
+  [-0.016, SHELF_FRONT + 0.001, 1],
+  [-0.02, SHELF_FRONT + 0.007, 1],
+  [-0.036, SHELF_FRONT + 0.007, 0.94],
+  [-0.04, SHELF_FRONT + 0.001, 0.8],
+]
+
+/** 顶板灯槽打在背板上的光晕：紧贴灯槽最亮，向下按平方衰减。 */
+function glowProfile(strength: number): ProfilePoint[] {
+  const rows = 10
+  return Array.from({ length: rows + 1 }, (_, i): ProfilePoint => {
+    const t = i / rows
+    return [TOP - 0.004 - t * 2.2, BACK + 0.012, strength * (1 - t) ** 2]
+  })
+}
+
 // 顶板内缘隐蔽暖白灯槽亚克力条。
 const lightStripProfile: ProfilePoint[] = [
   [TOP - 0.002, BACK + 0.26, 1],
@@ -77,7 +95,7 @@ const panel: ProfilePoint[] = [
   [-3.8, BACK, 0.72],
 ]
 
-function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', washBoost = 0) {
+function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', washBoost = 0, glow?: THREE.Color) {
   // 两端沿切线延伸，保留直架的超宽视野；两种形状共享拓扑和纹理坐标。
   const segments = 160
   const span = 48
@@ -86,6 +104,7 @@ function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', 
   const colors: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
+  const light = new THREE.Color()
   let length = 0
   profile.forEach(([height, depth, shade], row) => {
     if (row) length += Math.hypot(height - profile[row - 1][0], depth - profile[row - 1][1])
@@ -99,22 +118,29 @@ function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', 
       bent.push(x, height, z)
       positions.push(track, height, depth)
       if (mode === 'panel') {
-        uvs.push(track / 4, height / 4)
+        uvs.push(track / PEGBOARD_SPAN, height / PEGBOARD_SPAN)
       } else if (mode === 'trim') {
         uvs.push(track / 2, length / 0.2)
       } else {
         uvs.push(track / GRAIN_LENGTH, length / 3.5)
       }
-      // 固定在书柜左上方的柔和建筑窗光 + 夜间背板顶部暖白洗墙提亮
-      const windowFalloff = 0.76 + 0.24 * Math.exp(-(((x + 2.4 + height * 0.45) / 5.4) ** 2))
-      const wash =
-        mode === 'panel' && washBoost > 0 ? washBoost * Math.exp(-(((height - (TOP - 0.26)) / 0.72) ** 2)) : 0
-      const baseLight = shade * windowFalloff
-      colors.push(
-        Math.min(1.12, baseLight + wash * 1.06),
-        Math.min(1.08, baseLight + wash * 0.94),
-        Math.min(1.02, baseLight + wash * 0.78),
-      )
+      if (glow) {
+        // 中央书位最亮、两侧渐暗。混合发生在 sRGB 编码之后，按显示亮度取值再换算成线性顶点色。
+        const power = shade * (0.4 + 0.6 * Math.exp(-((x / 5.2) ** 2)))
+        light.setRGB(glow.r * power, glow.g * power, glow.b * power, THREE.SRGBColorSpace)
+        colors.push(light.r, light.g, light.b)
+      } else {
+        // 固定在书柜左上方的柔和建筑窗光 + 夜间背板顶部暖白洗墙提亮
+        const windowFalloff = 0.76 + 0.24 * Math.exp(-(((x + 2.4 + height * 0.45) / 5.4) ** 2))
+        const wash =
+          mode === 'panel' && washBoost > 0 ? washBoost * Math.exp(-(((height - (TOP - 0.26)) / 0.72) ** 2)) : 0
+        const baseLight = shade * windowFalloff
+        colors.push(
+          Math.min(1.12, baseLight + wash * 1.06),
+          Math.min(1.08, baseLight + wash * 0.94),
+          Math.min(1.02, baseLight + wash * 0.78),
+        )
+      }
       if (row && i) {
         const end = positions.length / 3 - 1
         const start = end - segments - 2
@@ -136,11 +162,12 @@ function buildSurface(profile: ProfilePoint[], mode: 'wood' | 'panel' | 'trim', 
   return geometry
 }
 
-/** 直架与弧架在 GPU 上连续变形；统一使用日系炭黑钢架 + 浅白冲孔背板 + 亮黄标条（移除原木设计）。 */
-export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: number, _finish?: StoreFinish) {
+/** 直架与弧架在 GPU 上连续变形；统一使用日系炭黑钢架 + 冲孔钢背板 + 银色折边与亮黄标条。 */
+export function createCabinet(mood: StageMood, curved: boolean, anisotropy: number, _finish?: StoreFinish) {
   const light = mood !== 'obsidian'
   const profile = stageLighting(mood)
   const washBoost = profile.wash
+  const pegboard = createPegboardTextures(anisotropy)
 
   const surface = new THREE.MeshStandardMaterial({
     color: light ? 0x2c323b : 0x2c3440,
@@ -150,7 +177,11 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
     vertexColors: true,
   })
   const backing = new THREE.MeshStandardMaterial({
-    color: light ? 0xf2f4f7 : 0x4b5463,
+    map: pegboard.map,
+    bumpMap: pegboard.bumpMap,
+    bumpScale: 0.35,
+    // 冲孔与立柱会拉低平均亮度，底色相应提亮
+    color: light ? 0xfbfcfe : 0x566072,
     roughness: 0.68,
     metalness: 0.08,
     envMapIntensity: light ? 0.12 : 0.24,
@@ -163,6 +194,13 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
     envMapIntensity: 0.32,
     vertexColors: true,
   })
+  const lipMat = new THREE.MeshStandardMaterial({
+    color: light ? 0xc4ccd7 : 0xaab4c2,
+    roughness: 0.3,
+    metalness: 0.55,
+    envMapIntensity: 0.9,
+    vertexColors: true,
+  })
   const stripMat = new THREE.MeshStandardMaterial({
     color: light ? 0xffffff : 0xfff5e4,
     emissive: new THREE.Color(light ? 0xf5f9ff : 0xfff0d6),
@@ -170,20 +208,31 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
     roughness: 0.35,
     side: THREE.DoubleSide,
   })
+  const glowMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    // 色调映射会压掉暗部的微弱增量，光晕直接按显示亮度叠加
+    toneMapped: false,
+  })
+  const glowTint = new THREE.Color().setHex(light ? 0xfff6e6 : 0xffdfae, THREE.LinearSRGBColorSpace)
 
   const group = new THREE.Group()
   const shelf = new THREE.Mesh(buildSurface(plank, 'wood'), surface)
   const canopy = new THREE.Mesh(buildSurface(canopyPlank, 'wood'), surface)
   canopy.position.y = TOP
   const trim = new THREE.Mesh(buildSurface(trimProfile, 'trim'), trimMat)
+  const lip = new THREE.Mesh(buildSurface(lipProfile, 'trim'), lipMat)
   const canopyTrim = new THREE.Mesh(trim.geometry, trimMat)
   canopyTrim.position.y = TOP + THICKNESS + 0.105 - 0.12
   const lightStrip = new THREE.Mesh(buildSurface(lightStripProfile, 'trim'), stripMat)
   const back = new THREE.Mesh(buildSurface(panel, 'panel', washBoost), backing)
+  const glow = new THREE.Mesh(buildSurface(glowProfile(profile.glow), 'trim', 0, glowTint), glowMat)
 
   shelf.castShadow = true
   shelf.receiveShadow = back.receiveShadow = canopy.receiveShadow = true
-  const pieces = [shelf, canopy, trim, canopyTrim, lightStrip, back]
+  const pieces = [shelf, canopy, trim, lip, canopyTrim, lightStrip, back, glow]
   group.add(...pieces)
   function setCurve(amount: number) {
     for (const piece of pieces) piece.morphTargetInfluences![0] = amount
@@ -193,20 +242,26 @@ export function createCabinet(mood: StageMood, curved: boolean, _anisotropy: num
   return {
     group,
     setCurve,
-    scroll(_distance: number) {
-      // 纯色烤漆钢架与洁白背板无需滚动木纹 UV。
+    /** 背板立柱和冲孔跟随书列水平移动，避免书在静止的墙面前滑行。 */
+    scroll(distance: number) {
+      pegboard.map.offset.x = pegboard.bumpMap.offset.x = -((distance / PEGBOARD_SPAN) % 1)
     },
     dispose() {
       group.removeFromParent()
       shelf.geometry.dispose()
       canopy.geometry.dispose()
       trim.geometry.dispose()
+      lip.geometry.dispose()
       lightStrip.geometry.dispose()
       back.geometry.dispose()
+      glow.geometry.dispose()
+      pegboard.dispose()
       surface.dispose()
       backing.dispose()
       trimMat.dispose()
+      lipMat.dispose()
       stripMat.dispose()
+      glowMat.dispose()
     },
   }
 }
@@ -294,11 +349,11 @@ export function createRoomEnvMap(renderer: THREE.WebGLRenderer, mood: StageMood)
     // 左前主软窗光
     makePanel(12, 9, profile.sun, light ? 2.4 : 2.1, [-8, 4.5, 8], [0, 1, 0]),
     // 右侧柔和反光板
-    makePanel(10, 7, light ? 0xefe9df : 0x9aa6b8, light ? 1.15 : 1.05, [9, 3, 6], [0, 1, 0]),
+    makePanel(10, 7, light ? 0xe8ecf2 : 0x9aa6b8, light ? 1.15 : 1.05, [9, 3, 6], [0, 1, 0]),
     // 顶部灯槽漫反射
     makePanel(14, 5, profile.strip, light ? 1.45 : 1.5, [0, 9, 1], [0, 0, 0]),
     // 地面中性微弱反射
-    makePanel(16, 12, light ? 0xc3ad8f : 0x4c5563, 0.75, [0, -5, 2], [0, 1, 0]),
+    makePanel(16, 12, light ? 0xa9b0ba : 0x4c5563, 0.75, [0, -5, 2], [0, 1, 0]),
   ]
 
   const target = pmrem.fromScene(envScene, 0.04)

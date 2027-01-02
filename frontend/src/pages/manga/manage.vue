@@ -169,7 +169,7 @@ nav a {
   align-items: center;
   gap: 7px;
   color: inherit;
-  font-size: 0.9rem;
+  font-size: var(--mp-text-body);
   min-height: 44px;
   padding: 10px;
 }

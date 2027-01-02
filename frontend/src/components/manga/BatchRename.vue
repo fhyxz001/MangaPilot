@@ -289,7 +289,7 @@ async function suggestWithAi() {
   padding: 10px 0;
   border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.1);
   overflow-wrap: anywhere;
-  font-size: 0.86rem;
+  font-size: var(--mp-text-body);
 }
 .rename-row > span {
   text-align: end;

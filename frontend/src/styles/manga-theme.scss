@@ -9,6 +9,9 @@ body,
   --mp-sheet: 255, 255, 253;
   --mp-desk: 246, 246, 243;
   --mp-shade: 228, 228, 226;
+  /* 仅错误与警告使用低饱和印刷色，在纸底上的文字对比度不低于 4.5:1。 */
+  --mp-danger-rgb: 168, 50, 38;
+  --mp-warn-rgb: 138, 90, 12;
 
   html[data-glass-color-scheme='dark'] &,
   &[data-glass-color-scheme='dark'] {
@@ -17,6 +20,8 @@ body,
     --mp-sheet: 34, 34, 34;
     --mp-desk: 21, 21, 21;
     --mp-shade: 56, 56, 56;
+    --mp-danger-rgb: 240, 128, 112;
+    --mp-warn-rgb: 226, 178, 88;
   }
 
   --mp-ink: rgb(var(--mp-print));
@@ -24,16 +29,15 @@ body,
   --mp-paper: rgb(var(--mp-sheet));
   --mp-paper-alt: rgb(var(--mp-desk));
   --mp-ink-soft: rgba(var(--mp-print), 0.32);
+  --mp-danger: rgb(var(--mp-danger-rgb));
+  --mp-danger-soft: rgba(var(--mp-danger-rgb), 0.12);
+  --mp-warn: rgb(var(--mp-warn-rgb));
+  --mp-warn-soft: rgba(var(--mp-warn-rgb), 0.12);
   --mp-border-line: rgba(var(--mp-print), 0.19);
   --mp-hover-bg: var(--mp-paper-alt);
   --mp-active-bg: rgb(var(--mp-shade));
   --mp-frame-border: 2px solid var(--mp-ink);
   --mp-thin-border: 1px solid var(--mp-border-line);
-  --mp-font-page-title: 1.375rem;
-  --mp-font-section-title: 1.0625rem;
-  --mp-font-body: 0.875rem;
-  --mp-font-meta: 0.78125rem;
-  --mp-font-kpi: 1.3125rem;
   --mp-tone-soft: radial-gradient(rgba(var(--mp-print), 0.085) 0.8px, transparent 1px) 0 0 / 5px 5px;
   --mp-tone: radial-gradient(rgba(var(--mp-print), 0.17) 0.85px, transparent 1px) 0 0 / 4px 4px;
   --mp-tone-strong: radial-gradient(rgba(var(--mp-print), 0.35) 1px, transparent 1.2px) 0 0 / 4px 4px;
@@ -42,18 +46,25 @@ body,
   --mp-hatch-bar: repeating-linear-gradient(-55deg, var(--mp-ink) 0 3px, var(--mp-paper) 3px 4px);
 
   /* 兼容已有组件的语义变量和直接挂在 body 的浮层。 */
-  @each $name in red, green, amber, blue {
+  @each $name in green, blue {
     --mp-accent-#{$name}: var(--mp-ink);
     --mp-accent-#{$name}-soft: rgba(var(--mp-print), 0.08);
   }
-  @each $name in primary, success, warning, info, destructive {
+  @each $name in primary, success, info {
     --mp-#{$name}-rgb: var(--mp-print) !important;
     --mp-#{$name}-fg: var(--mp-ink) !important;
     --mp-#{$name}-soft: rgba(var(--mp-print), 0.08) !important;
-  }
-  @each $name in primary, success, warning, info, error {
     --v-theme-#{$name}: var(--mp-print) !important;
     --v-theme-on-#{$name}: var(--mp-sheet) !important;
+  }
+  @each $accent, $name, $vuetify, $tone in (red, destructive, error, danger), (amber, warning, warning, warn) {
+    --mp-accent-#{$accent}: var(--mp-#{$tone});
+    --mp-accent-#{$accent}-soft: var(--mp-#{$tone}-soft);
+    --mp-#{$name}-rgb: var(--mp-#{$tone}-rgb) !important;
+    --mp-#{$name}-fg: var(--mp-#{$tone}) !important;
+    --mp-#{$name}-soft: var(--mp-#{$tone}-soft) !important;
+    --v-theme-#{$vuetify}: var(--mp-#{$tone}-rgb) !important;
+    --v-theme-on-#{$vuetify}: var(--mp-sheet) !important;
   }
   --v-theme-secondary: var(--mp-caption) !important;
   --v-theme-on-secondary: var(--mp-sheet) !important;
@@ -125,7 +136,7 @@ body,
   }
   .nav-section-title {
     color: var(--mp-ink-muted) !important;
-    font-size: 0.72rem !important;
+    font-size: var(--mp-text-caption) !important;
     font-weight: 700 !important;
     letter-spacing: 0.08em;
     margin-block: 0.9rem 0.25rem !important;
@@ -134,7 +145,7 @@ body,
   .nav-link > a {
     border-radius: 0 !important;
     color: var(--mp-ink) !important;
-    font-size: var(--mp-font-body) !important;
+    font-size: var(--mp-text-body) !important;
     font-weight: 500;
     min-block-size: 2.5rem !important;
     padding: 0.35rem 0.75rem !important;
@@ -154,21 +165,22 @@ body,
     }
     &.router-link-active,
     &.router-link-exact-active {
-      /* 左侧实墨，右侧以交错的印刷网点收尾，直抵侧栏边线。 */
+      /* 左侧实墨，右侧以交错的印刷网点收尾，直抵侧栏边线；纸墨变量随明暗反转，右端始终落在侧栏底色上。 */
       margin-inline-end: 0 !important;
-      border-inline-start-color: #111 !important;
-      box-shadow: inset 2px 0 #fff !important;
+      border-inline-start-color: var(--mp-ink) !important;
+      box-shadow: inset 2px 0 var(--mp-paper) !important;
       background:
-        linear-gradient(100deg, #090909 0%, #111 48%, rgba(17, 17, 17, 0.94) 60%, transparent 93%),
-        radial-gradient(circle, #111 1.35px, transparent 1.65px) 0 0 / 5px 5px,
-        radial-gradient(circle, #111 1.35px, transparent 1.65px) 2.5px 2.5px / 5px 5px,
-        #fff !important;
-      color: #fff !important;
+        linear-gradient(100deg, var(--mp-ink) 48%, rgba(var(--mp-print), 0.94) 60%, transparent 93%),
+        radial-gradient(circle, var(--mp-ink) 1.35px, transparent 1.65px) 0 0 / 5px 5px,
+        radial-gradient(circle, var(--mp-ink) 1.35px, transparent 1.65px) 2.5px 2.5px / 5px 5px,
+        var(--mp-paper) !important;
+      color: var(--mp-paper) !important;
       font-weight: 800 !important;
       .nav-item-icon,
       .nav-item-title {
-        color: #fff !important;
-        text-shadow: 0 1px 2px #000;
+        color: var(--mp-paper) !important;
+        /* 墨色晕边让文字压到右侧网点时仍有底色。 */
+        text-shadow: 0 1px 2px var(--mp-ink);
       }
     }
   }
@@ -177,7 +189,6 @@ body,
   background: var(--mp-paper) !important;
   border-bottom: 1px solid var(--mp-ink) !important;
   box-shadow: none !important;
-  backdrop-filter: none !important;
   min-block-size: 3.25rem !important;
   .theme-navbar-row {
     block-size: 3.25rem !important;
@@ -188,7 +199,6 @@ body,
   border: var(--mp-frame-border) !important;
   background: var(--mp-paper) !important;
   box-shadow: 3px 3px 0 var(--mp-ink-soft) !important;
-  backdrop-filter: none !important;
 }
 
 /* 封面与空状态只绘制在内容周围。 */
@@ -237,7 +247,7 @@ body,
 }
 .mp-speech-badge {
   padding: 1px 7px;
-  font-size: 0.72rem;
+  font-size: var(--mp-text-caption);
   white-space: nowrap;
 }
 
@@ -496,12 +506,24 @@ html[data-theme] .v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-togg
   background: var(--mp-paper) !important;
   color: var(--mp-ink) !important;
   line-height: 1.55;
+  /* 正文仍是纸底墨字，颜色只落在左边框、图标和标题；粗细与双线差异保留给无法辨色的读者。 */
+  &:is(.text-warning, .bg-warning, .text-error, .bg-error) {
+    background: var(--mp-paper) !important;
+    color: var(--mp-ink) !important;
+  }
   &:is(.text-warning, .bg-warning) {
-    border-inline-start: 6px double var(--mp-ink) !important;
+    border-inline-start: 6px double var(--mp-warn) !important;
+    :is(.v-alert__prepend, .v-alert-title) {
+      color: var(--mp-warn) !important;
+    }
   }
   &:is(.text-error, .bg-error) {
     border: var(--mp-frame-border) !important;
+    border-inline-start: 6px solid var(--mp-danger) !important;
     font-weight: 600;
+    :is(.v-alert__prepend, .v-alert-title) {
+      color: var(--mp-danger) !important;
+    }
   }
   .v-alert__underlay {
     display: none !important;
@@ -516,6 +538,62 @@ html[data-theme] .v-btn:is(.v-tab--selected, .footer-nav-btn-active, .v-btn-togg
   border-radius: 16px 16px 16px 2px !important;
   box-shadow: 3px 3px 0 var(--mp-ink-soft) !important;
 }
+.Vue-Toastification__toast--error,
+.v-snackbar__wrapper:is(.text-error, .bg-error) {
+  border-inline-start: 6px solid var(--mp-danger) !important;
+}
+.Vue-Toastification__toast--warning,
+.v-snackbar__wrapper:is(.text-warning, .bg-warning) {
+  border-inline-start: 6px double var(--mp-warn) !important;
+}
+.v-snackbar__wrapper:is(.text-error, .bg-error, .text-warning, .bg-warning) {
+  background: var(--mp-paper) !important;
+  color: var(--mp-ink) !important;
+}
+
+/* 错误与警告着色：放在全部墨色规则之后，以相同或更高权重覆盖，选中态仍保持墨底纸字。 */
+@each $name, $tone in (error, danger), (warning, warn) {
+  html .text-#{$name} {
+    color: var(--mp-#{$tone}) !important;
+  }
+  .v-list-item.text-#{$name} :is(.v-list-item__prepend, .v-list-item__append) > .v-icon {
+    opacity: 1;
+  }
+  .v-btn.bg-#{$name}:is(.v-btn--variant-flat, .v-btn--variant-elevated) {
+    background: var(--mp-#{$tone}) !important;
+    border-color: var(--mp-#{$tone}) !important;
+  }
+  .v-btn.text-#{$name}:is(
+      .v-btn--variant-outlined,
+      .v-btn--variant-tonal,
+      .v-btn--variant-text,
+      .v-btn--variant-plain
+    ) {
+    color: var(--mp-#{$tone}) !important;
+    border-color: var(--mp-#{$tone}) !important;
+  }
+  .v-chip.bg-#{$name}.v-chip--variant-flat {
+    background: var(--mp-#{$tone}) !important;
+    border-color: var(--mp-#{$tone}) !important;
+  }
+  .v-chip.text-#{$name}.v-chip--variant-outlined {
+    border-color: var(--mp-#{$tone}) !important;
+  }
+  .v-badge__badge.bg-#{$name} {
+    background: var(--mp-#{$tone}) !important;
+  }
+  .v-progress-linear__determinate.bg-#{$name} {
+    background: repeating-linear-gradient(-55deg, var(--mp-#{$tone}) 0 3px, var(--mp-paper) 3px 4px) !important;
+  }
+}
+.v-field--error:not(.v-field--disabled) .v-field__outline,
+.v-input--error:not(.v-input--disabled) :is(.v-label, .v-messages__message) {
+  color: var(--mp-danger) !important;
+}
+.v-input--error .v-messages {
+  opacity: 1;
+}
+
 @media (pointer: coarse) {
   .layout-vertical-nav .nav-link > a,
   .footer-nav-card .v-btn {
